@@ -2,27 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/theme/theme_tokens.g.dart';
 
-/// Cryptographic + editorial attestation record required by `AMD-02` (`T-017`).
+/// Cryptographic + editorial attestation record required by `AMD-02` (`T-017` / `F-103`).
+///
+/// Fail-closed 6-condition rule:
+/// 1. `catalog.db:books.is_print_verified == 1` (`isPrintVerified`)
+/// 2. Independently validated `book_meta.is_print_verified == 1` (`bookMetaPrintVerified`)
+/// 3. Valid `edition_label` (`editionLabel`)
+/// 4. Valid `publisher_id` (`publisherId`)
+/// 5. Valid `source_hash` (`sourceHash`)
+/// 6. Verified Ed25519 manifest signature (`manifestSignatureVerified`)
 class BookPrintAttestation {
   const BookPrintAttestation({
     required this.isPrintVerified,
     required this.manifestSignatureVerified,
+    this.bookMetaPrintVerified = false,
     this.editionLabel,
     this.publisherId,
     this.sourceHash,
   });
 
   final bool isPrintVerified;
+  final bool bookMetaPrintVerified;
   final bool manifestSignatureVerified;
   final String? editionLabel;
   final String? publisherId;
   final String? sourceHash;
 
-  /// Strict `AMD-02` guardrail: returns `true` ONLY when DB flag, Ed25519 manifest
-  /// verification, and editorial provenance (`editionLabel`, `publisherId`, `sourceHash`)
-  /// are all present and non-empty.
+  /// Strict fail-closed `AMD-02` guardrail: returns `true` ONLY when all 6
+  /// provenance conditions are independently established.
   bool get canDisplayPrintVerifiedBadge {
     return isPrintVerified &&
+        bookMetaPrintVerified &&
         manifestSignatureVerified &&
         _hasValue(editionLabel) &&
         _hasValue(publisherId) &&
@@ -59,7 +69,7 @@ class PrintVerificationBadge extends StatelessWidget {
           }
         : switch (localeCode) {
             'en' => 'Digital Pagination',
-            'ur' => 'رقمی صفحہ بندی',
+            'ur' => 'ترقيم رقمي',
             _ => 'ترقيم رقمي',
           };
 

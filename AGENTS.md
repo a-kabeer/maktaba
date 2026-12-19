@@ -73,3 +73,20 @@ Before claiming any change is complete:
 
 - Never commit `.env` files, private keys, keystores, `.db`/`.pdf` corpus binaries, `node_modules/`, or build outputs.
 - Keep `services/api/.env.example` updated when adding config variables.
+
+---
+
+## 5. Project-Scoped Skill Routing (`.agent/skills/` — 28 Skills)
+
+Use the matching skill(s) before starting work in any area:
+
+| Area / Document | Skills to Load |
+| :--- | :--- |
+| **General / PR / Safety** | `engineering-minimal-change-engineer`, `engineering-code-reviewer`, `engineering-git-workflow-master`, `accidental-data-loss-prevention` |
+| **Architecture & ADR (`ADR-001_v1.3_unified.md`, `04_architecture...`)** | `engineering-software-architect`, `engineering-backend-architect`, `engineering-database-optimizer`, `engineering-privacy-engineer` |
+| **Product Copy, Urdu/Arabic & RTL (`00_product_workflow...`)** | `engineering-i18n-engineer`, `design-ux-architect`, `design-ui-finish-gate-reviewer` |
+| **API, Auth & Sync (`01_api_contract.md`, `openapi.yaml`)** | `engineering-api-platform-engineer`, `engineering-backend-architect`, `engineering-identity-access-engineer` |
+| **Corpus & Rust Search (`02_corpus_ingestion...`, `crates/tantivy-index/`)** | `engineering-rust-refactoring-specialist`, `engineering-search-relevance-engineer`, `accidental-data-loss-prevention` |
+| **Ops, Backups & CI/CD (`03_deployment...`, `05_ci_cd...`)** | `engineering-devops-automator`, `engineering-database-reliability-engineer`, `engineering-privacy-engineer`, `engineering-mobile-release-engineer` |
+| **Flutter Mobile (`apps/mobile/`)** | `flutter-apply-architecture-best-practices`, `flutter-setup-declarative-routing`, `flutter-setup-localization`, `flutter-build-responsive-layout`, `flutter-fix-layout-issues`, `flutter-add-widget-test`, `dart-setup-ffi-assets`, `engineering-mobile-release-engineer` |
+| **Desktop & Web (`apps/desktop/`, `apps/web/`)** | `engineering-frontend-developer`, `a11y-debugging`, `debug-optimize-lcp`, `design-ui-finish-gate-reviewer` |

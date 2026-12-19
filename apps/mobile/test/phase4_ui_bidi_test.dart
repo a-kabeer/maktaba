@@ -44,8 +44,17 @@ void main() {
       publisherId: 'pub_1',
       sourceHash: 'abc123',
     );
+    const missingBookMeta = BookPrintAttestation(
+      isPrintVerified: true,
+      bookMetaPrintVerified: false,
+      manifestSignatureVerified: true,
+      editionLabel: 'Dar al-Salam Ed. 1',
+      publisherId: 'pub_1',
+      sourceHash: 'abc123',
+    );
     const verified = BookPrintAttestation(
       isPrintVerified: true,
+      bookMetaPrintVerified: true,
       manifestSignatureVerified: true,
       editionLabel: 'Dar al-Salam Ed. 1',
       publisherId: 'pub_1',
@@ -54,6 +63,7 @@ void main() {
 
     expect(missingSig.canDisplayPrintVerifiedBadge, isFalse);
     expect(missingEdition.canDisplayPrintVerifiedBadge, isFalse);
+    expect(missingBookMeta.canDisplayPrintVerifiedBadge, isFalse);
     expect(verified.canDisplayPrintVerifiedBadge, isTrue);
   });
 
