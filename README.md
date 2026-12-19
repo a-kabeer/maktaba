@@ -50,9 +50,12 @@ npm run dev
 - **Mobile:** `flutter analyze --no-pub && flutter test --no-pub` (`apps/mobile`)
 - **Rust:** `cargo test --workspace` (repo root)
 
-## Key Docs
+## Key Docs (Active SSOT)
+
+> Only `docs/ADR-001_v1.3_unified.md` and root `docs/*.md` are active. **`docs/stage2/` is archived (legacy reference only).**
 
 - [AGENTS.md](AGENTS.md) — Mandatory agent & contributor rules
-- [docs/ADR-001_v1.2_unified.md](docs/ADR-001_v1.2_unified.md) — Architecture Decision Record
+- [docs/ADR-001_v1.3_unified.md](docs/ADR-001_v1.3_unified.md) — Active Architecture Decision Record (Rev 1.3)
+- [docs/PROGRESS_TRACKER.md](docs/PROGRESS_TRACKER.md) — Master milestone & test tracker
 - [docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md](docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md) — Approved packages & license audit
-- [docs/FINAL_READINESS_AUDIT.md](docs/FINAL_READINESS_AUDIT.md) — Readiness audit
+- [docs/FINAL_READINESS_AUDIT.md](docs/FINAL_READINESS_AUDIT.md) — Readiness audit (with live verified test counts)

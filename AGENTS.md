@@ -1,6 +1,7 @@
 # AGENTS.md — Maktabatul Kabeer
 
 > Permanent operating rules for all coding agents and contributors working in `E:\MaktabatulKabeer\`.
+> **Active SSOT:** Only `docs/ADR-001_v1.3_unified.md` and root `docs/*.md` are authoritative. **`docs/stage2/` is ARCHIVED (legacy reference only — do not follow contradictory specs in it).**
 > Package ID: `com.maktabatulkabeer.app` (permanent — do not change).
 
 ---
