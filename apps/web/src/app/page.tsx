@@ -24,6 +24,19 @@ const BOOK_PREVIEWS: Record<string, { title: string; author: string; lang: 'ar' 
   },
 };
 
+function formatBookType(fmt: string): string {
+  switch (fmt) {
+    case 'unicode':
+      return 'متن';
+    case 'pdf_only':
+      return 'PDF';
+    case 'hybrid_pdf_unicode':
+      return 'متن + PDF';
+    default:
+      return fmt;
+  }
+}
+
 export default function HomePage() {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('sample-ar-001');
@@ -69,11 +82,11 @@ export default function HomePage() {
   };
 
   return (
-    <main style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
+    <main dir="rtl" style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <BookOpen size={24} color="var(--mk-accent)" />
-          <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-english)' }}>Maktabatul Kabeer</h1>
+          <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
         </div>
         <div
           style={{
@@ -83,14 +96,12 @@ export default function HomePage() {
             padding: '6px 12px',
             borderRadius: 8,
             backgroundColor: 'var(--mk-footnote-bg)',
-            fontFamily: 'var(--mk-font-english)',
+            fontFamily: 'var(--mk-font-arabic-ui)',
             fontSize: 13,
           }}
         >
           <ShieldCheck size={16} color="var(--mk-accent)" />
-          <span>
-            API: {health.isSuccess ? `${health.data.status} / ${health.data.database}` : 'offline'}
-          </span>
+          <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
         </div>
       </header>
 
@@ -99,12 +110,32 @@ export default function HomePage() {
           <Search size={16} />
           <input
             type="search"
-            placeholder="Search title, author, or language…"
+            placeholder="کتاب، مصنف یا زبان تلاش کریں…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ flex: 1, border: 'none', outline: 'none', backgroundColor: 'transparent', fontSize: 14 }}
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              backgroundColor: 'transparent',
+              fontFamily: 'var(--mk-font-arabic-ui)',
+              fontSize: 14,
+            }}
           />
         </div>
+
+        {catalog.isLoading && (
+          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>فہرست لوڈ ہو رہی ہے…</p>
+        )}
+        {catalog.isError && (
+          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13, color: '#ef5350' }}>
+            فہرست لوڈ نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔
+          </p>
+        )}
+        {!catalog.isLoading && !catalog.isError && books.length === 0 && (
+          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>کوئی کتاب نہیں ملی۔</p>
+        )}
+
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
           {books.map((b) => {
             const meta = BOOK_PREVIEWS[b.book_id];
@@ -123,13 +154,15 @@ export default function HomePage() {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  gap: 12,
                 }}
               >
                 <span style={{ fontFamily: meta?.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
                   {meta?.title ?? b.book_id}
                 </span>
-                <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
-                  {verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
+                  <span>{formatBookType(b.book_format)}</span>
+                  <span>{verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}</span>
                 </span>
               </li>
             );
