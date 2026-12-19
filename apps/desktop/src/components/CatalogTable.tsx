@@ -17,6 +17,19 @@ interface CatalogTableProps {
   accentColor?: string;
 }
 
+function formatBookTypeLabel(format: string): string {
+  switch (format) {
+    case 'unicode':
+      return 'متن';
+    case 'pdf_only':
+      return 'PDF';
+    case 'hybrid_pdf_unicode':
+      return 'متن + PDF';
+    default:
+      return 'ڈیجیٹل';
+  }
+}
+
 export function CatalogTable({
   rows,
   selectedBookId,
@@ -71,20 +84,20 @@ export function CatalogTable({
       }),
       columnHelper.accessor('bookFormat', {
         header: () => (
-          <span style={{ fontFamily: '"Inter", sans-serif', whiteSpace: 'nowrap' }}>
-            Format
+          <span style={{ fontFamily: '"Noto Sans Arabic", sans-serif', whiteSpace: 'nowrap' }}>
+            قسم
           </span>
         ),
         cell: (info) => (
           <span
-            dir="ltr"
+            dir="auto"
             style={{
-              fontFamily: '"Inter", sans-serif',
-              fontSize: 13,
+              fontFamily: '"Noto Sans Arabic", "Inter", sans-serif',
+              fontSize: 12,
               whiteSpace: 'nowrap',
             }}
           >
-            {info.getValue()}
+            {formatBookTypeLabel(info.getValue())}
           </span>
         ),
       }),
@@ -140,7 +153,7 @@ export function CatalogTable({
       <table
         style={{
           width: '100%',
-          minWidth: 460,
+          minWidth: 520,
           borderCollapse: 'collapse',
           textAlign: 'start',
         }}

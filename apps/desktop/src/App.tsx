@@ -147,10 +147,14 @@ function LibraryPanel() {
           }}
         />
       </div>
-      {catalog.isLoading && <div style={{ fontSize: 12, opacity: 0.7 }}>Loading catalog…</div>}
+      {catalog.isLoading && (
+        <div style={{ fontSize: 12, opacity: 0.7, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
+          فہرست لوڈ ہو رہی ہے…
+        </div>
+      )}
       {catalog.isError && (
-        <div style={{ fontSize: 12, color: '#ef5350' }}>
-          Failed to load catalog from API.
+        <div style={{ fontSize: 12, color: '#ef5350', fontFamily: '"Noto Sans Arabic", sans-serif' }}>
+          فہرست لوڈ نہ ہو سکی۔
         </div>
       )}
       {filteredRows.length > 0 && (
@@ -162,7 +166,9 @@ function LibraryPanel() {
         />
       )}
       {!catalog.isLoading && !catalog.isError && filteredRows.length === 0 && (
-        <div style={{ fontSize: 12, color: palette.textSecondary }}>No matching books.</div>
+        <div style={{ fontSize: 12, color: palette.textSecondary, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
+          کوئی کتاب نہیں ملی۔
+        </div>
       )}
     </div>
   );
@@ -411,14 +417,20 @@ function WorkspaceShell() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BookOpen size={18} color={palette.accent} />
             <strong>Maktabatul Kabeer</strong>
-            <span style={{ fontSize: 12, color: palette.textSecondary }}>
-              API: {health.isSuccess ? `${health.data.status} / ${health.data.database}` : 'offline'}
+            <span
+              style={{
+                fontSize: 12,
+                color: palette.textSecondary,
+                fontFamily: '"Noto Sans Arabic", sans-serif',
+              }}
+            >
+              {health.isSuccess ? 'آن لائن' : 'آف لائن'}
             </span>
             <button
               type="button"
               onClick={() => health.refetch()}
-              title="Refresh API status"
-              aria-label="Refresh API status"
+              title="دوبارہ جانچیں"
+              aria-label="دوبارہ جانچیں"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
