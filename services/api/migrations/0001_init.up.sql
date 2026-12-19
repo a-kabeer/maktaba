@@ -1,4 +1,4 @@
--- Maktabatul Kabeer: PostgreSQL 18.7 Cloud Schema (T-004, ADR-001 Rev 1.3)
+-- Maktabatul Kabeer: PostgreSQL 16 LTS Cloud Schema (T-004, ADR-001 Rev 1.3)
 CREATE EXTENSION IF NOT EXISTS citext;
 
 CREATE TABLE users (
@@ -272,3 +272,10 @@ CREATE TABLE ignored_books (
   PRIMARY KEY (user_id, book_id)
 );
 CREATE INDEX idx_pg_ib_snap ON ignored_books(user_id, revision);
+
+-- Tombstone ledger for permanently deleted accounts (prevents replay / re-registration collisions).
+CREATE TABLE IF NOT EXISTS deleted_user_ids (
+  user_id    UUID PRIMARY KEY,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reason     TEXT NOT NULL DEFAULT 'user_requested'
+);

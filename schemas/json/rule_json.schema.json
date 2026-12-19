@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SearchScopeRuleJson",
+  "type": "object",
+  "properties": {
+    "languages": { "type": "array", "items": { "enum": ["ur", "ar", "en"] } },
+    "category_ids": { "type": "array", "items": { "type": "string" } },
+    "author_ids": { "type": "array", "items": { "type": "string" } },
+    "century_hijri_min": { "type": "integer" },
+    "century_hijri_max": { "type": "integer" },
+    "is_print_verified_only": { "type": "boolean" }
+  }
+}

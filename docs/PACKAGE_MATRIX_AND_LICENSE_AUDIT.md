@@ -13,7 +13,7 @@
 | **Mobile (Flutter)** | `sqlite3` / `drift` | `^2.x` | MIT | Local-only (`WAL`/`immutable=1`) | None | `sqlite3_flutter_libs` | ~1.2 MB native/ABI |
 | **Mobile (Flutter)** | `pdfrx` (PDFium) | `^1.x` | MIT + BSD-3 / Apache-2.0 | Zero telemetry | None | `pdfium` native | ~4.5 MB native/ABI |
 | **Mobile (Flutter)** | `flutter_rust_bridge` | `2.6` | MIT | Zero telemetry | None | `ffi`, `meta` | ~80 KB Dart |
-| **All Platforms (Fonts)** | `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter` | Latest | **SIL OFL 1.1** | Offline local / self-hosted R2 | **None** (zero external CDNs) | None | `Amiri`+`Noto Sans Arabic`+`Inter` ~1.4 MB bundled; `Mehr Nastaliq Web` on-demand R2 pack (**zero** `Noto Nastaliq Urdu`) |
+| **All Platforms (Fonts)** | `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter` | Latest | **SIL OFL 1.1** | Offline local / self-hosted | **None** (zero external CDNs) | None | All 4 fonts **direct-bundled** (~2.2 MB total; **zero** `Noto Nastaliq Urdu`, **zero** `Jameel Noori Nastaleeq`) |
 | **Desktop (Tauri 2)** | `tauri` + `tauri-plugin-shell` / `fs` | `2.x` | MIT / Apache-2.0 | Zero telemetry | None | `wry`, `tao` (OS WebView) | ~6–9 MB binary |
 | **Desktop & Web UI** | `dockview-react` | `^2.x` | MIT | Zero telemetry | None | Minimal DOM layout | ~45 KB gzipped |
 | **Desktop & Web PDF** | `pdfjs-dist` | `^4.x` | Apache-2.0 | Zero telemetry | None (self-hosted worker) | None | ~520 KB gzipped (lazy chunk) |
@@ -33,7 +33,7 @@
 
 ## 2. Explicit Prohibitions & Section 10 Guardrails
 - **Font Licensing Lock (SIL OFL 1.1 Only):**
-  - Urdu UI/Reading: **`Mehr Nastaliq Web`** (SIL OFL 1.1, on-demand R2 pack)
+  - Urdu UI/Reading: **`Mehr Nastaliq Web`** (SIL OFL 1.1, **direct-bundled**)
   - Arabic Book Reading: **`Amiri`** (SIL OFL 1.1)
   - Arabic UI: **`Noto Sans Arabic`** (SIL OFL 1.1)
   - English UI/Reading: **`Inter`** (SIL OFL 1.1)

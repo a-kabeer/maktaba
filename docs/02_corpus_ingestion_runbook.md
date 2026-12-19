@@ -1,8 +1,11 @@
 # Corpus Ingestion Runbook (`tools/maktaba-ingest`)
 
-## 1. Mandatory Read-Only Boundary
+## 1. Mandatory Read-Only Boundary & Rights Policy
 - `E:\جبرئیل` is **strictly read-only**. Never write to, rename, delete, or modify anything inside it.
 - Note: `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 CryptoAPI encryption. Do **not** attempt to bypass encryption — ingest only authorized, unencrypted source exports.
+- **Accepted Unencrypted Input Formats:** SQLite dump (`.sqlite`/`.db`), JSONL, authorized Shamela-compatible export, EPUB, or Markdown.
+- **`rights_status` Enum Values:** `public_domain`, `authorized_partner`, `open_license`, `restricted_hidden`.
+- **Takedown Rule (`is_hidden = 1`):** If a book's rights are revoked or disputed, set `rights_status = 'restricted_hidden'` and `is_hidden = 1` in `catalog.db`, re-sign the manifest, and remove the book from public search/catalog listings. Already-downloaded user notes remain untouched in `user_data.db`.
 
 ## 2. Pipeline Steps
 1. **Parse & Normalize (`src/parser.rs`)**

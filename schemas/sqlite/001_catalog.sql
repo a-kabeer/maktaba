@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS publishers (
 );
 
 CREATE TABLE IF NOT EXISTS books (
-  book_id               TEXT PRIMARY KEY,
+  book_id               TEXT NOT NULL,
   edition_id            TEXT NOT NULL,
   version               INTEGER NOT NULL,
   category_id           TEXT NOT NULL REFERENCES categories(category_id),
@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS books (
   pdf_sha256            TEXT NULL,
   source_library        TEXT NOT NULL,
   rights_status         TEXT NOT NULL,
-  is_hidden             INTEGER NOT NULL DEFAULT 0
+  is_hidden             INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (book_id, edition_id)
 );
 CREATE INDEX IF NOT EXISTS idx_books_cat_sort ON books(category_id, sort_key);
 CREATE INDEX IF NOT EXISTS idx_books_lang_fmt ON books(language, book_format);
@@ -72,14 +73,19 @@ CREATE INDEX IF NOT EXISTS idx_books_print ON books(is_print_verified);
 CREATE INDEX IF NOT EXISTS idx_books_dict ON books(is_dictionary);
 
 CREATE TABLE IF NOT EXISTS book_authors (
-  book_id    TEXT NOT NULL REFERENCES books(book_id),
+  book_id    TEXT NOT NULL,
+  edition_id TEXT NOT NULL,
   author_id  TEXT NOT NULL REFERENCES authors(author_id),
   role       TEXT NOT NULL CHECK (role IN ('author','editor_muhaqqiq','translator','commentator')),
   sort_order INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (book_id, author_id, role)
+  PRIMARY KEY (book_id, edition_id, author_id, role),
+  FOREIGN KEY (book_id, edition_id) REFERENCES books(book_id, edition_id)
 );
-CREATE INDEX IF NOT EXISTS idx_ba_author ON book_authors(author_id, book_id);
+CREATE INDEX IF NOT EXISTS idx_ba_author ON book_authors(author_id, book_id, edition_id);
 
+-- OPTIONAL (v1.1+ future): All 4 core SIL OFL 1.1 fonts (Mehr Nastaliq Web, Amiri,
+-- Noto Sans Arabic, Inter) are direct-bundled in v1.0. This table is reserved only for
+-- optional future add-on font packs in v1.1+.
 CREATE TABLE IF NOT EXISTS font_packs (
   pack_id          TEXT PRIMARY KEY,
   version          INTEGER NOT NULL,

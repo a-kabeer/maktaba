@@ -1,5 +1,7 @@
 # API Contract (`services/api`)
 
+> **Formal Specification:** See **[openapi.yaml](openapi.yaml)** (OpenAPI 3.1) and **[`schemas/json/`](../schemas/json/)** for full Auth, Sync (`REVISION_MISMATCH`, `PARENT_DELETED`, `410 RESYNC_REQUIRED`), Account/Devices, Catalog, and Web Search schemas.
+
 Local base URL: `http://localhost:8082` (avoids port `8080` collision with `SchoolOS.Local.Api`).
 CORS: Development mode allows cross-origin requests from local Desktop (`:1420`) and Web (`:3000`) dev servers.
 

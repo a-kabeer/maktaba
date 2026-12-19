@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SyncChangePayload",
+  "type": "object",
+  "required": ["change_id", "entity_type", "entity_id", "operation", "payload"],
+  "properties": {
+    "change_id": { "type": "string", "format": "uuid" },
+    "entity_type": { "enum": ["bookmark", "note", "highlight", "reading_progress", "workspace", "workspace_item", "search_scope", "reading_session", "ignored_book", "library_item"] },
+    "entity_id": { "type": "string" },
+    "operation": { "enum": ["upsert", "delete"] },
+    "base_revision": { "type": "integer", "minimum": 0 },
+    "payload": { "type": "object" }
+  }
+}

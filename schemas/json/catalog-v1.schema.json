@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CatalogV1",
+  "type": "object",
+  "required": ["schema_version", "books"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "books": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["book_id", "edition_id", "book_format", "is_print_verified"],
+        "properties": {
+          "book_id": { "type": "string" },
+          "edition_id": { "type": "string" },
+          "book_format": { "enum": ["unicode", "pdf_only", "hybrid_pdf_unicode", "pdf_with_toc_index"] },
+          "is_print_verified": { "type": "boolean" },
+          "rights_status": { "enum": ["public_domain", "authorized_partner", "open_license", "restricted_hidden"] },
+          "is_hidden": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  }
+}

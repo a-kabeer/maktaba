@@ -1,0 +1,153 @@
+openapi: 3.1.0
+info:
+  title: Maktabatul Kabeer API
+  version: 1.0.0
+  description: >
+    Active API contract for Maktabatul Kabeer (com.maktabatulkabeer.app).
+    Local dev base URL: http://localhost:8082
+servers:
+  - url: http://localhost:8082
+    description: Local development server
+paths:
+  /health:
+    get:
+      summary: Service and database health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, database]
+                properties:
+                  status: { type: string, example: ok }
+                  database: { type: string, example: connected }
+
+  /api/v1/catalog:
+    get:
+      summary: List public catalog books
+      responses:
+        "200":
+          description: Catalog listing
+          content:
+            application/json:
+              schema:
+                $ref: "../schemas/json/catalog-v1.schema.json"
+
+  /api/v1/catalog/manifest:
+    get:
+      summary: Signed catalog manifest (RFC 8785 JCS + Ed25519)
+      responses:
+        "200":
+          description: Signed manifest envelope
+
+  /books/{objectKey}:
+    get:
+      summary: Download immutable versioned book artifact (.db.zst or .pdf)
+      parameters:
+        - name: objectKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Binary artifact stream
+
+  /api/v1/auth/otp/request:
+    post:
+      summary: Request single-use email OTP challenge (rate-limited 3/15m, 10/24h)
+      responses:
+        "202": { description: Challenge accepted }
+        "429": { description: Rate limited }
+
+  /api/v1/auth/otp/verify:
+    post:
+      summary: Verify email OTP and issue access JWT + rotating opaque refresh token
+      responses:
+        "200": { description: Authenticated }
+        "401": { description: Invalid or expired OTP }
+
+  /api/v1/auth/token/refresh:
+    post:
+      summary: Rotate opaque refresh token (replays revoke family_id)
+      responses:
+        "200": { description: Rotated token pair }
+        "401": { description: Revoked or invalid refresh token }
+
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke current device refresh token family
+      responses:
+        "204": { description: Logged out }
+
+  /api/v1/sync/push:
+    post:
+      summary: Push idempotent client changes (per-user gapless revisions)
+      responses:
+        "200": { description: Accepted / conflict copies returned }
+        "401": { description: DEVICE_REVOKED }
+        "409": { description: REVISION_MISMATCH or PARENT_DELETED }
+        "410": { description: RESYNC_REQUIRED }
+
+  /api/v1/sync/pull:
+    get:
+      summary: Pull changes since last known revision
+      parameters:
+        - name: since_revision
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200": { description: Delta changes page }
+        "401": { description: DEVICE_REVOKED }
+        "410": { description: RESYNC_REQUIRED }
+
+  /api/v1/sync/snapshot/init:
+    post:
+      summary: Initialize full snapshot pull after 410 RESYNC_REQUIRED
+      responses:
+        "200": { description: Snapshot cursor }
+
+  /api/v1/account/devices:
+    get:
+      summary: List active and revoked devices for signed-in user
+      responses:
+        "200": { description: Device list }
+
+  /api/v1/account/devices/{deviceId}/revoke:
+    post:
+      summary: Revoke a device (future requests return 401 DEVICE_REVOKED)
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Device revoked }
+
+  /api/v1/account/export:
+    post:
+      summary: Request user data export bundle
+      responses:
+        "202": { description: Export queued }
+
+  /api/v1/account:
+    delete:
+      summary: Permanently delete account (requires recent re-auth token; writes deleted_user_ids)
+      responses:
+        "204": { description: Account deleted }
+
+  /api/v1/search:
+    get:
+      summary: Web search via Rust Tantivy HTTP service (text_exact default, text_broad opt-in)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: mode
+          in: query
+          schema: { type: string, enum: [exact, broad], default: exact }
+      responses:
+        "200": { description: Search hits with Unicode scalar highlight offsets }

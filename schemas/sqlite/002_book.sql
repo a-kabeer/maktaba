@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS book_meta (
   is_dictionary     INTEGER NOT NULL DEFAULT 0,
   edition_label     TEXT NULL,
   publisher_id      TEXT NULL,
+  publisher_name    TEXT NULL,
   schema_version    INTEGER NOT NULL,
   source_library    TEXT NOT NULL,
   source_record_id  TEXT NOT NULL,
@@ -86,3 +87,8 @@ CREATE TABLE IF NOT EXISTS passage_anchors (
   char_offset INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_anchors_ref ON passage_anchors(ref_uri, passage_id);
+
+-- v1 -> v2 Book Revision Stability Policy:
+-- passage_id values MUST remain immutable across minor corrections within the same edition.
+-- If a passage is split/merged/removed in v2+, include an optional passage_id_remap(old_id, new_id)
+-- mapping so existing user bookmarks, notes, and highlights survive without data loss.
