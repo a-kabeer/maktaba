@@ -51,7 +51,7 @@ func (s *LocalStorage) resolve(key string) (string, error) {
 	return absFull, nil
 }
 
-func (s *LocalStorage) Open(key string) (io.ReadCloser, int64, error) {
+func (s *LocalStorage) OpenFile(key string) (*os.File, int64, error) {
 	full, err := s.resolve(key)
 	if err != nil {
 		return nil, 0, err
@@ -69,4 +69,8 @@ func (s *LocalStorage) Open(key string) (io.ReadCloser, int64, error) {
 		return nil, 0, ErrNotFound
 	}
 	return f, info.Size(), nil
+}
+
+func (s *LocalStorage) Open(key string) (io.ReadCloser, int64, error) {
+	return s.OpenFile(key)
 }

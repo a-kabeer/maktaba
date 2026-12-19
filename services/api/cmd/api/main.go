@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -82,8 +81,9 @@ func main() {
 	corsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if cfg.Env == "development" {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Range, If-Range, If-Match")
+			w.Header().Set("Access-Control-Expose-Headers", "ETag, Content-Range, Accept-Ranges, Content-Length")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -247,21 +247,7 @@ func main() {
 	})
 
 	mux.HandleFunc("GET /books/{key...}", func(w http.ResponseWriter, r *http.Request) {
-		key := r.PathValue("key")
-		rc, size, err := store.Open(key)
-		if err != nil {
-			if errors.Is(err, storage.ErrInvalidKey) {
-				http.Error(w, "invalid book path", http.StatusBadRequest)
-				return
-			}
-			http.Error(w, "book artifact not found", http.StatusNotFound)
-			return
-		}
-		defer rc.Close()
-
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-		_, _ = io.Copy(w, rc)
+		storage.ServeArtifactWithRange(w, r, store, r.PathValue("key"))
 	})
 
 	srv := &http.Server{

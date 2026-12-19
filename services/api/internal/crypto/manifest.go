@@ -19,6 +19,26 @@ type SignatureEnvelope struct {
 	SignatureB64    string `json:"signature_b64"`
 }
 
+// VerifyCanonicalManifestWithTrustBundle verifies an RFC 8785 JCS-canonicalized JSON payload
+// against a trusted key set, revoked key list, freshness window, and monotonic anti-rollback state.
+func VerifyCanonicalManifestWithTrustBundle(
+	canonicalJSON []byte,
+	env SignatureEnvelope,
+	trustedKeys map[string]ed25519.PublicKey,
+	revokedKeyIDs map[string]bool,
+	nowUnix int64,
+	highestVerifiedVersion uint64,
+) error {
+	if revokedKeyIDs[env.KeyID] {
+		return errors.New("manifest signing key revoked")
+	}
+	pubKey, ok := trustedKeys[env.KeyID]
+	if !ok {
+		return errors.New("unknown manifest signing key")
+	}
+	return VerifyCanonicalManifest(canonicalJSON, env, pubKey, nowUnix, highestVerifiedVersion)
+}
+
 // VerifyCanonicalManifest verifies an RFC 8785 JCS-canonicalized JSON payload against Ed25519.
 func VerifyCanonicalManifest(
 	canonicalJSON []byte,
