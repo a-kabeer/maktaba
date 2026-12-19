@@ -87,5 +87,8 @@ jobs:
         run: '! grep -rn -i "USING fts5" schemas/'
       - name: Reject committed .env files
         run: '! git ls-files | grep -E "(^|/)\.env$" '
-      - name: Reject forbidden Nastaliq fonts in active config
-        run: '! grep -rn -E "Noto Nastaliq Urdu|Jameel Noori" config/'
+      - name: Reject forbidden Nastaliq fonts in active config and apps
+        run: |
+          ! grep -rnE "Noto Nastaliq Urdu|Jameel Noori" config/ apps/ \
+            --include="*.json" --include="*.dart" --include="*.ts" --include="*.tsx" --include="*.css" --include="*.html" \
+            | grep -vE "zero|NO |neither|never|comment|//|/\*"

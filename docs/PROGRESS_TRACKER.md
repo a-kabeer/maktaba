@@ -63,7 +63,7 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 ## 5. CI, Security & Production Release
 | ID | Task | Status | Commit / Note |
 | :--- | :--- | :---: | :--- |
-| O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | ✅ Done | `da7beaa` (5 jobs: Go, Desktop, Web, Mobile, Rust) |
+| O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | ✅ Unit-Verified | `da7beaa` + Batch 4 `compliance-gates` (6 jobs; font check covers `config/` & `apps/`) |
 | O-02 | Verify CI runs green on GitHub remote | ⬜ Pending | Push repo and confirm all 5 jobs pass |
 | O-03 | Provision Oracle Cloud A1 (`Caddy` TLS, Docker Compose) | ⬜ Pending | See `docs/03_deployment_and_ops_runbook.md` |
 | O-04 | Provision Cloudflare R2 bucket for `.db.zst` / `.pdf` artifacts | ⬜ Pending | Immutable versioned keys |
