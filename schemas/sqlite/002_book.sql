@@ -1,0 +1,88 @@
+-- Maktabatul Kabeer: books/{book_id}/v{version}/book.db (opened mode=ro&immutable=1)
+-- Rev 1.3: Zero SQLite FTS5 tables; search & dictionary indexing via Rust Tantivy exclusively.
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS book_meta (
+  singleton_id      INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+  book_id           TEXT NOT NULL,
+  edition_id        TEXT NOT NULL,
+  version           INTEGER NOT NULL,
+  title             TEXT NOT NULL,
+  language          TEXT NOT NULL,
+  rtl_script        TEXT NOT NULL,
+  book_format       TEXT NOT NULL CHECK (book_format IN ('unicode','pdf_only','hybrid_pdf_unicode','pdf_with_toc_index')),
+  is_print_verified INTEGER NOT NULL DEFAULT 0,
+  is_dictionary     INTEGER NOT NULL DEFAULT 0,
+  edition_label     TEXT NULL,
+  publisher_id      TEXT NULL,
+  schema_version    INTEGER NOT NULL,
+  source_library    TEXT NOT NULL,
+  source_record_id  TEXT NOT NULL,
+  rights_status     TEXT NOT NULL,
+  source_hash       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS toc_nodes (
+  node_id          TEXT PRIMARY KEY,
+  parent_id        TEXT NULL,
+  title            TEXT NOT NULL,
+  start_passage_id TEXT NULL,
+  pdf_page_no      INTEGER NULL,
+  sort_order       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_toc_parent_sort ON toc_nodes(parent_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS passages (
+  passage_id      TEXT PRIMARY KEY,
+  seq_no          INTEGER NOT NULL UNIQUE,
+  toc_node_id     TEXT NULL,
+  volume_no       INTEGER NULL,
+  printed_page_no INTEGER NULL,
+  pdf_page_no     INTEGER NULL,
+  content_json    TEXT NOT NULL,
+  body_display    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_passages_vol_page ON passages(volume_no, printed_page_no, seq_no);
+CREATE INDEX IF NOT EXISTS idx_passages_pdf_page ON passages(pdf_page_no);
+
+CREATE TABLE IF NOT EXISTS footnotes (
+  footnote_id   TEXT PRIMARY KEY,
+  passage_id    TEXT NOT NULL REFERENCES passages(passage_id),
+  marker_index  INTEGER NOT NULL,
+  content_json  TEXT NOT NULL,
+  body_display  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_footnotes_passage ON footnotes(passage_id, marker_index);
+
+CREATE TABLE IF NOT EXISTS page_mappings (
+  id              INTEGER PRIMARY KEY,
+  pdf_edition_id  TEXT NOT NULL,
+  passage_id      TEXT NULL,
+  volume_no       INTEGER NULL,
+  printed_page_no INTEGER NULL,
+  pdf_page_no     INTEGER NOT NULL CHECK (pdf_page_no >= 1),
+  char_start      INTEGER NULL,
+  char_end        INTEGER NULL,
+  bbox_norm_json  TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pm_passage ON page_mappings(pdf_edition_id, passage_id);
+CREATE INDEX IF NOT EXISTS idx_pm_page ON page_mappings(pdf_edition_id, pdf_page_no);
+
+CREATE TABLE IF NOT EXISTS dictionary_entries (
+  entry_id         TEXT PRIMARY KEY,
+  headword_display TEXT NOT NULL,
+  headword_exact   TEXT NOT NULL,
+  headword_broad   TEXT NOT NULL,
+  root_ar          TEXT NULL,
+  passage_id       TEXT NOT NULL,
+  printed_page_no  INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dict_exact ON dictionary_entries(headword_exact);
+
+CREATE TABLE IF NOT EXISTS passage_anchors (
+  anchor_id   TEXT PRIMARY KEY,
+  ref_uri     TEXT NOT NULL,
+  passage_id  TEXT NOT NULL,
+  char_offset INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_anchors_ref ON passage_anchors(ref_uri, passage_id);

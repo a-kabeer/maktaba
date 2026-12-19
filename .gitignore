@@ -1,0 +1,48 @@
+# Build & Toolchain Artifacts
+target/
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+node_modules/
+.next/
+dist/
+out/
+coverage/
+
+# Local Book Data, Databases & Search Indexes
+books/
+index/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.zst
+*.sqlite
+*.sqlite3
+*.mjbx
+*.mdbx
+*.pdf
+*.part
+*.tmp
+
+# Secrets, Signing Keys & Environment Files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+*.pem
+*.key
+*.p12
+*.mobileprovision
+
+# Logs, OS & IDE
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml

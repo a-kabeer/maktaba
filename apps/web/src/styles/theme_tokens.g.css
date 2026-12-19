@@ -1,0 +1,54 @@
+﻿/* GENERATED CODE - DO NOT MODIFY BY HAND */
+/* Source: config/theme_tokens.json (v1.0.0) */
+:root {
+  --mk-min-touch-target: 44px;
+  --mk-min-touch-spacing: 8px;
+  --mk-font-arabic-reading: 'Amiri', serif;
+  --mk-font-arabic-ui: 'Noto Sans Arabic', sans-serif;
+  --mk-font-urdu: 'Mehr Nastaliq Web', serif;
+  --mk-font-english: 'Inter', sans-serif;
+}
+[data-theme='light'] {
+  --mk-bg: #FAF8F5;
+  --mk-surface: #FFFFFF;
+  --mk-text-primary: #1A1918;
+  --mk-text-secondary: #524F4A;
+  --mk-accent: #1B5E20;
+  --mk-footnote-bg: #F2EFE9;
+  --mk-hl-yellow: #FFF59D;
+  --mk-hl-green: #C8E6C9;
+  --mk-hl-blue: #BBDEFB;
+}
+[data-theme='sepia'] {
+  --mk-bg: #F4ECD8;
+  --mk-surface: #FAF3E3;
+  --mk-text-primary: #2B2118;
+  --mk-text-secondary: #5C4B3B;
+  --mk-accent: #6D4C41;
+  --mk-footnote-bg: #EADFC6;
+  --mk-hl-yellow: #FFE082;
+  --mk-hl-green: #C5E1A5;
+  --mk-hl-blue: #B3E5FC;
+}
+[data-theme='dark'] {
+  --mk-bg: #18191B;
+  --mk-surface: #222428;
+  --mk-text-primary: #ECEEF2;
+  --mk-text-secondary: #A8B0BC;
+  --mk-accent: #66BB6A;
+  --mk-footnote-bg: #2A2D32;
+  --mk-hl-yellow: #5C5318;
+  --mk-hl-green: #1E4620;
+  --mk-hl-blue: #1A3B5C;
+}
+[data-theme='amoled'] {
+  --mk-bg: #000000;
+  --mk-surface: #0E0F11;
+  --mk-text-primary: #F0F2F5;
+  --mk-text-secondary: #9EA6B2;
+  --mk-accent: #81C784;
+  --mk-footnote-bg: #16181C;
+  --mk-hl-yellow: #5C5318;
+  --mk-hl-green: #1E4620;
+  --mk-hl-blue: #1A3B5C;
+}

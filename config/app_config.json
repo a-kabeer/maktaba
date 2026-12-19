@@ -1,0 +1,20 @@
+{
+  "productName": "Maktabatul Kabeer",
+  "packageId": "com.maktabatulkabeer.app",
+  "environments": {
+    "development": {
+      "apiBaseUrl": "http://localhost:8080",
+      "cdnBaseUrl": "http://localhost:8090",
+      "searchBaseUrl": "http://localhost:8081",
+      "deepLinkHost": "maktabatulkabeer.example.org",
+      "objectStorageMode": "local_caddy"
+    },
+    "production": {
+      "apiBaseUrl": "https://api.maktabatulkabeer.example.org",
+      "cdnBaseUrl": "https://cdn.maktabatulkabeer.example.org",
+      "searchBaseUrl": "https://search.maktabatulkabeer.example.org",
+      "deepLinkHost": "maktabatulkabeer.example.org",
+      "objectStorageMode": "cloudflare_r2"
+    }
+  }
+}

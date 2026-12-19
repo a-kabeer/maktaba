@@ -1,0 +1,171 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { BookOpen, Check, Copy, Search, ShieldCheck } from 'lucide-react';
+import { getApiHealth, getCatalog } from '../lib/api';
+
+const BOOK_PREVIEWS: Record<string, { title: string; author: string; lang: 'ar' | 'ur'; excerpt: string; vol: number; page: number }> = {
+  'sample-ar-001': {
+    title: 'مختصر الحديث التجريبي',
+    author: 'المؤلف التجريبي',
+    lang: 'ar',
+    vol: 1,
+    page: 3,
+    excerpt: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وله سنة حسنة.',
+  },
+  'sample-ur-002': {
+    title: 'نمونہ اردو شرح و لغت',
+    author: 'مصنف نمونہ',
+    lang: 'ur',
+    vol: 1,
+    page: 12,
+    excerpt: 'گھر میں علم اور کتاب کی روشنی ہر ہفتہ بڑھتی ہے۔',
+  },
+};
+
+export default function HomePage() {
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string>('sample-ar-001');
+  const [copied, setCopied] = useState(false);
+
+  const health = useQuery({
+    queryKey: ['web-api-health'],
+    queryFn: getApiHealth,
+    retry: 1,
+  });
+
+  const catalog = useQuery({
+    queryKey: ['web-catalog'],
+    queryFn: getCatalog,
+    retry: 1,
+  });
+
+  const books = (catalog.data?.books ?? []).filter((b) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const meta = BOOK_PREVIEWS[b.book_id];
+    return (
+      b.book_id.toLowerCase().includes(q) ||
+      (meta?.title.toLowerCase().includes(q) ?? false) ||
+      (meta?.author.toLowerCase().includes(q) ?? false) ||
+      (meta?.lang.toLowerCase().includes(q) ?? false)
+    );
+  });
+
+  const activeBook = catalog.data?.books.find((b) => b.book_id === selectedId) ?? books[0];
+  const activeMeta = (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ar-001'];
+  const activeVerified = Boolean(activeBook?.is_print_verified && activeBook?.db_artifact?.sha256_raw);
+
+  const copyHawala = async () => {
+    const citation = `${activeMeta.excerpt} — ${activeMeta.title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
+    try {
+      await navigator.clipboard.writeText(citation);
+    } catch {
+      // Clipboard may be unavailable in non-secure/headless contexts.
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <main style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
+      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <BookOpen size={24} color="var(--mk-accent)" />
+          <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-english)' }}>Maktabatul Kabeer</h1>
+        </div>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '6px 12px',
+            borderRadius: 8,
+            backgroundColor: 'var(--mk-footnote-bg)',
+            fontFamily: 'var(--mk-font-english)',
+            fontSize: 13,
+          }}
+        >
+          <ShieldCheck size={16} color="var(--mk-accent)" />
+          <span>
+            API: {health.isSuccess ? `${health.data.status} / ${health.data.database}` : 'offline'}
+          </span>
+        </div>
+      </header>
+
+      <section style={{ marginBottom: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--mk-surface)' }}>
+          <Search size={16} />
+          <input
+            type="search"
+            placeholder="Search title, author, or language…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ flex: 1, border: 'none', outline: 'none', backgroundColor: 'transparent', fontSize: 14 }}
+          />
+        </div>
+        <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
+          {books.map((b) => {
+            const meta = BOOK_PREVIEWS[b.book_id];
+            const verified = b.is_print_verified && Boolean(b.db_artifact?.sha256_raw);
+            const selected = b.book_id === activeBook?.book_id;
+            return (
+              <li
+                key={b.book_id}
+                onClick={() => setSelectedId(b.book_id)}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  backgroundColor: 'var(--mk-surface)',
+                  outline: selected ? '2px solid var(--mk-accent)' : 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span style={{ fontFamily: meta?.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
+                  {meta?.title ?? b.book_id}
+                </span>
+                <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
+                  {verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section style={{ padding: 20, backgroundColor: 'var(--mk-surface)', borderRadius: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20 }}>
+            {activeMeta.title}
+          </strong>
+          <button
+            type="button"
+            onClick={copyHawala}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 12px',
+              borderRadius: 6,
+              border: '1px solid var(--mk-accent)',
+              backgroundColor: 'var(--mk-footnote-bg)',
+              cursor: 'pointer',
+              fontFamily: 'var(--mk-font-arabic-ui)',
+              fontSize: 12,
+            }}
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
+          </button>
+        </div>
+        <p style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 22, lineHeight: activeMeta.lang === 'ur' ? 2.1 : 1.8 }}>
+          {activeMeta.excerpt}
+        </p>
+      </section>
+    </main>
+  );
+}

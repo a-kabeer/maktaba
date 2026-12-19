@@ -1,0 +1,52 @@
+package crypto
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+)
+
+// SignatureEnvelope represents the detached RFC 8785 + Ed25519 manifest signature.
+type SignatureEnvelope struct {
+	KeyID           string `json:"key_id"`
+	Algorithm       string `json:"algorithm"`
+	ManifestVersion uint64 `json:"manifest_version"`
+	PublishedAtUnix int64  `json:"published_at_unix"`
+	ExpiresAtUnix   int64  `json:"expires_at_unix"`
+	PayloadSHA256   string `json:"payload_sha256"`
+	SignatureB64    string `json:"signature_b64"`
+}
+
+// VerifyCanonicalManifest verifies an RFC 8785 JCS-canonicalized JSON payload against Ed25519.
+func VerifyCanonicalManifest(
+	canonicalJSON []byte,
+	env SignatureEnvelope,
+	pubKey ed25519.PublicKey,
+	nowUnix int64,
+	highestVerifiedVersion uint64,
+) error {
+	if env.Algorithm != "Ed25519" {
+		return errors.New("unsupported manifest signature algorithm")
+	}
+	if nowUnix > env.ExpiresAtUnix {
+		return errors.New("manifest expired")
+	}
+	if env.ManifestVersion < highestVerifiedVersion {
+		return errors.New("manifest rollback rejected")
+	}
+	sum := sha256.Sum256(canonicalJSON)
+	digestHex := hex.EncodeToString(sum[:])
+	if digestHex != env.PayloadSHA256 {
+		return errors.New("payload sha256 mismatch")
+	}
+	sig, err := base64.StdEncoding.DecodeString(env.SignatureB64)
+	if err != nil {
+		return err
+	}
+	if !ed25519.Verify(pubKey, []byte(digestHex), sig) {
+		return errors.New("invalid ed25519 signature")
+	}
+	return nil
+}

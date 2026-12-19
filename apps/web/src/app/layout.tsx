@@ -1,0 +1,26 @@
+import React from 'react';
+import '../styles/theme_tokens.g.css';
+import '../styles/global.css';
+import { Providers } from './providers';
+
+export const metadata = {
+  title: 'Maktabatul Kabeer',
+  description: 'Offline-first bilingual Arabic & Urdu Islamic digital library.',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ur" dir="rtl" data-theme="light">
+      <body
+        style={{
+          margin: 0,
+          backgroundColor: 'var(--mk-bg)',
+          color: 'var(--mk-text-primary)',
+          fontFamily: 'var(--mk-font-english)',
+        }}
+      >
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}
