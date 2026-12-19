@@ -13,7 +13,7 @@
 | :--- | :--- | :--- | :---: |
 | **Go API (`services/api`)** | `go test -count=1 ./...` | **4/4 packages PASS** (`auth`, `crypto`, `storage`, `sync`) | `Unit-Verified` |
 | **Flutter Mobile (`apps/mobile`)** | `flutter test --no-pub -r compact` | **18/18 tests PASS** | `Unit-Verified` |
-| **Rust Workspace (`crates/`, `tools/`)** | `cargo test --workspace --no-fail-fast` | **7/7 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 2) | `Unit-Verified` |
+| **Rust Workspace (`crates/`, `tools/`)** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 3) | `Unit-Verified` |
 | **Desktop (`apps/desktop`)** | `npm run build` | PASS (prior verified build) | `Unit-Verified` |
 | **Web (`apps/web`)** | `npm run build` | PASS (prior verified build) | `Unit-Verified` |
 

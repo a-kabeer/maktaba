@@ -33,3 +33,39 @@ go run ./cmd/api
 1. Check `GET /health` returns HTTP `200` with `{"status":"ok","database":"connected"}`.
 2. Verify `GET /api/v1/catalog/manifest` signature before promoting a new catalog manifest.
 3. Because book artifacts are immutable and versioned (`v1`, `v2`), rollback means pointing the signed manifest back to the previous verified artifact version.
+
+## 5. Email OTP / SMTP Configuration
+- **Provider-agnostic env vars** (see `services/api/.env.example`): `SMTP_HOST`, `SMTP_PORT` (`587` STARTTLS), `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`.
+- **DNS Checklist (Before Production Launch):**
+  - `SPF`: authorize chosen SMTP relay (`v=spf1 ... ~all`).
+  - `DKIM`: enable provider 2048-bit DKIM signing selector.
+  - `DMARC`: start with `v=DMARC1; p=quarantine; rua=mailto:dmarc@<domain>`, tighten to `p=reject` after verification.
+- **Security Rule:** Never log OTP codes, SMTP passwords, or raw email headers in application logs.
+- **Plain Urdu/Arabic OTP Email Template (10-min expiry):**
+  - **Subject:** `مکتبۃ الکبیر — تصدیقی کوڈ`
+  - **Body:** `آپ کا تصدیقی کوڈ: {CODE} — یہ کوڈ 10 منٹ کے لیے کارآمد ہے۔ اگر آپ نے یہ درخواست نہیں کی تو اس ای میل کو نظرانداز کریں۔`
+
+## 6. Observability, Backups & Recovery (Oracle A1)
+- **Structured Logging:** Go `log/slog` JSON logs (no secrets/PII/OTP codes) + Caddy JSON access logs.
+- **Disk Usage Alerts:** **75% warning**, **85% critical** (page/alert immediately before PostgreSQL WAL fills disk).
+- **RPO / RTO Targets:** **RPO ≤ 24 hours** (daily encrypted dumps; tighten to WAL archiving later), **RTO ≤ 2 hours**.
+- **Daily Encrypted Backup (`pg_dump` + `age`):**
+  ```bash
+  pg_dump --format=custom --no-owner "$DATABASE_URL" | age -r "$BACKUP_AGE_PUBLIC_KEY" > "backup_$(date -u +%F).dump.age"
+  ```
+- **Post-Restore `deleted_user_ids` Scrubber Drill:**
+  ```sql
+  -- Run immediately after restoring a backup to prevent deleted accounts from reappearing:
+  DELETE FROM users u USING deleted_user_ids d WHERE u.id = d.user_id;
+  ```
+
+## 7. Client SQLite Schema Upgrade Policy (`user_data_*.db`)
+1. Before running any `schema_version` migration (e.g., `1 → 2`), create a local backup copy: `user_data_*.db.bak`.
+2. Execute all DDL/DML changes inside a single **atomic transaction** (`BEGIN ... COMMIT`).
+3. Run `PRAGMA quick_check;` and verify row counts match expectations.
+4. On any error, `ROLLBACK` and restore `user_data_*.db.bak` cleanly; never leave a half-migrated database.
+
+## 8. Store & Android 14+ Compliance Checklist
+- **Android 14+ Background Downloads (`AMD-06`):** Declare `FOREGROUND_SERVICE_DATA_SYNC` permission and show a persistent progress notification during active book downloads; stop the service cleanly on completion/cancellation.
+- **Play Store Data Safety / App Store Privacy:** Disclose email (optional account only), cloud-synced user annotations/settings, zero third-party ad SDKs, zero tracking/analytics SDKs.
+- **In-App Account Deletion:** Accessible inside Account Settings, requires recent re-auth token, deletes user rows in PostgreSQL, records UUID in `deleted_user_ids`, and wipes local user DB while leaving downloaded public book files intact.
