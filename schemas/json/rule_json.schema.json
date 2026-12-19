@@ -3,11 +3,47 @@
   "title": "SearchScopeRuleJson",
   "type": "object",
   "properties": {
-    "languages": { "type": "array", "items": { "enum": ["ur", "ar", "en"] } },
-    "category_ids": { "type": "array", "items": { "type": "string" } },
-    "author_ids": { "type": "array", "items": { "type": "string" } },
-    "century_hijri_min": { "type": "integer" },
-    "century_hijri_max": { "type": "integer" },
-    "is_print_verified_only": { "type": "boolean" }
+    "languages": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "ur",
+          "ar",
+          "en"
+        ]
+      }
+    },
+    "category_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "author_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "book_formats": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "unicode",
+          "pdf_only",
+          "hybrid_pdf_unicode",
+          "pdf_with_toc_index"
+        ]
+      }
+    },
+    "century_hijri_min": {
+      "type": "integer"
+    },
+    "century_hijri_max": {
+      "type": "integer"
+    },
+    "is_print_verified_only": {
+      "type": "boolean"
+    }
   }
 }

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS book_meta (
   language          TEXT NOT NULL,
   rtl_script        TEXT NOT NULL,
   book_format       TEXT NOT NULL CHECK (book_format IN ('unicode','pdf_only','hybrid_pdf_unicode','pdf_with_toc_index')),
-  is_print_verified INTEGER NOT NULL DEFAULT 0,
+  is_print_verified INTEGER NOT NULL DEFAULT 0 CHECK (is_print_verified IN (0, 1)),
   is_dictionary     INTEGER NOT NULL DEFAULT 0,
   edition_label     TEXT NULL,
   publisher_id      TEXT NULL,
@@ -19,8 +19,12 @@ CREATE TABLE IF NOT EXISTS book_meta (
   schema_version    INTEGER NOT NULL,
   source_library    TEXT NOT NULL,
   source_record_id  TEXT NOT NULL,
-  rights_status     TEXT NOT NULL,
-  source_hash       TEXT NOT NULL
+  rights_status     TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
+  source_hash       TEXT NOT NULL,
+  CHECK (
+    is_print_verified = 0
+    OR (is_print_verified = 1 AND edition_label IS NOT NULL AND publisher_id IS NOT NULL AND length(trim(source_hash)) > 0)
+  )
 );
 
 CREATE TABLE IF NOT EXISTS toc_nodes (
@@ -92,3 +96,9 @@ CREATE INDEX IF NOT EXISTS idx_anchors_ref ON passage_anchors(ref_uri, passage_i
 -- passage_id values MUST remain immutable across minor corrections within the same edition.
 -- If a passage is split/merged/removed in v2+, include an optional passage_id_remap(old_id, new_id)
 -- mapping so existing user bookmarks, notes, and highlights survive without data loss.
+
+CREATE TABLE IF NOT EXISTS passage_id_remap (
+  old_passage_id TEXT PRIMARY KEY,
+  new_passage_id TEXT NULL,
+  reason         TEXT NOT NULL CHECK (reason IN ('split','merged','corrected','removed'))
+);

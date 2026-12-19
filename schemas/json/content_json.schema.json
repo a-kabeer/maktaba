@@ -2,17 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PassageContentJson",
   "type": "object",
-  "required": ["blocks"],
+  "required": [
+    "blocks"
+  ],
   "properties": {
     "blocks": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["kind", "text"],
+        "required": [
+          "kind",
+          "text"
+        ],
         "properties": {
-          "kind": { "enum": ["paragraph", "quran", "hadith", "heading", "poetry", "reference"] },
-          "text": { "type": "string" },
-          "ref_uri": { "type": "string" }
+          "kind": {
+            "enum": [
+              "paragraph",
+              "quran",
+              "hadith",
+              "heading",
+              "poetry",
+              "reference"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "ref_uri": {
+            "type": "string"
+          },
+          "footnote_markers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "marker_index",
+                "char_offset"
+              ],
+              "properties": {
+                "marker_index": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "char_offset": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
         }
       }
     }

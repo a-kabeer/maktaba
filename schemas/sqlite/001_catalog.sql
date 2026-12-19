@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS books (
   rtl_script            TEXT NOT NULL,
   book_format           TEXT NOT NULL CHECK (book_format IN ('unicode','pdf_only','hybrid_pdf_unicode','pdf_with_toc_index')),
   has_companion_pdf     INTEGER NOT NULL DEFAULT 0,
-  is_print_verified     INTEGER NOT NULL DEFAULT 0,
+  is_print_verified     INTEGER NOT NULL DEFAULT 0 CHECK (is_print_verified IN (0, 1)),
   is_dictionary         INTEGER NOT NULL DEFAULT 0,
   dict_source_lang      TEXT NULL,
   dict_target_lang      TEXT NULL,
@@ -63,8 +63,8 @@ CREATE TABLE IF NOT EXISTS books (
   pdf_bytes             INTEGER NULL,
   pdf_sha256            TEXT NULL,
   source_library        TEXT NOT NULL,
-  rights_status         TEXT NOT NULL,
-  is_hidden             INTEGER NOT NULL DEFAULT 0,
+  rights_status         TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
+  is_hidden             INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
   PRIMARY KEY (book_id, edition_id)
 );
 CREATE INDEX IF NOT EXISTS idx_books_cat_sort ON books(category_id, sort_key);

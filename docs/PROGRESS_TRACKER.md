@@ -26,6 +26,8 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | F-06 | OpenAPI 3.1 (`docs/openapi.yaml`), JSON Schemas (`schemas/json/`), SQL schema sync & corpus policy | ✅ Unit-Verified | `e644156` (`books(book_id, edition_id)`, `book_meta.publisher_name`, `deleted_user_ids`) |
 | F-07 | Urdu-first search rules (`ے`/`ں`/`ۂ`, ZWNJ, no bare `و` AND) + `حوالہ` & sync-conflict UX copy | ✅ Unit-Verified | `9ef3b45` (`normalizer.rs` + unit test + `00_product_workflow_and_copy_guide.md`) |
 | F-08 | Batch 4 Ops, SMTP `.env.example`, backup/scrubber drill, SQLite upgrade policy, CI compliance gates & Android 14+ doc | ✅ Unit-Verified | `docs/03_deployment_and_ops_runbook.md`, `docs/05_ci_cd_and_release_signing.md`, `.github/workflows/ci.yml` |
+| F-09 | Frozen Functional SSOT (`docs/06` PRD, `docs/07` Menu Map, `docs/08` 9-Domain Workflows, `docs/09` `F-101`–`F-127` Backlog) | ✅ Unit-Verified | Phases 1–3 approved & frozen |
+| F-10 | Phase 4 Track B Technical Spec Closure (`openapi.yaml`, JSON/SQLite schemas, `TB-3` off-DB HMAC scrubber, `TB-4` ADR-001 v1.3 port) | ✅ Unit-Verified | Ready for `F-101`–`F-127` implementation |
 | F-04 | Single theme token source (`config/theme_tokens.json` → Dart/TS/CSS) | ✅ Unit-Verified | `tools/gen_theme_tokens.ps1` |
 | F-05 | 4 SIL OFL 1.1 fonts direct-bundled locally (zero CDNs, zero `Noto Nastaliq Urdu` / `Jameel Noori`) | ✅ Unit-Verified | `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter` |
 

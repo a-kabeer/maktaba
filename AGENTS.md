@@ -52,8 +52,9 @@
 - `crates/` — Shared Rust workspace (`tantivy-index`, `crypto-jcs`, `native_bridge`)
 - `tools/maktaba-ingest/` — Offline CLI book converter, Zstd packer, RFC 8785 + Ed25519 manifest signer
 - `schemas/sqlite/` — Local SQLite schemas (catalog, book, downloads, user data — zero FTS5)
+- `schemas/json/` — Canonical JSON Schemas (`catalog-v1`, `content_json`, `rule_json`, `sync_change_payload`, `tabs_json`)
 - `config/` — `app_config.json` and single source of truth `theme_tokens.json`
-- `docs/` — Architecture, ADR-001 v1.2, package/license audit, governance & runbooks
+- `docs/` — `ADR-001_v1.3_unified.md`, Frozen Functional SSOT (`docs/06`–`09`), `openapi.yaml`, package/license audit, governance & runbooks
 
 ---
 

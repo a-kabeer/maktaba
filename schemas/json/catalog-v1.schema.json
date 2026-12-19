@@ -2,21 +2,153 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CatalogV1",
   "type": "object",
-  "required": ["schema_version", "books"],
+  "required": [
+    "schema_version",
+    "books"
+  ],
   "properties": {
-    "schema_version": { "type": "integer", "const": 1 },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
     "books": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["book_id", "edition_id", "book_format", "is_print_verified"],
+        "required": [
+          "book_id",
+          "edition_id",
+          "version",
+          "language",
+          "book_format",
+          "is_print_verified",
+          "rights_status"
+        ],
         "properties": {
-          "book_id": { "type": "string" },
-          "edition_id": { "type": "string" },
-          "book_format": { "enum": ["unicode", "pdf_only", "hybrid_pdf_unicode", "pdf_with_toc_index"] },
-          "is_print_verified": { "type": "boolean" },
-          "rights_status": { "enum": ["public_domain", "authorized_partner", "open_license", "restricted_hidden"] },
-          "is_hidden": { "type": "boolean", "default": false }
+          "book_id": {
+            "type": "string"
+          },
+          "edition_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "language": {
+            "enum": [
+              "ur",
+              "ar",
+              "en"
+            ]
+          },
+          "book_format": {
+            "enum": [
+              "unicode",
+              "pdf_only",
+              "hybrid_pdf_unicode",
+              "pdf_with_toc_index"
+            ]
+          },
+          "is_print_verified": {
+            "type": "boolean"
+          },
+          "edition_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publisher_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rights_status": {
+            "enum": [
+              "public_domain",
+              "authorized_partner",
+              "open_license",
+              "restricted_hidden"
+            ]
+          },
+          "is_hidden": {
+            "type": "boolean",
+            "default": false
+          },
+          "db_artifact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "object_key",
+              "compressed_bytes",
+              "uncompressed_bytes",
+              "zst_sha256",
+              "db_sha256"
+            ],
+            "properties": {
+              "object_key": {
+                "type": "string"
+              },
+              "compressed_bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "uncompressed_bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "zst_sha256": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64
+              },
+              "db_sha256": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64
+              }
+            }
+          },
+          "pdf_artifact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "object_key",
+              "bytes",
+              "pdf_sha256",
+              "page_count"
+            ],
+            "properties": {
+              "object_key": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "pdf_sha256": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64
+              },
+              "page_count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
         }
       }
     }

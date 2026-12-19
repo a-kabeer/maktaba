@@ -34,10 +34,15 @@ CORS: Development mode allows cross-origin requests from local Desktop (`:1420`)
       "edition_id": "ed-1",
       "book_format": "unicode",
       "is_print_verified": false,
+      "version": 1,
+      "language": "ar",
+      "rights_status": "public_domain",
       "db_artifact": {
         "object_key": "books/sample-ar-001/v1/book.db.zst",
-        "sha256_raw": "<hex>",
-        "sha256_zst": "<hex>"
+        "compressed_bytes": 1048576,
+        "uncompressed_bytes": 4194304,
+        "zst_sha256": "<64-char-hex>",
+        "db_sha256": "<64-char-hex>"
       }
     }
   ]
@@ -47,7 +52,7 @@ CORS: Development mode allows cross-origin requests from local Desktop (`:1420`)
 ## 3. Sync & Auth Contract (Implemented Packages)
 - **OTP Auth (`internal/auth`):** Keyed `HMAC-SHA256(SERVER_OTP_PEPPER)`, single-use challenges, 60s resend cooldown, 5-attempt lockout, rate limits (`3/15m`, `10/24h`).
 - **Tokens (`internal/auth`):** 256-bit CSPRNG opaque refresh tokens (SHA-256 hash stored) with atomic rotation and `family_id` replay revocation.
-- **Sync (`internal/sync`):** Gapless per-user revisions (`FOR UPDATE` on `user_sync_state`), idempotent `change_id`, non-destructive `REVISION_MISMATCH` conflict copies, tombstones, `410 RESYNC_REQUIRED`, and `401` on revoked devices.
+- **Sync (`internal/sync`):** Gapless per-user revisions (`FOR UPDATE` on `user_sync_state`), idempotent `change_id`, non-destructive `REVISION_MISMATCH` conflict copies, tombstones, `410 RESYNC_REQUIRED`, `401 DEVICE_REVOKED` on revoked devices, and `401 ACCOUNT_DELETED` (via indefinite keyed HMAC `user_id` & opaque refresh-token tombstones) on deleted accounts.
 
 ## 4. Error Handling Rule
 - Never leak stack traces, internal SQL errors, or secret values in HTTP responses.

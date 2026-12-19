@@ -4,13 +4,35 @@
   "type": "array",
   "items": {
     "type": "object",
-    "required": ["book_id", "edition_id"],
+    "required": [
+      "book_id",
+      "edition_id"
+    ],
     "properties": {
-      "book_id": { "type": "string" },
-      "edition_id": { "type": "string" },
-      "passage_id": { "type": "string" },
-      "pdf_page_no": { "type": "integer", "minimum": 1 },
-      "active_mode": { "enum": ["unicode", "pdf"] }
+      "book_id": {
+        "type": "string"
+      },
+      "edition_id": {
+        "type": "string"
+      },
+      "passage_id": {
+        "type": "string"
+      },
+      "pdf_page_no": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "active_mode": {
+        "enum": [
+          "unicode",
+          "pdf"
+        ]
+      },
+      "scroll_ratio": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
     }
   }
 }

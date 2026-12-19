@@ -22,8 +22,9 @@ E:\MaktabatulKabeer\
 │   ├── maktaba-ingest/       # Offline CLI converter, Zstd packer, manifest signer
 │   └── gen_theme_tokens.ps1  # Generates Dart, TS, and CSS theme token files
 ├── schemas/
-│   └── sqlite/               # Catalog, book, local downloads, user data (zero FTS5)
-└── docs/                     # ADR, audits, package matrix, governance & runbooks
+│   ├── sqlite/               # Catalog, book, local downloads, user data (zero FTS5)
+│   └── json/                 # Canonical JSON Schemas (catalog, content, rules, sync, tabs)
+└── docs/                     # ADR-001 v1.3, Frozen Functional SSOT (06–09), OpenAPI 3.1, audits & runbooks
 ```
 
 ## 2. Core Architectural Principles

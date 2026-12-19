@@ -4,10 +4,194 @@ info:
   version: 1.0.0
   description: >
     Active API contract for Maktabatul Kabeer (com.maktabatulkabeer.app).
+    Locked stack: Go net/http (:8082) + PostgreSQL 16 LTS + Rust Tantivy (invoked by Go API; zero separate Axum HTTP server).
     Local dev base URL: http://localhost:8082
 servers:
   - url: http://localhost:8082
     description: Local development server
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 10-15 min Ed25519 access JWT (Mobile/Desktop OS Keystore; Web uses HttpOnly cookies).
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: mk_session
+      description: Go-managed HttpOnly; Secure; SameSite=Lax cookie for Next.js Web clients.
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - BAD_REQUEST
+            - UNAUTHORIZED
+            - TOKEN_EXPIRED
+            - DEVICE_REVOKED
+            - ACCOUNT_DELETED
+            - REAUTH_REQUIRED
+            - REVISION_MISMATCH
+            - PARENT_DELETED
+            - RESYNC_REQUIRED
+            - RATE_LIMITED
+            - NOT_FOUND
+            - INTERNAL_ERROR
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    CatalogManifestEnvelope:
+      type: object
+      required: [key_id, algorithm, manifest_version, published_at, expires_at, payload_sha256, signature_b64, catalog_object_key, catalog_zst_sha256, catalog_db_sha256]
+      properties:
+        key_id: { type: string }
+        algorithm: { type: string, const: Ed25519 }
+        manifest_version: { type: integer, minimum: 1 }
+        published_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        payload_sha256: { type: string }
+        signature_b64: { type: string }
+        catalog_object_key: { type: string }
+        catalog_zst_sha256: { type: string }
+        catalog_db_sha256: { type: string }
+        revoked_key_ids:
+          type: array
+          items: { type: string }
+    OtpRequestBody:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        locale: { type: string, enum: [ur, ar, en], default: ur }
+    OtpVerifyBody:
+      type: object
+      required: [email, code, device_id, device_name, platform]
+      properties:
+        email: { type: string, format: email }
+        code: { type: string, minLength: 6, maxLength: 6 }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        platform: { type: string, enum: [android, ios, desktop, web] }
+    AuthTokenResponse:
+      type: object
+      required: [access_token, expires_in_seconds, user_id, device_id]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string, description: "Returned to Mobile/Desktop; Web uses HttpOnly cookie." }
+        expires_in_seconds: { type: integer, minimum: 600, maximum: 900 }
+        user_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+    RefreshRequestBody:
+      type: object
+      properties:
+        refresh_token: { type: string, description: "Opaque refresh token for Mobile/Desktop; omitted on Web when HttpOnly cookie is used." }
+        device_id: { type: string, format: uuid }
+    SyncPushRequest:
+      type: object
+      required: [device_id, changes]
+      properties:
+        device_id: { type: string, format: uuid }
+        changes:
+          type: array
+          items:
+            $ref: "../schemas/json/sync_change_payload.schema.json"
+    SyncPushResponse:
+      type: object
+      required: [current_revision, results]
+      properties:
+        current_revision: { type: integer, minimum: 0 }
+        results:
+          type: array
+          items:
+            type: object
+            required: [change_id, status]
+            properties:
+              change_id: { type: string, format: uuid }
+              status: { type: string, enum: [acked, revision_mismatch, parent_deleted] }
+              server_revision: { type: integer, minimum: 0 }
+              server_entity: { type: object, additionalProperties: true }
+    SyncPullResponse:
+      type: object
+      required: [current_revision, has_more, changes]
+      properties:
+        current_revision: { type: integer, minimum: 0 }
+        min_available_revision: { type: integer, minimum: 0 }
+        has_more: { type: boolean }
+        changes:
+          type: array
+          items:
+            $ref: "../schemas/json/sync_change_payload.schema.json"
+    SnapshotInitResponse:
+      type: object
+      required: [snapshot_revision, entity_types]
+      properties:
+        snapshot_revision: { type: integer, minimum: 0 }
+        entity_types:
+          type: array
+          items: { type: string }
+    SnapshotPageResponse:
+      type: object
+      required: [snapshot_revision, entity_type, has_more, items]
+      properties:
+        snapshot_revision: { type: integer, minimum: 0 }
+        entity_type: { type: string }
+        next_after_id: { type: string }
+        has_more: { type: boolean }
+        items:
+          type: array
+          items: { type: object, additionalProperties: true }
+    AccountPreferencesPatch:
+      type: object
+      description: "v1.0 exposes only privacy toggles; v1.1 Smart Restore fields are not activated in v1.0."
+      properties:
+        sync_annotations_enabled: { type: boolean }
+        sync_history_enabled: { type: boolean }
+        remember_downloads_enabled: { type: boolean }
+        wifi_only_default: { type: boolean, description: "v1.1 Smart Restore only" }
+        auto_download_enabled: { type: boolean, description: "v1.1 Smart Restore only" }
+        preferred_restore_format: { type: string, enum: [unicode, pdf, both], description: "v1.1 Smart Restore only" }
+    DeviceSummary:
+      type: object
+      required: [device_id, device_name, platform, last_seen_at]
+      properties:
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        platform: { type: string, enum: [android, ios, desktop, web] }
+        last_seen_at: { type: string, format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+        is_current: { type: boolean }
+    SearchResponse:
+      type: object
+      required: [mode, total_hits, hits]
+      properties:
+        mode: { type: string, enum: [exact, broad] }
+        total_hits: { type: integer, minimum: 0 }
+        hits:
+          type: array
+          items:
+            type: object
+            required: [book_id, edition_id, passage_id, snippet, mark_offsets, is_print_verified]
+            properties:
+              book_id: { type: string }
+              edition_id: { type: string }
+              passage_id: { type: string }
+              volume_no: { type: [integer, "null"] }
+              printed_page_no: { type: [integer, "null"] }
+              snippet: { type: string }
+              mark_offsets:
+                type: array
+                items:
+                  type: array
+                  minItems: 2
+                  maxItems: 2
+                  items: { type: integer, minimum: 0 }
+              is_print_verified: { type: boolean }
 paths:
   /health:
     get:
@@ -26,7 +210,14 @@ paths:
 
   /api/v1/catalog:
     get:
-      summary: List public catalog books
+      summary: List public catalog books (Guest and Signed-In; fail-closed AMD-02)
+      parameters:
+        - { name: language, in: query, schema: { type: string, enum: [ur, ar, en] } }
+        - { name: category_id, in: query, schema: { type: string } }
+        - { name: author_id, in: query, schema: { type: string } }
+        - { name: century_hijri, in: query, schema: { type: integer } }
+        - { name: book_format, in: query, schema: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] } }
+        - { name: is_print_verified_only, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
           description: Catalog listing
@@ -41,113 +232,357 @@ paths:
       responses:
         "200":
           description: Signed manifest envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogManifestEnvelope"
 
   /books/{objectKey}:
     get:
-      summary: Download immutable versioned book artifact (.db.zst or .pdf)
+      summary: Download immutable versioned book artifact (.db.zst or .pdf) with HTTP Range + If-Range ETag validation
       parameters:
-        - name: objectKey
-          in: path
-          required: true
-          schema: { type: string }
+        - { name: objectKey, in: path, required: true, schema: { type: string } }
+        - { name: Range, in: header, schema: { type: string, example: "bytes=1048576-" } }
+        - { name: If-Range, in: header, schema: { type: string, description: "Persisted strong ETag for safe resume" } }
       responses:
         "200":
-          description: Binary artifact stream
+          description: Complete binary artifact (treat as full replacement; never append to existing .part)
+          headers:
+            ETag: { schema: { type: string } }
+        "206":
+          description: Partial binary artifact (verify ETag and Content-Range before appending)
+          headers:
+            ETag: { schema: { type: string } }
+            Content-Range: { schema: { type: string } }
+        "412":
+          description: Precondition failed (discard stale .part and restart with refreshed metadata)
+        "416":
+          description: Range not satisfiable (reconcile object length and restart safely)
 
   /api/v1/auth/otp/request:
     post:
-      summary: Request single-use email OTP challenge (rate-limited 3/15m, 10/24h)
+      summary: Request single-use email OTP challenge (keyed HMAC, 10-min TTL, rate-limited 3/15m & 10/24h)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OtpRequestBody" }
       responses:
         "202": { description: Challenge accepted }
-        "429": { description: Rate limited }
+        "429":
+          description: Rate limited
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/auth/otp/verify:
     post:
-      summary: Verify email OTP and issue access JWT + rotating opaque refresh token
+      summary: Verify email OTP and issue 10-15 min access JWT + rotating opaque refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OtpVerifyBody" }
       responses:
-        "200": { description: Authenticated }
-        "401": { description: Invalid or expired OTP }
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthTokenResponse" }
+        "401":
+          description: Invalid or expired OTP
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/auth/token/refresh:
     post:
-      summary: Rotate opaque refresh token (replays revoke family_id)
+      summary: Rotate opaque refresh token (replay revokes family_id; checks indefinite keyed HMAC refresh tombstone for ACCOUNT_DELETED)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequestBody" }
       responses:
-        "200": { description: Rotated token pair }
-        "401": { description: Revoked or invalid refresh token }
+        "200":
+          description: Rotated token pair
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthTokenResponse" }
+        "401":
+          description: DEVICE_REVOKED, ACCOUNT_DELETED, or invalid refresh token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/auth/logout:
     post:
-      summary: Revoke current device refresh token family
+      summary: Revoke current device refresh token family (clears Web HttpOnly cookies)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       responses:
         "204": { description: Logged out }
 
   /api/v1/sync/push:
     post:
-      summary: Push idempotent client changes (per-user gapless revisions)
+      summary: Push idempotent client changes (per-user gapless revisions; Gate 1 required on M/D)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncPushRequest" }
       responses:
-        "200": { description: Accepted / conflict copies returned }
-        "401": { description: DEVICE_REVOKED }
-        "409": { description: REVISION_MISMATCH or PARENT_DELETED }
-        "410": { description: RESYNC_REQUIRED }
+        "200":
+          description: Accepted / conflict copies returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncPushResponse" }
+        "401":
+          description: DEVICE_REVOKED or ACCOUNT_DELETED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: REVISION_MISMATCH or PARENT_DELETED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "410":
+          description: RESYNC_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/sync/pull:
     get:
       summary: Pull changes since last known revision
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       parameters:
-        - name: since_revision
-          in: query
-          required: true
-          schema: { type: integer, minimum: 0 }
+        - { name: since_revision, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:
-        "200": { description: Delta changes page }
-        "401": { description: DEVICE_REVOKED }
-        "410": { description: RESYNC_REQUIRED }
+        "200":
+          description: Delta changes page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncPullResponse" }
+        "401":
+          description: DEVICE_REVOKED or ACCOUNT_DELETED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "410":
+          description: RESYNC_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/sync/snapshot/init:
     post:
-      summary: Initialize full snapshot pull after 410 RESYNC_REQUIRED
+      summary: Initialize pinned full snapshot pull after 410 RESYNC_REQUIRED
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       responses:
-        "200": { description: Snapshot cursor }
+        "200":
+          description: Pinned snapshot revision cursor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotInitResponse" }
+
+  /api/v1/sync/snapshot/page:
+    get:
+      summary: Fetch keyset-paginated snapshot page (revision <= snapshot_revision AND deleted_at IS NULL AND id > after_id)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      parameters:
+        - { name: snapshot_revision, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: entity_type, in: query, required: true, schema: { type: string } }
+        - { name: after_id, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: Snapshot entity page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotPageResponse" }
+
+  /api/v1/account/preferences:
+    patch:
+      summary: Update per-user privacy toggles (v1.0) or Smart Restore preferences (v1.1)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountPreferencesPatch" }
+      responses:
+        "200":
+          description: Updated preferences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountPreferencesPatch" }
 
   /api/v1/account/devices:
     get:
       summary: List active and revoked devices for signed-in user
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       responses:
-        "200": { description: Device list }
+        "200":
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: "#/components/schemas/DeviceSummary" }
 
   /api/v1/account/devices/{deviceId}/revoke:
     post:
-      summary: Revoke a device (future requests return 401 DEVICE_REVOKED)
+      summary: Revoke a device (subsequent requests from that device return 401 DEVICE_REVOKED)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       parameters:
-        - name: deviceId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+        - { name: deviceId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         "204": { description: Device revoked }
 
   /api/v1/account/export:
     post:
-      summary: Request user data export bundle
+      summary: Request non-destructive user data export bundle (JSON/ZIP)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       responses:
-        "202": { description: Export queued }
+        "202":
+          description: Export queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [export_id, status]
+                properties:
+                  export_id: { type: string, format: uuid }
+                  status: { type: string, enum: [queued, ready] }
 
   /api/v1/account:
     delete:
-      summary: Permanently delete account (requires recent re-auth token; writes deleted_user_ids)
+      summary: Permanently delete account (requires <=5 min re-auth; records indefinite keyed HMAC user_id & refresh tombstones before hard-delete)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
       responses:
-        "204": { description: Account deleted }
+        "204": { description: Account deletion accepted and tombstones recorded }
+        "403":
+          description: REAUTH_REQUIRED (auth older than 5 minutes)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/search:
     get:
-      summary: Web search via Rust Tantivy HTTP service (text_exact default, text_broad opt-in)
+      summary: Online Web search via Go net/http invoking Rust Tantivy (text_exact default, text_broad opt-in; Guest-accessible)
       parameters:
-        - name: q
-          in: query
-          required: true
-          schema: { type: string }
-        - name: mode
-          in: query
-          schema: { type: string, enum: [exact, broad], default: exact }
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: mode, in: query, schema: { type: string, enum: [exact, broad], default: exact } }
+        - { name: language, in: query, schema: { type: string, enum: [ur, ar, en] } }
+        - { name: category_id, in: query, schema: { type: string } }
+        - { name: author_id, in: query, schema: { type: string } }
+        - { name: century_hijri, in: query, schema: { type: integer } }
+        - { name: is_print_verified_only, in: query, schema: { type: boolean, default: false } }
+        - { name: field_scope, in: query, schema: { type: string, enum: [all, matn_only, footnotes_only], default: all } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
-        "200": { description: Search hits with Unicode scalar highlight offsets }
+        "200":
+          description: Search hits with 0-based Unicode scalar highlight offsets
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResponse" }
+
+  /api/v1/auth/oauth/google:
+    post:
+      summary: "[v1.1] Authenticate with Google OAuth ID token (not required for v1.0 Email OTP launch)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_token, device_id, device_name, platform]
+              properties:
+                id_token: { type: string }
+                device_id: { type: string, format: uuid }
+                device_name: { type: string }
+                platform: { type: string, enum: [android, ios, desktop, web] }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthTokenResponse" }
+
+  /api/v1/auth/oauth/apple:
+    post:
+      summary: "[v1.1] Authenticate with Apple Sign-In identity token (not required for v1.0 Email OTP launch)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_token, device_id, device_name, platform]
+              properties:
+                id_token: { type: string }
+                device_id: { type: string, format: uuid }
+                device_name: { type: string }
+                platform: { type: string, enum: [android, ios, desktop, web] }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthTokenResponse" }
+
+  /api/v1/dictionary:
+    get:
+      summary: "[v1.1] Online Web dictionary headword lookup via Go net/http invoking Rust Tantivy DictionaryIndex"
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: Matching dictionary entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      required: [entry_id, book_id, headword_display, passage_id]
+                      properties:
+                        entry_id: { type: string }
+                        book_id: { type: string }
+                        headword_display: { type: string }
+                        root_ar: { type: [string, "null"] }
+                        passage_id: { type: string }
+                        printed_page_no: { type: [integer, "null"] }

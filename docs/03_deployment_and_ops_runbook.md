@@ -53,10 +53,18 @@ go run ./cmd/api
   ```bash
   pg_dump --format=custom --no-owner "$DATABASE_URL" | age -r "$BACKUP_AGE_PUBLIC_KEY" > "backup_$(date -u +%F).dump.age"
   ```
-- **Post-Restore `deleted_user_ids` Scrubber Drill:**
+- **Off-DB Keyed HMAC `deleted_user_ids` & Refresh-Token Tombstone Ledger (`TB-3`):**
+  - Before hard-deleting PostgreSQL `users`, `devices`, and `refresh_tokens`, the API records two fixed-size, non-PII keyed HMAC tombstones (zero raw `user_id`, zero raw tokens, retained **indefinitely**):
+    1. `HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id)` appended to an **off-DB** `deleted_user_ids` ledger (e.g., isolated Cloudflare R2 bucket, never stored solely inside the restored PG dump) and exposed to auth middleware.
+    2. `HMAC-SHA256(REFRESH_TOMBSTONE_PEPPER, token_hash)` (or `family_id` hash) written to the refresh-tombstone store so `POST /api/v1/auth/token/refresh` returns `401 ACCOUNT_DELETED` even after PostgreSQL hard-deletion.
+- **Post-Restore Off-DB `deleted_user_ids` Scrubber Drill:**
   ```sql
-  -- Run immediately after restoring a backup to prevent deleted accounts from reappearing:
-  DELETE FROM users u USING deleted_user_ids d WHERE u.id = d.user_id;
+  -- 1. Load the off-DB R2 ledger into a temporary staging table (columns: user_id_hmac TEXT).
+  -- 2. Run immediately after restoring a PostgreSQL backup before opening public traffic:
+  CREATE EXTENSION IF NOT EXISTS pgcrypto;
+  DELETE FROM users u
+  USING tmp_offdb_deleted_user_hmacs d
+  WHERE encode(hmac(u.id::text, current_setting('app.backup_tombstone_pepper'), 'sha256'), 'hex') = d.user_id_hmac;
   ```
 
 ## 7. Client SQLite Schema Upgrade Policy (`user_data_*.db`)
@@ -68,4 +76,4 @@ go run ./cmd/api
 ## 8. Store & Android 14+ Compliance Checklist
 - **Android 14+ Background Downloads (`AMD-06`):** Declare `FOREGROUND_SERVICE_DATA_SYNC` permission and show a persistent progress notification during active book downloads; stop the service cleanly on completion/cancellation.
 - **Play Store Data Safety / App Store Privacy:** Disclose email (optional account only), cloud-synced user annotations/settings, zero third-party ad SDKs, zero tracking/analytics SDKs.
-- **In-App Account Deletion:** Accessible inside Account Settings, requires recent re-auth token, deletes user rows in PostgreSQL, records UUID in `deleted_user_ids`, and wipes local user DB while leaving downloaded public book files intact.
+- **In-App Account Deletion:** Accessible inside Account Settings, requires fresh re-auth (≤ 5 min), records indefinite non-PII keyed HMAC tombstones (`user_id` + opaque refresh tokens/families) in the off-DB ledger **before** hard-deleting PostgreSQL rows (24h SLA), discloses 30-day rolling backup expiry and offline-device retention until reconnect (`401 ACCOUNT_DELETED`) or manual removal, and wipes local `user_data_{user_id}.db` while leaving downloaded public `books/` intact.

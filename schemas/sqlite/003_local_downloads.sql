@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS local_downloads (
   compressed_size_bytes INTEGER NOT NULL,
   installed_size_bytes  INTEGER NOT NULL,
   sha256                TEXT NOT NULL,
+  etag                  TEXT NULL,
+  index_state           TEXT NOT NULL DEFAULT 'pending' CHECK (index_state IN ('pending','indexed','not_applicable')),
   status                TEXT NOT NULL CHECK (status IN ('staging','verified','installed','corrupt','pending_gc')),
   installed_at          TEXT NOT NULL,
   last_verified_at      TEXT NOT NULL,

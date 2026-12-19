@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS sync_metadata (
 CREATE TABLE IF NOT EXISTS sync_outbox (
   change_id         TEXT PRIMARY KEY,
   owner_user_id     TEXT NULL,
-  entity_type       TEXT NOT NULL,
+  entity_type       TEXT NOT NULL CHECK (entity_type IN ('bookmark','note','highlight','reading_progress','workspace','workspace_item','search_scope','reading_session','ignored_book','library_item')),
   entity_id         TEXT NOT NULL,
   operation         TEXT NOT NULL CHECK (operation IN ('upsert','delete')),
   base_revision     INTEGER NOT NULL DEFAULT 0,
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS user_library_items (
   revision         INTEGER NOT NULL DEFAULT 0,
   updated_at       TEXT NOT NULL,
   deleted_at       TEXT NULL,
-  sync_state       TEXT NOT NULL,
+  sync_state       TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
   PRIMARY KEY (book_id, edition_id)
 );
 CREATE INDEX IF NOT EXISTS idx_uli_active ON user_library_items(deleted_at, updated_at);
@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS bookmarks (
   revision      INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL,
   deleted_at    TEXT NULL,
-  sync_state    TEXT NOT NULL,
+  sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
   CHECK (passage_id IS NOT NULL OR pdf_page_no IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_bm_book ON bookmarks(book_id, edition_id, deleted_at) WHERE deleted_at IS NULL;
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS notes (
   revision       INTEGER NOT NULL DEFAULT 0,
   updated_at     TEXT NOT NULL,
   deleted_at     TEXT NULL,
-  sync_state     TEXT NOT NULL
+  sync_state     TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_notes_book ON notes(book_id, edition_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_notes_conflict ON notes(conflict_of_id);
@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS highlights (
   revision            INTEGER NOT NULL DEFAULT 0,
   updated_at          TEXT NOT NULL,
   deleted_at          TEXT NULL,
-  sync_state          TEXT NOT NULL,
+  sync_state          TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
   CHECK (
     (anchor_type = 'unicode' AND passage_id IS NOT NULL AND char_start >= 0 AND char_end > char_start)
     OR (anchor_type = 'pdf' AND pdf_page_no >= 1 AND pdf_rects_norm_json IS NOT NULL)
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS reading_progress (
   device_id     TEXT NOT NULL,
   revision      INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL,
-  sync_state    TEXT NOT NULL,
+  sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
   PRIMARY KEY (book_id, edition_id)
 );
 CREATE INDEX IF NOT EXISTS idx_rp_recent ON reading_progress(updated_at DESC);
@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS research_workspaces (
   revision       INTEGER NOT NULL DEFAULT 0,
   updated_at     TEXT NOT NULL,
   deleted_at     TEXT NULL,
-  sync_state     TEXT NOT NULL
+  sync_state     TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_rw_active ON research_workspaces(deleted_at, updated_at);
 
@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS workspace_items (
   revision         INTEGER NOT NULL DEFAULT 0,
   updated_at       TEXT NOT NULL,
   deleted_at       TEXT NULL,
-  sync_state       TEXT NOT NULL
+  sync_state       TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_wi_ws_sort ON workspace_items(workspace_id, sort_order, deleted_at);
 
@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS search_scopes (
   revision         INTEGER NOT NULL DEFAULT 0,
   updated_at       TEXT NOT NULL,
   deleted_at       TEXT NULL,
-  sync_state       TEXT NOT NULL
+  sync_state       TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_ss_active ON search_scopes(deleted_at, sort_order);
 
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
   revision       INTEGER NOT NULL DEFAULT 0,
   updated_at     TEXT NOT NULL,
   deleted_at     TEXT NULL,
-  sync_state     TEXT NOT NULL
+  sync_state     TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_rs_active ON reading_sessions(deleted_at, updated_at DESC);
 
@@ -211,6 +211,6 @@ CREATE TABLE IF NOT EXISTS ignored_books (
   revision      INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL,
   deleted_at    TEXT NULL,
-  sync_state    TEXT NOT NULL
+  sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
 );
 CREATE INDEX IF NOT EXISTS idx_ib_active ON ignored_books(deleted_at);

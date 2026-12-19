@@ -23,5 +23,5 @@
 2. **5 GB Mobile Benchmark & Physical Android QA:** Not yet executed on a real Android device.
 3. **Production Infra (Oracle A1 + Caddy TLS + Cloudflare R2):** Documented in `03_deployment_and_ops_runbook.md`, not yet provisioned.
 4. **Production Ed25519 Signing Keys & Secret Rotation:** Dev keys only; offline vault/HSM keys required before release.
-5. **Batch 2 Specs:** `docs/openapi.yaml`, JSON Schemas, `book_meta.publisher_id`/`publisher_name`, `books(book_id, edition_id)` PK synced with `schemas/sqlite/` + `book_authors` FK, and `font_packs` removal/optional `v1.1+`.
-6. **Batch 3 Specs:** Urdu-first tokenizer rules (`ے`, `ں`, `ۂ`, ZWNJ `U+200C`, remove bare `و` boolean `AND`), `حوالہ` templates, and sync-conflict Urdu UX copy.
+5. **Go API HTTP & Rust Tantivy Wiring (`TB-1` Implementation):** Wire `internal/auth`, `internal/sync`, `internal/account`, and Go-to-Rust Tantivy search integration to live PostgreSQL 16 against the completed `docs/openapi.yaml` contract.
+6. **Gate 1 End-to-End Verification:** Implement and verify crash-safe Guest-to-Single-Account migration (`F-115`) before activating cloud sync or Cloud Shelf writes in `v1.0`.
