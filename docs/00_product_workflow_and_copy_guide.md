@@ -35,3 +35,21 @@
 | `No matching books.` | `کوئی کتاب نہیں ملی۔` |
 | Unverified print status | `ترقيم رقمي` |
 | Verified print status (`AMD-02`) | `موافق للمطبوع` |
+
+## 5. Exact Citation (`حوالہ`) Templates
+- **Urdu — Single Volume (Digital):**
+  `{excerpt} — {title} ({author})، ص {page}`
+- **Urdu — Multi-Volume (`AMD-02` Verified):**
+  `{excerpt} — {title} ({author})، ج {vol}، ص {page} [موافق للمطبوع]`
+- **Arabic — Single / Multi-Volume:**
+  `{excerpt} — {title} ({author})، ج {vol}، ص {page}` *(append `[موافق للمطبوع]` only if `AMD-02` verified)*
+- **Numerals:** Respect user setting — **Western** (`123`) by default for Urdu UI, optional **Arabic-Indic** (`١٢٣`).
+
+## 6. Sync Conflict, Safe Sign-Out & Offline UX Copy
+| Scenario | User-Friendly Urdu Copy |
+| :--- | :--- |
+| **Sync Conflict (`conflict_of_id`)** | `اس نوٹ کا ایک اور نسخہ محفوظ ہو گیا ہے تاکہ آپ کی کوئی تحریر ضائع نہ ہو۔ براہِ کرم دونوں نسخوں کا موازنہ کر لیں۔` |
+| **Safe Sign-Out (Unsynced Notes)** | `آپ کے کچھ نوٹس ابھی محفوظ نہیں ہوئے۔ باہر نکلنے سے پہلے محفوظ کرنے کا انتظار کریں۔` |
+| **Safe Sign-Out (Clean)** | `کیا آپ اکاؤنٹ سے باہر نکلنا چاہتے ہیں؟ آپ کی ڈاؤن لوڈ شدہ کتابیں اس آلے پر محفوظ رہیں گی۔` |
+| **Offline Mode** | `آپ ابھی آف لائن ہیں۔ محفوظ کتابوں کا مطالعہ اور تلاش جاری رکھ سکتے ہیں۔` |
+| **Download Failed** | `کتاب ڈاؤن لوڈ نہیں ہو سکی۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔` |

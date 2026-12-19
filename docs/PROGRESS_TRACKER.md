@@ -13,7 +13,7 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | :--- | :--- | :--- |
 | **Go API** | `go test -count=1 ./...` (`services/api`) | **4/4 packages PASS** (`auth`, `crypto`, `storage`, `sync`) |
 | **Flutter Mobile** | `flutter test --no-pub -r compact` (`apps/mobile`) | **18/18 tests PASS** |
-| **Rust Workspace** | `cargo test --workspace --no-fail-fast` | **7/7 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 2) |
+| **Rust Workspace** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 3) |
 
 ---
 
@@ -23,7 +23,8 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | F-01 | ADR-001 Rev 1.3 (Unified SSOT), Package Matrix & License Audit | ✅ Unit-Verified | `docs/ADR-001_v1.3_unified.md`, `docs/stage2/` archived |
 | F-02 | Git baseline commit (`249 files`, clean `.gitignore`) | ✅ Unit-Verified | `479a0c9` |
 | F-03 | `AGENTS.md`, `README.md`, Copy Guide, Architecture, API & Ops Runbooks | ✅ Unit-Verified | `6d606eb` + Batch 1 SSOT + Batch 2 OpenAPI/Schemas |
-| F-06 | OpenAPI 3.1 (`docs/openapi.yaml`), JSON Schemas (`schemas/json/`), SQL schema sync & corpus policy | ✅ Unit-Verified | Batch 2 (`books(book_id, edition_id)`, `book_meta.publisher_name`, `deleted_user_ids`) |
+| F-06 | OpenAPI 3.1 (`docs/openapi.yaml`), JSON Schemas (`schemas/json/`), SQL schema sync & corpus policy | ✅ Unit-Verified | `e644156` (`books(book_id, edition_id)`, `book_meta.publisher_name`, `deleted_user_ids`) |
+| F-07 | Urdu-first search rules (`ے`/`ں`/`ۂ`, ZWNJ, no bare `و` AND) + `حوالہ` & sync-conflict UX copy | ✅ Unit-Verified | Batch 3 (`normalizer.rs` + unit test + `00_product_workflow_and_copy_guide.md`) |
 | F-04 | Single theme token source (`config/theme_tokens.json` → Dart/TS/CSS) | ✅ Unit-Verified | `tools/gen_theme_tokens.ps1` |
 | F-05 | 4 SIL OFL 1.1 fonts direct-bundled locally (zero CDNs, zero `Noto Nastaliq Urdu` / `Jameel Noori`) | ✅ Unit-Verified | `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter` |
 

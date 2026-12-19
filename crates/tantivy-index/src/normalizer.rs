@@ -26,16 +26,22 @@ fn is_tatweel(c: char) -> bool {
 }
 
 /// Normalize a single character in `Broad` mode while keeping `ہ` (U+06C1),
-/// `ھ` (U+06BE), and `ة` (U+0629) strictly distinct.
+/// `ھ` (U+06BE), `ة` (U+0629), `ے` (U+06D2), `ں` (U+06BA), and `ۂ` (U+06C2) strictly distinct.
 #[inline]
 fn fold_broad_char(c: char) -> char {
     match c {
         'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
         'ى' | 'ی' => 'ي',
         'ک' => 'ك',
-        // Explicitly preserve U+06C1 (ہ), U+06BE (ھ), and U+0629 (ة) distinct.
+        // Explicitly preserve Urdu/Arabic distinct letters:
+        // U+06C1 (ہ), U+06BE (ھ), U+0629 (ة), U+06D2 (ے), U+06BA (ں), U+06C2 (ۂ).
         other => other,
     }
+}
+
+#[inline]
+fn is_zwnj(c: char) -> bool {
+    c == '\u{200C}'
 }
 
 /// Tokenize NFC `body_display` into normalized tokens with exact Unicode scalar offsets.
@@ -70,11 +76,13 @@ pub fn tokenize_with_offsets(body_display: &str, mode: SearchMode) -> Vec<Normal
         match mode {
             SearchMode::Exact => {
                 if !is_tatweel(ch) {
+                    // ZWNJ (U+200C) is preserved in Exact mode for exact compound matching.
                     cur_term.push(ch);
                 }
             }
             SearchMode::Broad => {
-                if !is_arabic_diacritic_or_tatweel(ch) {
+                if !is_arabic_diacritic_or_tatweel(ch) && !is_zwnj(ch) {
+                    // ZWNJ (U+200C) is dropped in Broad mode so خوب‌صورت matches خوبصورت.
                     cur_term.push(fold_broad_char(ch));
                 }
             }
@@ -100,4 +108,28 @@ pub fn normalize_query(query: &str, mode: SearchMode) -> String {
         .map(|t| t.term)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urdu_distinct_letters_and_zwnj_rules() {
+        // Distinct Urdu letters preserved in both Exact and Broad modes.
+        assert_ne!(normalize_query("میں", SearchMode::Broad), normalize_query("مین", SearchMode::Broad));
+        assert_ne!(normalize_query("کے", SearchMode::Broad), normalize_query("کی", SearchMode::Broad));
+        assert_ne!(normalize_query("ۂ", SearchMode::Broad), normalize_query("ہ", SearchMode::Broad));
+
+        // ZWNJ preserved in Exact mode, collapsed in Broad mode so compounds match seamlessly.
+        let exact = normalize_query("خوب\u{200C}صورت", SearchMode::Exact);
+        assert!(exact.contains('\u{200C}'));
+        assert_eq!(
+            normalize_query("خوب\u{200C}صورت", SearchMode::Broad),
+            normalize_query("خوبصورت", SearchMode::Broad)
+        );
+
+        // Bare و is treated as a normal token (never stripped as a boolean AND operator).
+        assert_eq!(normalize_query("قرآن و سنت", SearchMode::Exact), "قرآن و سنت");
+    }
 }

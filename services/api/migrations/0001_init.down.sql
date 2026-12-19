@@ -1,4 +1,5 @@
 -- Reversible down migration for 0001_init.up.sql
+DROP TABLE IF EXISTS deleted_user_ids;
 DROP TABLE IF EXISTS ignored_books;
 DROP TABLE IF EXISTS reading_sessions;
 DROP TABLE IF EXISTS search_scopes;
