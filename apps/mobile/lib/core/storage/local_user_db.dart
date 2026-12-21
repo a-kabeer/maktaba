@@ -79,6 +79,16 @@ class LocalUserDatabase {
         language TEXT NOT NULL,
         pdf_path TEXT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS ignored_books (
+        book_id       TEXT PRIMARY KEY,
+        owner_user_id TEXT NULL,
+        revision      INTEGER NOT NULL DEFAULT 0,
+        updated_at    TEXT NOT NULL,
+        deleted_at    TEXT NULL,
+        sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_ib_active ON ignored_books(deleted_at);
     ''');
   }
 
@@ -171,6 +181,43 @@ class LocalUserDatabase {
           ),
         )
         .toList();
+  }
+
+  /// Marks a book as ignored locally in Guest Mode (`F-101`, `sync_state = 'local_only'`).
+  void ignoreBook(String bookId, {String? ownerUserId}) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    _db.execute(
+      '''
+      INSERT INTO ignored_books (book_id, owner_user_id, revision, updated_at, deleted_at, sync_state)
+      VALUES (?, ?, 0, ?, NULL, 'local_only')
+      ON CONFLICT(book_id) DO UPDATE SET
+        updated_at = excluded.updated_at,
+        deleted_at = NULL,
+        sync_state = 'local_only'
+      ''',
+      [bookId, ownerUserId, now],
+    );
+  }
+
+  /// Soft-deletes an ignored book entry locally (`deleted_at` tombstone).
+  void unignoreBook(String bookId) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    _db.execute(
+      '''
+      UPDATE ignored_books
+      SET deleted_at = ?, updated_at = ?, sync_state = 'local_only'
+      WHERE book_id = ?
+      ''',
+      [now, now, bookId],
+    );
+  }
+
+  /// Returns active (non-deleted) ignored book IDs.
+  Set<String> listIgnoredBookIds() {
+    final rows = _db.select(
+      'SELECT book_id FROM ignored_books WHERE deleted_at IS NULL',
+    );
+    return rows.map((r) => r['book_id'] as String).toSet();
   }
 
   void close() => _db.dispose();

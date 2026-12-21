@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Master Progress Tracker (A-to-Z)
 
-Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
+Last updated: 2026-12-21 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
 
 > **Rule:** Update this file whenever a task or milestone is completed. Keep rows deliverable-level (concise, scannable, linked to commits/docs).
 > **Active SSOT:** `docs/ADR-001_v1.3_unified.md` + root `docs/*.md` (`docs/stage2/` is archived).
@@ -8,11 +8,11 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 
 ---
 
-## Live Verified Test Baseline (2026-12-19)
+## Live Verified Test Baseline (2026-12-21)
 | Suite | Command | Live Result |
 | :--- | :--- | :--- |
 | **Go API** | `go test -count=1 ./...` (`services/api`) | **4/4 packages PASS** (`auth`, `crypto`, `storage`, `sync`) |
-| **Flutter Mobile** | `flutter test --no-pub -r compact` (`apps/mobile`) | **18/18 tests PASS** |
+| **Flutter Mobile** | `flutter test --no-pub -r compact` (`apps/mobile`) | **31/31 tests PASS** (`flutter analyze --no-pub`: 0 issues) |
 | **Rust Workspace** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 3) |
 
 ---
@@ -55,7 +55,8 @@ Last updated: 2026-12-19 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | D-03 | Desktop zero-jargon Urdu UI copy & wider table columns | ✅ Done | `c410064` |
 | W-01 | Web scaffold (`apps/web` — Next.js 15 App Router) | ✅ Done | `npm run build` passing |
 | W-02 | Web zero-jargon Urdu UI copy pass | ✅ Done | `a2b7465` |
-| M-01 | Mobile 4-tab RTL shell (`apps/mobile` — Riverpod, `go_router`, `pdfrx`, `sqlite3`) | ✅ Done | `flutter analyze` clean, `18/18` tests passing |
+| M-01 | Mobile 4-tab RTL shell (`apps/mobile` — Riverpod, `go_router`, `pdfrx`, `sqlite3`) | ✅ Done | `flutter analyze` clean, `31/31` tests passing |
+| W1-01 | Wave 1 `F-101`–`F-105` (Catalog, Signed Manifest, AMD-02, Download Manager, Removal) | ✅ Unit-Verified | `wave1_f101_f105_test.dart`, `download_manager.dart` (`bookVersion` fix) |
 | M-02 | Mobile zero-jargon Urdu UI copy pass | ⬜ Pending | Mirror Desktop/Web copy guide |
 | M-03 | Physical Android device QA (APK, Nastaliq, `pdfrx` scroll) | ⬜ Pending | Run on real Android device/emulator |
 | S-01 | Extract shared React packages (`packages/ui`, `api-client`, `contracts`) | ⬜ Pending | Do when Desktop & Web share multi-screen logic |
