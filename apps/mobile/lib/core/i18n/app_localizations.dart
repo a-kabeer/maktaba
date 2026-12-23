@@ -84,6 +84,12 @@ class AppLocalizations {
     _ => 'Notes',
   };
 
+  String get highlightsTitle => switch (localeCode) {
+    'ur' => 'نمایاں عبارات',
+    'ar' => 'التمييزات',
+    _ => 'Highlights',
+  };
+
   String get recentReadingTitle => switch (localeCode) {
     'ur' => 'حالیہ مطالعہ',
     'ar' => 'القراءة الأخيرة',
@@ -138,10 +144,34 @@ class AppLocalizations {
     _ => 'No notes yet.',
   };
 
+  String get emptyHighlightsMessage => switch (localeCode) {
+    'ur' => 'ابھی کوئی عبارت نمایاں نہیں کی گئی۔',
+    'ar' => 'لا توجد عبارات مميّزة بعد.',
+    _ => 'No highlights yet.',
+  };
+
   String get emptyReadingMessage => switch (localeCode) {
     'ur' => 'مطالعے کی کوئی نشست ابھی محفوظ نہیں۔',
     'ar' => 'لا توجد جلسة قراءة محفوظّة بعد.',
     _ => 'No reading session saved yet.',
+  };
+
+  String get noteSavedMessage => switch (localeCode) {
+    'ur' => 'نوٹ محفوظ ہو گیا۔',
+    'ar' => 'تم حفظ الملاحظة.',
+    _ => 'Note saved.',
+  };
+
+  String get highlightSavedMessage => switch (localeCode) {
+    'ur' => 'عبارت نمایاں کر دی گئی۔',
+    'ar' => 'تم تمييز العبارة.',
+    _ => 'Highlight saved.',
+  };
+
+  String get citationCopiedMessage => switch (localeCode) {
+    'ur' => 'حوالہ کاپی ہو گیا۔',
+    'ar' => 'تم نسخ العزو.',
+    _ => 'Citation copied.',
   };
 
   String get resumeReadingLabel => switch (localeCode) {

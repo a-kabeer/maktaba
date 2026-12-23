@@ -83,4 +83,80 @@ void main() {
       expect(find.text('Library'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'M-06/M-07 Reader and Notes/Settings persist bookmarks, highlights, notes, and autosave resume',
+    (tester) async {
+      final database = LocalUserDatabase.inMemory();
+      addTearDown(database.close);
+
+      database.upsertHighlight(
+        HighlightRow(
+          id: 'hl-1',
+          bookId: 'b-bukhari',
+          editionId: 'ed-1',
+          anchorType: 'unicode',
+          passageId: 'p-1',
+          charStart: 0,
+          charEnd: 15,
+          color: '#FFFF00',
+          updatedAt: '2026-12-23T17:00:00Z',
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localUserDatabaseProvider.overrideWith((ref) async => database),
+            searchEngineBridgeProvider.overrideWithValue(_WidgetSearchBridge()),
+          ],
+          child: const MaktabatulKabeerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Reader tab (triggers autosave session) and bookmark + add note + copy citation
+      await tester.tap(find.byIcon(Icons.menu_book_outlined));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.bookmark_border));
+      await tester.pumpAndSettle();
+      expect(database.listBookmarks(bookId: 'b-bukhari'), hasLength(1));
+
+      await tester.tap(find.byIcon(Icons.note_add_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'حدیث نیت کا اہم فائدہ',
+      );
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(database.listNotes(bookId: 'b-bukhari'), hasLength(1));
+
+      await tester.tap(find.byIcon(Icons.format_quote_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('حوالہ کاپی ہو گیا۔'), findsOneWidget);
+
+      // Verify autosave reading session was persisted
+      expect(database.getAutosaveReadingSession(), isNotNull);
+
+      // Switch to Notes / Settings tab and verify highlight + note display and highlight deletion
+      await tester.tap(find.byIcon(Icons.tune_outlined));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('highlight_tile_hl-1')),
+        200,
+      );
+      expect(find.byKey(const Key('highlight_tile_hl-1')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('delete_highlight_hl-1')));
+      await tester.pumpAndSettle();
+      expect(database.listHighlights(bookId: 'b-bukhari'), isEmpty);
+      expect(find.byKey(const Key('highlight_tile_hl-1')), findsNothing);
+    },
+  );
 }
