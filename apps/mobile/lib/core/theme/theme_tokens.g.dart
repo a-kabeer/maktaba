@@ -1,4 +1,4 @@
-﻿// GENERATED CODE - DO NOT MODIFY BY HAND
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // Source: config/theme_tokens.json (v1.0.0)
 import 'package:flutter/material.dart';
 

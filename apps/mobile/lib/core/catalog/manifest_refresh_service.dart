@@ -117,7 +117,8 @@ class SignedCatalogRefreshService {
     required this.artifactVerifier,
     int Function()? clockUnixSeconds,
   }) : _clockUnixSeconds =
-            clockUnixSeconds ?? (() => DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000);
+           clockUnixSeconds ??
+           (() => DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000);
 
   static const String urduRefreshErrorMessage =
       'فہرست تازہ نہیں ہو سکی۔ موجودہ فہرست محفوظ ہے۔';
@@ -163,8 +164,12 @@ class SignedCatalogRefreshService {
         ManifestVerificationFailure.unsupportedAlgorithm,
       );
     }
-    if (nowUnix > manifest.envelope.expiresAtUnix) {
-      return _reject(highestVerifiedVersion, ManifestVerificationFailure.expired);
+    // expires_at is exclusive: equality is already expired.
+    if (nowUnix >= manifest.envelope.expiresAtUnix) {
+      return _reject(
+        highestVerifiedVersion,
+        ManifestVerificationFailure.expired,
+      );
     }
     if (manifest.envelope.manifestVersion <= highestVerifiedVersion) {
       return _reject(
@@ -173,11 +178,20 @@ class SignedCatalogRefreshService {
       );
     }
 
-    final verification = await signatureVerifier.verify(
-      manifest: manifest,
-      nowUnix: nowUnix,
-      highestVerifiedVersion: highestVerifiedVersion,
-    );
+    final ManifestVerificationResult verification;
+    try {
+      verification = await signatureVerifier.verify(
+        manifest: manifest,
+        nowUnix: nowUnix,
+        highestVerifiedVersion: highestVerifiedVersion,
+      );
+    } catch (e) {
+      return _reject(
+        highestVerifiedVersion,
+        ManifestVerificationFailure.invalidSignature,
+        errorDetail: e.toString(),
+      );
+    }
     if (!verification.isValid) {
       return _reject(
         highestVerifiedVersion,
@@ -192,11 +206,17 @@ class SignedCatalogRefreshService {
     await versionStaging.create(recursive: true);
     await targetCatalogDb.parent.create(recursive: true);
 
-    final partFile = File('${versionStaging.path}${Platform.pathSeparator}catalog.db.zst.part');
-    final tmpFile = File('${versionStaging.path}${Platform.pathSeparator}catalog.db.tmp');
+    final partFile = File(
+      '${versionStaging.path}${Platform.pathSeparator}catalog.db.zst.part',
+    );
+    final tmpFile = File(
+      '${versionStaging.path}${Platform.pathSeparator}catalog.db.tmp',
+    );
 
     try {
-      final resumeOffset = await partFile.exists() ? await partFile.length() : 0;
+      final resumeOffset = await partFile.exists()
+          ? await partFile.length()
+          : 0;
       await downloader.downloadRange(
         url: manifest.catalogDbUrl,
         partFile: partFile,
@@ -245,8 +265,9 @@ class SignedCatalogRefreshService {
 
   CatalogRefreshOutcome _reject(
     int highestVerifiedVersion,
-    ManifestVerificationFailure failure,
-  ) {
+    ManifestVerificationFailure failure, {
+    String? errorDetail,
+  }) {
     _record(CatalogRefreshState.rejectedKeepPrevious);
     _record(CatalogRefreshState.cachedReady);
     return CatalogRefreshOutcome(
@@ -255,6 +276,7 @@ class SignedCatalogRefreshService {
       highestVerifiedVersion: highestVerifiedVersion,
       userMessageUrdu: urduRefreshErrorMessage,
       verificationFailure: failure,
+      errorDetail: errorDetail,
     );
   }
 

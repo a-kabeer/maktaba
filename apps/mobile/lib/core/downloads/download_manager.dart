@@ -262,12 +262,12 @@ class BookDownloadManager {
   Directory get booksRoot =>
       Directory('${rootDir.path}${Platform.pathSeparator}books');
 
-  Directory stagingDirFor(String bookId, int version) => Directory(
-        '${stagingRoot.path}${Platform.pathSeparator}${bookId}_v$version',
+  Directory stagingDirFor(String bookId, String editionId, int version) => Directory(
+        '${stagingRoot.path}${Platform.pathSeparator}${bookId}_${editionId}_v$version',
       );
 
-  Directory installedDirFor(String bookId, int version) => Directory(
-        '${booksRoot.path}${Platform.pathSeparator}$bookId${Platform.pathSeparator}v$version',
+  Directory installedDirFor(String bookId, String editionId, int version) => Directory(
+        '${booksRoot.path}${Platform.pathSeparator}$bookId${Platform.pathSeparator}$editionId${Platform.pathSeparator}v$version',
       );
 
   /// Pre-flight check for `RequiredFreeDiskBytes(S, K)` (`F-104` AC #1).
@@ -324,7 +324,7 @@ class BookDownloadManager {
     }
 
     var activeSpec = spec;
-    final stagingDir = stagingDirFor(activeSpec.bookId, activeSpec.version);
+    final stagingDir = stagingDirFor(activeSpec.bookId, activeSpec.editionId, activeSpec.version);
     await stagingDir.create(recursive: true);
 
     var observedResumeOffset = 0;
@@ -406,8 +406,8 @@ class BookDownloadManager {
         }
       }
 
-      // 3. All-or-nothing atomic directory rename: staging/{book_id}_v{ver}/ -> books/{book_id}/v{ver}/
-      final targetDir = installedDirFor(activeSpec.bookId, activeSpec.version);
+      // 3. All-or-nothing atomic directory rename: staging/{book_id}_{edition_id}_v{ver}/ -> books/{book_id}/{edition_id}/v{ver}/
+      final targetDir = installedDirFor(activeSpec.bookId, activeSpec.editionId, activeSpec.version);
       await targetDir.parent.create(recursive: true);
       if (await targetDir.exists()) {
         await targetDir.delete(recursive: true);
@@ -491,7 +491,7 @@ class BookDownloadManager {
     required String editionId,
     required int version,
   }) async {
-    final stagingDir = stagingDirFor(bookId, version);
+    final stagingDir = stagingDirFor(bookId, editionId, version);
     await _cleanupDir(stagingDir);
     downloadsDb.deleteStagingForVersion(
       bookId: bookId,
@@ -520,9 +520,11 @@ class BookDownloadManager {
     required String bookId,
     required String editionId,
   }) async {
-    final bookDir = Directory('${booksRoot.path}${Platform.pathSeparator}$bookId');
-    if (await bookDir.exists()) {
-      await bookDir.delete(recursive: true);
+    final editionDir = Directory(
+      '${booksRoot.path}${Platform.pathSeparator}$bookId${Platform.pathSeparator}$editionId',
+    );
+    if (await editionDir.exists()) {
+      await editionDir.delete(recursive: true);
     }
     await indexBridge.deleteBook(bookId);
     downloadsDb.deleteAllForBook(bookId, editionId: editionId);
@@ -569,7 +571,7 @@ class BookDownloadManager {
     for (final entry in grouped.entries) {
       final rows = entry.value;
       final sample = rows.first;
-      final committedDir = installedDirFor(sample.bookId, sample.bookVersion);
+      final committedDir = installedDirFor(sample.bookId, sample.editionId, sample.bookVersion);
       if (!await committedDir.exists()) {
         continue;
       }
@@ -668,7 +670,7 @@ class BookDownloadManager {
         editionId: spec.editionId,
         format: artifact.format,
         bookVersion: spec.version,
-        relativePath: 'books/${spec.bookId}/v${spec.version}/${partFileName.replaceAll('.part', '')}',
+        relativePath: 'books/${spec.bookId}/${spec.editionId}/v${spec.version}/${partFileName.replaceAll('.part', '')}',
         compressedSizeBytes: artifact.compressedBytes,
         installedSizeBytes: artifact.uncompressedBytes,
         sha256: artifact.expectedSha256,

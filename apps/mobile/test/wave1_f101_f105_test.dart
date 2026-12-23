@@ -18,8 +18,9 @@ class _FakeManifestFetcher implements CatalogManifestFetcher {
 }
 
 class _FakeSignatureVerifier implements ManifestSignatureVerifier {
-  _FakeSignatureVerifier({this.failure});
+  _FakeSignatureVerifier({this.failure, this.throwOnVerify = false});
   ManifestVerificationFailure? failure;
+  final bool throwOnVerify;
 
   @override
   Future<ManifestVerificationResult> verify({
@@ -27,6 +28,9 @@ class _FakeSignatureVerifier implements ManifestSignatureVerifier {
     required int nowUnix,
     required int highestVerifiedVersion,
   }) async {
+    if (throwOnVerify) {
+      throw StateError('test verifier failure');
+    }
     if (failure != null) {
       return ManifestVerificationResult.invalid(failure);
     }
@@ -46,10 +50,7 @@ class _FakeChunkedDownloader implements ChunkedDownloader {
 }
 
 class _FakeArtifactVerifier implements ArtifactVerifier {
-  _FakeArtifactVerifier({
-    this.shaMap = const {},
-    
-  });
+  _FakeArtifactVerifier({this.shaMap = const {}});
 
   final Map<String, String> shaMap;
 
@@ -74,7 +75,8 @@ class _FakeRangeHttpClient implements RangeHttpClient {
     Uri url,
     int resumeOffset,
     String? ifRangeEtag,
-  ) handler;
+  )
+  handler;
 
   int lastResumeOffset = -1;
   String? lastIfRangeEtag;
@@ -159,42 +161,49 @@ Database _createCatalogDb() {
       name_en TEXT
     );
   ''');
+  // Keep this fixture compatible with the evolving catalog artifact metadata
+  // selected by CatalogRepository while preserving the positional test rows.
+  db.execute('ALTER TABLE books ADD COLUMN db_zst_sha256 TEXT');
+  db.execute('ALTER TABLE books ADD COLUMN source_hash TEXT');
   return db;
 }
 
 void main() {
   group('F-101 Catalog Discovery, Filters, Hidden Books & Guest Ignore', () {
-    test('AC #1: filters by Urdu, Author, Format with Urdu-first RTL order', () {
-      final db = _createCatalogDb();
-      addTearDown(db.dispose);
-      db.execute('''
+    test(
+      'AC #1: filters by Urdu, Author, Format with Urdu-first RTL order',
+      () {
+        final db = _createCatalogDb();
+        addTearDown(db.dispose);
+        db.execute('''
         INSERT INTO authors VALUES ('a1', 'مولانا مودودی', NULL, NULL, 14);
         INSERT INTO authors VALUES ('a2', 'ابن کثیر', NULL, NULL, 8);
         INSERT INTO publishers VALUES ('p1', 'مکتبہ کبیر', NULL, NULL);
         INSERT INTO books VALUES
-          ('b_ar', 'e1', 1, 'tafsir', 'p1', 'تفسیر عربی', NULL, NULL, 'ar', 'unicode', 0, 'طبع اول', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1),
-          ('b_ur_uni', 'e1', 1, 'tafsir', 'p1', 'تفہیم القرآن', NULL, NULL, 'ur', 'unicode', 1, 'طبع اول', 6, 500, 10, 20, 's2', NULL, NULL, 'public', 0, 2),
-          ('b_ur_pdf', 'e1', 1, 'tafsir', 'p1', 'سیرت PDF', NULL, NULL, 'ur', 'pdf_only', 0, 'طبع اول', 1, 200, NULL, NULL, NULL, 50, 'ps1', 'public', 0, 3);
+          ('b_ar', 'e1', 1, 'tafsir', 'p1', 'تفسیر عربی', NULL, NULL, 'ar', 'unicode', 0, 'طبع اول', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1, NULL, NULL),
+          ('b_ur_uni', 'e1', 1, 'tafsir', 'p1', 'تفہیم القرآن', NULL, NULL, 'ur', 'unicode', 1, 'طبع اول', 6, 500, 10, 20, 's2', NULL, NULL, 'public', 0, 2, NULL, NULL),
+          ('b_ur_pdf', 'e1', 1, 'tafsir', 'p1', 'سیرت PDF', NULL, NULL, 'ur', 'pdf_only', 0, 'طبع اول', 1, 200, NULL, NULL, NULL, 50, 'ps1', 'public', 0, 3, NULL, NULL);
         INSERT INTO book_authors VALUES
           ('b_ar', 'e1', 'a2', 'author'),
           ('b_ur_uni', 'e1', 'a1', 'author'),
           ('b_ur_pdf', 'e1', 'a1', 'author');
       ''');
 
-      final repo = CatalogRepository(db);
-      final all = repo.queryCatalog();
-      expect(all.first.bookId, 'b_ur_uni');
-      expect(all.last.bookId, 'b_ar');
+        final repo = CatalogRepository(db);
+        final all = repo.queryCatalog();
+        expect(all.first.bookId, 'b_ur_uni');
+        expect(all.last.bookId, 'b_ar');
 
-      final filtered = repo.queryCatalog(
-        filter: const CatalogFilter(
-          language: 'ur',
-          authorId: 'a1',
-          bookFormat: BookFormat.unicode,
-        ),
-      );
-      expect(filtered.map((b) => b.bookId).toList(), ['b_ur_uni']);
-    });
+        final filtered = repo.queryCatalog(
+          filter: const CatalogFilter(
+            language: 'ur',
+            authorId: 'a1',
+            bookFormat: BookFormat.unicode,
+          ),
+        );
+        expect(filtered.map((b) => b.bookId).toList(), ['b_ur_uni']);
+      },
+    );
 
     test('AC #2: Guest-local ignored_books hides ignored book offline', () {
       final db = _createCatalogDb();
@@ -206,8 +215,8 @@ void main() {
 
       db.execute('''
         INSERT INTO books VALUES
-          ('b1', 'e1', 1, 'fiqh', 'p1', 'کتاب اول', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1),
-          ('b2', 'e1', 1, 'fiqh', 'p1', 'کتاب دوم', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's2', NULL, NULL, 'public', 0, 2);
+          ('b1', 'e1', 1, 'fiqh', 'p1', 'کتاب اول', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1, NULL, NULL),
+          ('b2', 'e1', 1, 'fiqh', 'p1', 'کتاب دوم', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's2', NULL, NULL, 'public', 0, 2, NULL, NULL);
       ''');
 
       userDb.ignoreBook('b1');
@@ -219,72 +228,83 @@ void main() {
       expect(visible.map((b) => b.bookId).toList(), ['b2']);
     });
 
-    test('AC #3: is_hidden = 1 hides book without deleting installed binary', () async {
-      final tempDir = await Directory.systemTemp.createTemp('mk_f101_');
-      addTearDown(() => tempDir.delete(recursive: true));
+    test(
+      'AC #3: is_hidden = 1 hides book without deleting installed binary',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('mk_f101_');
+        addTearDown(() => tempDir.delete(recursive: true));
 
-      final installedFile = File('${tempDir.path}/books/b_hidden/v1/book.db');
-      await installedFile.parent.create(recursive: true);
-      await installedFile.writeAsString('installed-binary');
+        final installedFile = File(
+          '${tempDir.path}/books/b_hidden/e1/v1/book.db',
+        );
+        await installedFile.parent.create(recursive: true);
+        await installedFile.writeAsString('installed-binary');
 
-      final db = _createCatalogDb();
-      addTearDown(db.dispose);
-      db.execute('''
+        final db = _createCatalogDb();
+        addTearDown(db.dispose);
+        db.execute('''
         INSERT INTO books VALUES
-          ('b_hidden', 'e1', 1, 'fiqh', 'p1', 'مخفی کتاب', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 1, 1);
+          ('b_hidden', 'e1', 1, 'fiqh', 'p1', 'مخفی کتاب', NULL, NULL, 'ur', 'unicode', 0, 'ed1', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 1, 1, NULL, NULL);
       ''');
 
-      final repo = CatalogRepository(db);
-      expect(repo.queryCatalog(), isEmpty);
-      expect(repo.canStartDownload('b_hidden', 'e1'), isFalse);
-      expect(await installedFile.exists(), isTrue);
-    });
+        final repo = CatalogRepository(db);
+        expect(repo.queryCatalog(), isEmpty);
+        expect(repo.canStartDownload('b_hidden', 'e1'), isFalse);
+        expect(await installedFile.exists(), isTrue);
+      },
+    );
   });
 
   group('F-102 Signed Catalog Manifest Refresh & Atomic Swap', () {
-    test('AC #1: valid newer manifest atomically replaces catalog.db', () async {
-      final tempDir = await Directory.systemTemp.createTemp('mk_f102_ok_');
-      addTearDown(() => tempDir.delete(recursive: true));
-      final target = File('${tempDir.path}/catalog.db');
-      await target.writeAsString('old-catalog');
+    test(
+      'AC #1: valid newer manifest atomically replaces catalog.db',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('mk_f102_ok_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final target = File('${tempDir.path}/catalog.db');
+        await target.writeAsString('old-catalog');
 
-      final service = SignedCatalogRefreshService(
-        fetcher: _FakeManifestFetcher(
-          SignedCatalogManifest(
-            canonicalPayloadBytes: const [1, 2, 3],
-            envelope: const ManifestSignatureEnvelope(
-              keyId: 'k1',
-              algorithm: 'Ed25519',
-              manifestVersion: 2,
-              publishedAtUnix: 1000,
-              expiresAtUnix: 5000,
-              payloadSha256: 'p',
-              signatureB64: 'sig',
+        final service = SignedCatalogRefreshService(
+          fetcher: _FakeManifestFetcher(
+            SignedCatalogManifest(
+              canonicalPayloadBytes: const [1, 2, 3],
+              envelope: const ManifestSignatureEnvelope(
+                keyId: 'k1',
+                algorithm: 'Ed25519',
+                manifestVersion: 2,
+                publishedAtUnix: 1000,
+                expiresAtUnix: 5000,
+                payloadSha256: 'p',
+                signatureB64: 'sig',
+              ),
+              catalogDbUrl: Uri.parse('https://example.com/catalog.db.zst'),
+              expectedZstSha256: 'zst-ok',
+              expectedDbSha256: 'db-ok',
             ),
-            catalogDbUrl: Uri.parse('https://example.com/catalog.db.zst'),
-            expectedZstSha256: 'zst-ok',
-            expectedDbSha256: 'db-ok',
           ),
-        ),
-        signatureVerifier: _FakeSignatureVerifier(),
-        downloader: _FakeChunkedDownloader(),
-        artifactVerifier: _FakeArtifactVerifier(
-          shaMap: const {'catalog.db.zst.part': 'zst-ok', 'catalog.db.tmp': 'db-ok'},
-        ),
-        clockUnixSeconds: () => 2000,
-      );
+          signatureVerifier: _FakeSignatureVerifier(),
+          downloader: _FakeChunkedDownloader(),
+          artifactVerifier: _FakeArtifactVerifier(
+            shaMap: const {
+              'catalog.db.zst.part': 'zst-ok',
+              'catalog.db.tmp': 'db-ok',
+            },
+          ),
+          clockUnixSeconds: () => 2000,
+        );
 
-      final outcome = await service.refreshCatalog(
-        stagingDir: Directory('${tempDir.path}/staging'),
-        targetCatalogDb: target,
-        highestVerifiedVersion: 1,
-      );
+        final outcome = await service.refreshCatalog(
+          stagingDir: Directory('${tempDir.path}/staging'),
+          targetCatalogDb: target,
+          highestVerifiedVersion: 1,
+        );
 
-      expect(outcome.succeeded, isTrue);
-      expect(outcome.highestVerifiedVersion, 2);
-      expect(outcome.finalState, CatalogRefreshState.cachedReady);
-      expect(await target.length(), 128);
-    });
+        expect(outcome.succeeded, isTrue);
+        expect(outcome.highestVerifiedVersion, 2);
+        expect(outcome.finalState, CatalogRefreshState.cachedReady);
+        expect(await target.length(), 128);
+      },
+    );
 
     test('AC #2: rollback, expired, revoked kid, or tampered sig rejects & keeps previous', () async {
       final tempDir = await Directory.systemTemp.createTemp('mk_f102_rej_');
@@ -293,10 +313,30 @@ void main() {
       await target.writeAsString('previous-catalog');
 
       final cases = [
-        (version: 1, expires: 5000, failure: null, expected: ManifestVerificationFailure.rollbackRejected),
-        (version: 2, expires: 1500, failure: null, expected: ManifestVerificationFailure.expired),
-        (version: 2, expires: 5000, failure: ManifestVerificationFailure.revokedKey, expected: ManifestVerificationFailure.revokedKey),
-        (version: 2, expires: 5000, failure: ManifestVerificationFailure.invalidSignature, expected: ManifestVerificationFailure.invalidSignature),
+        (
+          version: 1,
+          expires: 5000,
+          failure: null,
+          expected: ManifestVerificationFailure.rollbackRejected,
+        ),
+        (
+          version: 2,
+          expires: 2000,
+          failure: null,
+          expected: ManifestVerificationFailure.expired,
+        ),
+        (
+          version: 2,
+          expires: 5000,
+          failure: ManifestVerificationFailure.revokedKey,
+          expected: ManifestVerificationFailure.revokedKey,
+        ),
+        (
+          version: 2,
+          expires: 5000,
+          failure: ManifestVerificationFailure.invalidSignature,
+          expected: ManifestVerificationFailure.invalidSignature,
+        ),
       ];
 
       for (final c in cases) {
@@ -332,10 +372,58 @@ void main() {
 
         expect(outcome.succeeded, isFalse);
         expect(outcome.verificationFailure, c.expected);
-        expect(outcome.userMessageUrdu, SignedCatalogRefreshService.urduRefreshErrorMessage);
-        expect(service.transitionLog, contains(CatalogRefreshState.rejectedKeepPrevious));
+        expect(
+          outcome.userMessageUrdu,
+          SignedCatalogRefreshService.urduRefreshErrorMessage,
+        );
+        expect(
+          service.transitionLog,
+          contains(CatalogRefreshState.rejectedKeepPrevious),
+        );
         expect(await target.readAsString(), 'previous-catalog');
       }
+    });
+
+    test('AC #2: verifier exceptions fail closed and preserve the cached catalog', () async {
+      final tempDir = await Directory.systemTemp.createTemp('mk_f102_throw_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final target = File('${tempDir.path}/catalog.db');
+      await target.writeAsString('previous-catalog');
+
+      final service = SignedCatalogRefreshService(
+        fetcher: _FakeManifestFetcher(
+          SignedCatalogManifest(
+            canonicalPayloadBytes: const [1],
+            envelope: const ManifestSignatureEnvelope(
+              keyId: 'k1',
+              algorithm: 'Ed25519',
+              manifestVersion: 2,
+              publishedAtUnix: 1000,
+              expiresAtUnix: 5000,
+              payloadSha256: 'p',
+              signatureB64: 'sig',
+            ),
+            catalogDbUrl: Uri.parse('https://example.com/catalog.db.zst'),
+            expectedZstSha256: 'z',
+            expectedDbSha256: 'd',
+          ),
+        ),
+        signatureVerifier: _FakeSignatureVerifier(throwOnVerify: true),
+        downloader: _FakeChunkedDownloader(),
+        artifactVerifier: _FakeArtifactVerifier(),
+        clockUnixSeconds: () => 2000,
+      );
+
+      final outcome = await service.refreshCatalog(
+        stagingDir: Directory('${tempDir.path}/staging'),
+        targetCatalogDb: target,
+        highestVerifiedVersion: 1,
+      );
+
+      expect(outcome.succeeded, isFalse);
+      expect(outcome.verificationFailure, ManifestVerificationFailure.invalidSignature);
+      expect(outcome.errorDetail, contains('test verifier failure'));
+      expect(await target.readAsString(), 'previous-catalog');
     });
   });
 
@@ -345,8 +433,8 @@ void main() {
       addTearDown(db.dispose);
       db.execute('''
         INSERT INTO books VALUES
-          ('b_full', 'e1', 1, 'hadith', 'pub1', 'صحیح بخاری', NULL, NULL, 'ar', 'unicode', 1, 'طبع قدیم', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1),
-          ('b_partial', 'e1', 1, 'hadith', 'pub1', 'کتاب ناقص', NULL, NULL, 'ar', 'unicode', 1, 'طبع قدیم', 1, 100, 10, 20, 's2', NULL, NULL, 'public', 0, 2);
+          ('b_full', 'e1', 1, 'hadith', 'pub1', 'صحیح بخاری', NULL, NULL, 'ar', 'unicode', 1, 'طبع قدیم', 1, 100, 10, 20, 's1', NULL, NULL, 'public', 0, 1, NULL, 'abc123'),
+          ('b_partial', 'e1', 1, 'hadith', 'pub1', 'کتاب ناقص', NULL, NULL, 'ar', 'unicode', 1, 'طبع قدیم', 1, 100, 10, 20, 's2', NULL, NULL, 'public', 0, 2, NULL, 'def456');
       ''');
 
       final repo = CatalogRepository(db);
@@ -365,8 +453,14 @@ void main() {
         manifestSignatureVerified: true,
         independentBookMeta: meta,
       );
-      expect(all.firstWhere((b) => b.bookId == 'b_full').isPrintVerifiedStrict, isTrue);
-      expect(all.firstWhere((b) => b.bookId == 'b_partial').isPrintVerifiedStrict, isFalse);
+      expect(
+        all.firstWhere((b) => b.bookId == 'b_full').isPrintVerifiedStrict,
+        isTrue,
+      );
+      expect(
+        all.firstWhere((b) => b.bookId == 'b_partial').isPrintVerifiedStrict,
+        isFalse,
+      );
 
       final verifiedOnly = repo.queryCatalog(
         filter: const CatalogFilter(printVerifiedOnly: true),
@@ -389,7 +483,10 @@ void main() {
       final manager = BookDownloadManager(
         rootDir: tempDir,
         downloadsDb: dlDb,
-        httpClient: _FakeRangeHttpClient((_, _, _) async => const RangeHttpResponse(statusCode: 200, bodyBytes: [])),
+        httpClient: _FakeRangeHttpClient(
+          (_, _, _) async =>
+              const RangeHttpResponse(statusCode: 200, bodyBytes: []),
+        ),
         verifier: _FakeArtifactVerifier(),
         indexBridge: _FakeIndexBridge(),
       );
@@ -416,7 +513,10 @@ void main() {
 
       expect(outcome.succeeded, isFalse);
       expect(outcome.finalState, BookDownloadState.notInstalled);
-      expect(outcome.userMessageUrdu, BookDownloadManager.urduInsufficientDiskMessage);
+      expect(
+        outcome.userMessageUrdu,
+        BookDownloadManager.urduInsufficientDiskMessage,
+      );
     });
 
     test('AC #2: ETag mismatch on 206 discards stale .part and restarts from byte 0', () async {
@@ -427,16 +527,17 @@ void main() {
         await tempDir.delete(recursive: true);
       });
 
-      final staging = Directory('${tempDir.path}/staging/b1_v1');
+      final staging = Directory('${tempDir.path}/staging/b1_e1_v1');
       await staging.create(recursive: true);
-      await File('${staging.path}/book.db.zst.part').writeAsBytes([1, 2, 3, 4, 5]);
+      await File('${staging.path}/book.db.zst.part')
+          .writeAsBytes([1, 2, 3, 4, 5]);
       dlDb.upsertDownload(
         const LocalDownloadRow(
           bookId: 'b1',
           editionId: 'e1',
           format: 'unicode',
           bookVersion: 1,
-          relativePath: 'books/b1/v1/book.db.zst',
+          relativePath: 'books/b1/e1/v1/book.db.zst',
           compressedSizeBytes: 10,
           installedSizeBytes: 20,
           sha256: 'db-sha',
@@ -468,7 +569,12 @@ void main() {
         rootDir: tempDir,
         downloadsDb: dlDb,
         httpClient: client,
-        verifier: _FakeArtifactVerifier(shaMap: const {'book.db.zst.part': 'zst-sha', 'book.db.tmp': 'db-sha'}),
+        verifier: _FakeArtifactVerifier(
+          shaMap: const {
+            'book.db.zst.part': 'zst-sha',
+            'book.db.tmp': 'db-sha',
+          },
+        ),
         indexBridge: _FakeIndexBridge(),
         osSafetyMarginBytes: 0,
       );
@@ -495,92 +601,119 @@ void main() {
       expect(outcome.restartedFromZero, isTrue);
     });
 
-    test('AC #3: update cancel cleans staging and preserves installed v1', () async {
-      final tempDir = await Directory.systemTemp.createTemp('mk_f104_cancel_');
-      final dlDb = LocalDownloadsDatabase.inMemory();
-      addTearDown(() async {
-        dlDb.close();
-        await tempDir.delete(recursive: true);
-      });
+    test(
+      'AC #3: update cancel cleans staging and preserves installed v1',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'mk_f104_cancel_',
+        );
+        final dlDb = LocalDownloadsDatabase.inMemory();
+        addTearDown(() async {
+          dlDb.close();
+          await tempDir.delete(recursive: true);
+        });
 
-      dlDb.upsertDownload(
-        const LocalDownloadRow(
+        dlDb.upsertDownload(
+          const LocalDownloadRow(
+            bookId: 'b1',
+            editionId: 'e1',
+            format: 'unicode',
+            bookVersion: 1,
+            relativePath: 'books/b1/e1/v1/book.db',
+            compressedSizeBytes: 10,
+            installedSizeBytes: 20,
+            sha256: 'db-v1',
+            indexState: 'indexed',
+            status: 'installed',
+            installedAt: '2026-01-01T00:00:00Z',
+            lastVerifiedAt: '2026-01-01T00:00:00Z',
+          ),
+        );
+        final v2Staging = Directory('${tempDir.path}/staging/b1_e1_v2');
+        await v2Staging.create(recursive: true);
+        await File('${v2Staging.path}/book.db.zst.part').writeAsBytes([1, 2]);
+
+        final manager = BookDownloadManager(
+          rootDir: tempDir,
+          downloadsDb: dlDb,
+          httpClient: _FakeRangeHttpClient(
+            (_, _, _) async =>
+                const RangeHttpResponse(statusCode: 200, bodyBytes: []),
+          ),
+          verifier: _FakeArtifactVerifier(),
+          indexBridge: _FakeIndexBridge(),
+        );
+
+        final outcome = await manager.cancelDownload(
           bookId: 'b1',
           editionId: 'e1',
-          format: 'unicode',
-          bookVersion: 1,
-          relativePath: 'books/b1/v1/book.db',
-          compressedSizeBytes: 10,
-          installedSizeBytes: 20,
-          sha256: 'db-v1',
-          indexState: 'indexed',
-          status: 'installed',
-          installedAt: '2026-01-01T00:00:00Z',
-          lastVerifiedAt: '2026-01-01T00:00:00Z',
-        ),
-      );
-      final v2Staging = Directory('${tempDir.path}/staging/b1_v2');
-      await v2Staging.create(recursive: true);
-      await File('${v2Staging.path}/book.db.zst.part').writeAsBytes([1, 2]);
+          version: 2,
+        );
+        expect(outcome.finalState, BookDownloadState.installed);
+        expect(outcome.installedVersion, 1);
+        expect(await v2Staging.exists(), isFalse);
+      },
+    );
 
-      final manager = BookDownloadManager(
-        rootDir: tempDir,
-        downloadsDb: dlDb,
-        httpClient: _FakeRangeHttpClient((_, _, _) async => const RangeHttpResponse(statusCode: 200, bodyBytes: [])),
-        verifier: _FakeArtifactVerifier(),
-        indexBridge: _FakeIndexBridge(),
-      );
+    test(
+      'AC #4: post-rename pre-DB-commit crash reconciles cleanly on startup',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('mk_f104_crash_');
+        final dlDb = LocalDownloadsDatabase.inMemory();
+        final idx = _FakeIndexBridge();
+        addTearDown(() async {
+          dlDb.close();
+          await tempDir.delete(recursive: true);
+        });
 
-      final outcome = await manager.cancelDownload(bookId: 'b1', editionId: 'e1', version: 2);
-      expect(outcome.finalState, BookDownloadState.installed);
-      expect(outcome.installedVersion, 1);
-      expect(await v2Staging.exists(), isFalse);
-    });
-
-    test('AC #4: post-rename pre-DB-commit crash reconciles cleanly on startup', () async {
-      final tempDir = await Directory.systemTemp.createTemp('mk_f104_crash_');
-      final dlDb = LocalDownloadsDatabase.inMemory();
-      final idx = _FakeIndexBridge();
-      addTearDown(() async {
-        dlDb.close();
-        await tempDir.delete(recursive: true);
-      });
-
-      final manager = BookDownloadManager(
-        rootDir: tempDir,
-        downloadsDb: dlDb,
-        httpClient: _FakeRangeHttpClient((_, _, _) async => const RangeHttpResponse(statusCode: 200, bodyBytes: [1, 2, 3], etag: '"e1"')),
-        verifier: _FakeArtifactVerifier(shaMap: const {'book.db.zst.part': 'zst-sha', 'book.db.tmp': 'db-sha', 'book.db': 'db-sha'}),
-        indexBridge: idx,
-        osSafetyMarginBytes: 0,
-      );
-
-      final crashOutcome = await manager.downloadBook(
-        spec: BookDownloadSpec(
-          bookId: 'b_crash',
-          editionId: 'e1',
-          version: 1,
-          bookFormat: BookFormat.unicode,
-          dbArtifact: DownloadArtifactSpec(
-            format: 'unicode',
-            url: Uri.parse('https://example.com/b.db.zst'),
-            compressedBytes: 10,
-            uncompressedBytes: 20,
-            expectedSha256: 'db-sha',
-            expectedZstSha256: 'zst-sha',
+        final manager = BookDownloadManager(
+          rootDir: tempDir,
+          downloadsDb: dlDb,
+          httpClient: _FakeRangeHttpClient(
+            (_, _, _) async => const RangeHttpResponse(
+              statusCode: 200,
+              bodyBytes: [1, 2, 3],
+              etag: '"e1"',
+            ),
           ),
-        ),
-        availableFreeDiskBytes: 1000000,
-        simulateCrashAfterRename: true,
-      );
-      expect(crashOutcome.succeeded, isFalse);
+          verifier: _FakeArtifactVerifier(
+            shaMap: const {
+              'book.db.zst.part': 'zst-sha',
+              'book.db.tmp': 'db-sha',
+              'book.db': 'db-sha',
+            },
+          ),
+          indexBridge: idx,
+          osSafetyMarginBytes: 0,
+        );
 
-      final report = await manager.reconcileOnStartup();
-      expect(report.reconciledToInstalled, contains('b_crash::e1::1'));
-      expect(report.reindexedBooks, contains('b_crash::e1::1'));
-      expect(dlDb.highestInstalledVersion('b_crash', editionId: 'e1'), 1);
-      expect(idx.indexedBooks, contains('b_crash:e1:1'));
-    });
+        final crashOutcome = await manager.downloadBook(
+          spec: BookDownloadSpec(
+            bookId: 'b_crash',
+            editionId: 'e1',
+            version: 1,
+            bookFormat: BookFormat.unicode,
+            dbArtifact: DownloadArtifactSpec(
+              format: 'unicode',
+              url: Uri.parse('https://example.com/b.db.zst'),
+              compressedBytes: 10,
+              uncompressedBytes: 20,
+              expectedSha256: 'db-sha',
+              expectedZstSha256: 'zst-sha',
+            ),
+          ),
+          availableFreeDiskBytes: 1000000,
+          simulateCrashAfterRename: true,
+        );
+        expect(crashOutcome.succeeded, isFalse);
+
+        final report = await manager.reconcileOnStartup();
+        expect(report.reconciledToInstalled, contains('b_crash::e1::1'));
+        expect(report.reindexedBooks, contains('b_crash::e1::1'));
+        expect(dlDb.highestInstalledVersion('b_crash', editionId: 'e1'), 1);
+        expect(idx.indexedBooks, contains('b_crash:e1:1'));
+      },
+    );
 
     test('AC #5: resumes from 60% offset on valid 206 Partial Content with matching ETag', () async {
       final tempDir = await Directory.systemTemp.createTemp('mk_f104_206_');
@@ -590,16 +723,17 @@ void main() {
         await tempDir.delete(recursive: true);
       });
 
-      final staging = Directory('${tempDir.path}/staging/b_res_v1');
+      final staging = Directory('${tempDir.path}/staging/b_res_e1_v1');
       await staging.create(recursive: true);
-      await File('${staging.path}/book.db.zst.part').writeAsBytes([1, 2, 3, 4, 5, 6]);
+      await File('${staging.path}/book.db.zst.part')
+          .writeAsBytes([1, 2, 3, 4, 5, 6]);
       dlDb.upsertDownload(
         const LocalDownloadRow(
           bookId: 'b_res',
           editionId: 'e1',
           format: 'unicode',
           bookVersion: 1,
-          relativePath: 'books/b_res/v1/book.db.zst',
+          relativePath: 'books/b_res/e1/v1/book.db.zst',
           compressedSizeBytes: 10,
           installedSizeBytes: 20,
           sha256: 'db-sha',
@@ -624,7 +758,12 @@ void main() {
         rootDir: tempDir,
         downloadsDb: dlDb,
         httpClient: client,
-        verifier: _FakeArtifactVerifier(shaMap: const {'book.db.zst.part': 'zst-sha', 'book.db.tmp': 'db-sha'}),
+        verifier: _FakeArtifactVerifier(
+          shaMap: const {
+            'book.db.zst.part': 'zst-sha',
+            'book.db.tmp': 'db-sha',
+          },
+        ),
         indexBridge: _FakeIndexBridge(),
         osSafetyMarginBytes: 0,
       );
@@ -664,8 +803,16 @@ void main() {
       final manager = BookDownloadManager(
         rootDir: tempDir,
         downloadsDb: dlDb,
-        httpClient: _FakeRangeHttpClient((_, _, _) async => const RangeHttpResponse(statusCode: 200, bodyBytes: [1, 2, 3], etag: '"pdf1"')),
-        verifier: _FakeArtifactVerifier(shaMap: const {'book.pdf.tmp': 'pdf-sha'}),
+        httpClient: _FakeRangeHttpClient(
+          (_, _, _) async => const RangeHttpResponse(
+            statusCode: 200,
+            bodyBytes: [1, 2, 3],
+            etag: '"pdf1"',
+          ),
+        ),
+        verifier: _FakeArtifactVerifier(
+          shaMap: const {'book.pdf.tmp': 'pdf-sha'},
+        ),
         indexBridge: _FakeIndexBridge(),
         osSafetyMarginBytes: 0,
       );
@@ -689,7 +836,10 @@ void main() {
 
       expect(outcome.succeeded, isTrue);
       expect(outcome.finalState, BookDownloadState.installed);
-      expect(await File('${tempDir.path}/books/b_pdf/v1/book.pdf').exists(), isTrue);
+      expect(
+        await File('${tempDir.path}/books/b_pdf/e1/v1/book.pdf').exists(),
+        isTrue,
+      );
     });
 
     test('F-105 AC #1: removeInstalledBook deletes binaries & index while keeping user_data intact', () async {
@@ -703,23 +853,33 @@ void main() {
         await tempDir.delete(recursive: true);
       });
 
-      final bookDir = Directory('${tempDir.path}/books/b_del/v1');
+      final bookDir = Directory('${tempDir.path}/books/b_del/e1/v1');
       await bookDir.create(recursive: true);
       await File('${bookDir.path}/book.db').writeAsString('db');
       await File('${bookDir.path}/book.pdf').writeAsString('pdf');
 
-      userDb.addBookmark(const BookmarkRow(id: 'bm1', bookId: 'b_del', volume: 1, page: 10));
-      userDb.addBookmark(const BookmarkRow(id: 'bm2', bookId: 'b_del', volume: 1, page: 20));
+      userDb.addBookmark(
+        const BookmarkRow(id: 'bm1', bookId: 'b_del', volume: 1, page: 10),
+      );
+      userDb.addBookmark(
+        const BookmarkRow(id: 'bm2', bookId: 'b_del', volume: 1, page: 20),
+      );
 
       final manager = BookDownloadManager(
         rootDir: tempDir,
         downloadsDb: dlDb,
-        httpClient: _FakeRangeHttpClient((_, _, _) async => const RangeHttpResponse(statusCode: 200, bodyBytes: [])),
+        httpClient: _FakeRangeHttpClient(
+          (_, _, _) async =>
+              const RangeHttpResponse(statusCode: 200, bodyBytes: []),
+        ),
         verifier: _FakeArtifactVerifier(),
         indexBridge: idx,
       );
 
-      final outcome = await manager.removeInstalledBook(bookId: 'b_del', editionId: 'e1');
+      final outcome = await manager.removeInstalledBook(
+        bookId: 'b_del',
+        editionId: 'e1',
+      );
       expect(outcome.succeeded, isTrue);
       expect(outcome.finalState, BookDownloadState.notInstalled);
       expect(await bookDir.exists(), isFalse);

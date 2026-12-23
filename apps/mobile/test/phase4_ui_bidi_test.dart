@@ -19,7 +19,10 @@ void main() {
 
     for (final mode in ReaderThemeMode.values) {
       final t = AppThemeEngine.buildTheme(mode, localeCode: 'ur');
-      expect(t.scaffoldBackgroundColor, AppThemeEngine.paletteFor(mode).background);
+      expect(
+        t.scaffoldBackgroundColor,
+        AppThemeEngine.paletteFor(mode).background,
+      );
     }
 
     expect(
@@ -67,141 +70,216 @@ void main() {
     expect(verified.canDisplayPrintVerifiedBadge, isTrue);
   });
 
-  test('T-018 PassageAnchorResolver resolves edition-aware Hadith & Quran anchors', () {
-    final resolver = PassageAnchorResolver([
-      const PassageAnchor(
-        anchorId: 'a1',
-        refUri: 'hadith:bukhari:1',
-        passageId: 'p-10',
-        charOffset: 12,
-      ),
-      const PassageAnchor(
-        anchorId: 'a2',
-        refUri: 'hadith:bukhari:1@fath',
-        passageId: 'p-14',
-        charOffset: 0,
-      ),
-      const PassageAnchor(
-        anchorId: 'a3',
-        refUri: 'quran:2:255',
-        passageId: 'p-255',
-        charOffset: 4,
-      ),
-    ]);
-
-    expect(
-      resolver.resolveHadith(collectionSlug: 'bukhari', number: '1', preferredScheme: 'fath').first.passageId,
-      'p-14',
-    );
-    expect(
-      resolver.resolveHadith(collectionSlug: 'bukhari', number: '1', preferredScheme: 'unknown').first.passageId,
-      'p-10',
-    );
-    expect(resolver.resolve(PassageAnchorResolver.quranRefUri(surah: 2, ayah: 255)).first.charOffset, 4);
-  });
-
-  test('T-019 ICU plural rules cover all 6 Arabic CLDR forms and numeral toggles', () {
-    const ar = AppLocalizations('ar');
-    expect(ar.textDirection, TextDirection.rtl);
-    expect(ar.searchResultsCount(0), 'لا توجد نتائج');
-    expect(ar.searchResultsCount(1), 'نتيجة واحدة');
-    expect(ar.searchResultsCount(2), 'نتيجتان');
-    expect(ar.searchResultsCount(5, numeralStyle: CitationNumeralStyle.arabicIndic), '٥ نتائج');
-    expect(ar.searchResultsCount(15, numeralStyle: CitationNumeralStyle.western), '15 نتيجةً');
-    expect(ar.searchResultsCount(100, numeralStyle: CitationNumeralStyle.arabicIndic), '١٠٠ نتيجة');
-
-    const en = AppLocalizations('en');
-    expect(en.textDirection, TextDirection.ltr);
-    expect(en.searchResultsCount(1), '1 result');
-    expect(en.searchResultsCount(3), '3 results');
-
-    const unverified = BookPrintAttestation(
-      isPrintVerified: true,
-      manifestSignatureVerified: false,
-      editionLabel: 'Ed. 1',
-      publisherId: 'pub_1',
-      sourceHash: 'hash',
-    );
-    final cit = ar.formatHawalaCitation(
-      bookTitle: 'صحيح البخاري',
-      quoteText: 'إنما الأعمال بالنيات',
-      volumeNo: 1,
-      printedPageNo: 12,
-      attestation: unverified,
-      numeralStyle: CitationNumeralStyle.arabicIndic,
-    );
-    expect(cit.contains('موافق للمطبوع'), isFalse);
-    expect(cit.contains('ج ١ ص ١٢'), isTrue);
-  });
-
-  testWidgets('T-020 InteractiveReaderView syncs Unicode↔PDF, renders RTL, footnotes & citation',
-      (tester) async {
-    String? copiedCitation;
-    bool bookmarked = false;
-
-    final sync = PageMappingSynchronizer(const [
-      PageMappingEntry(pdfEditionId: 'pdf-1', pdfPageNo: 14, passageId: 'p-1', volumeNo: 1, printedPageNo: 3),
-    ]);
-    expect(sync.pdfPageForPassage('p-1'), 14);
-    expect(sync.firstPassageForPdfPage(14), 'p-1');
-
-    const passage = ReaderPassage(
-      passageId: 'p-1',
-      bookId: 'b-1',
-      editionId: 'ed-1',
-      language: 'ur',
-      bodyDisplay: 'یہ ایک تحقیقی عبارت ہے۔',
-      volumeNo: 1,
-      printedPageNo: 3,
-      attestation: BookPrintAttestation(
-        isPrintVerified: false,
-        manifestSignatureVerified: false,
-      ),
-      footnotes: [
-        FootnoteItem(
-          footnoteId: 'fn-1',
-          passageId: 'p-1',
-          markerIndex: 1,
-          bodyDisplay: 'حوالہ حاشیہ ۱',
+  test(
+    'T-018 PassageAnchorResolver resolves edition-aware Hadith & Quran anchors',
+    () {
+      final resolver = PassageAnchorResolver([
+        const PassageAnchor(
+          anchorId: 'a1',
+          refUri: 'hadith:bukhari:1',
+          passageId: 'p-10',
+          charOffset: 12,
         ),
-      ],
-    );
+        const PassageAnchor(
+          anchorId: 'a2',
+          refUri: 'hadith:bukhari:1@fath',
+          passageId: 'p-14',
+          charOffset: 0,
+        ),
+        const PassageAnchor(
+          anchorId: 'a3',
+          refUri: 'quran:2:255',
+          passageId: 'p-255',
+          charOffset: 4,
+        ),
+      ]);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppThemeEngine.buildTheme(ReaderThemeMode.sepia, localeCode: 'ur'),
-        home: InteractiveReaderView(
-          bookTitle: 'انوار الباری',
-          passage: passage,
-          themeMode: ReaderThemeMode.sepia,
-          localizations: const AppLocalizations('ur'),
-          pageSync: sync,
+      expect(
+        resolver
+            .resolveHadith(
+              collectionSlug: 'bukhari',
+              number: '1',
+              preferredScheme: 'fath',
+            )
+            .first
+            .passageId,
+        'p-14',
+      );
+      expect(
+        resolver
+            .resolveHadith(
+              collectionSlug: 'bukhari',
+              number: '1',
+              preferredScheme: 'unknown',
+            )
+            .first
+            .passageId,
+        'p-10',
+      );
+      expect(
+        resolver
+            .resolve(PassageAnchorResolver.quranRefUri(surah: 2, ayah: 255))
+            .first
+            .charOffset,
+        4,
+      );
+    },
+  );
+
+  test(
+    'T-019 ICU plural rules cover all 6 Arabic CLDR forms and numeral toggles',
+    () {
+      const ar = AppLocalizations('ar');
+      expect(ar.textDirection, TextDirection.rtl);
+      expect(ar.searchResultsCount(0), 'لا توجد نتائج');
+      expect(ar.searchResultsCount(1), 'نتيجة واحدة');
+      expect(ar.searchResultsCount(2), 'نتيجتان');
+      expect(
+        ar.searchResultsCount(
+          5,
           numeralStyle: CitationNumeralStyle.arabicIndic,
-          annotations: AnnotationHooks(
-            onToggleBookmark: (_) => bookmarked = true,
-            onCopyCitation: (_, c) => copiedCitation = c,
+        ),
+        '٥ نتائج',
+      );
+      expect(
+        ar.searchResultsCount(15, numeralStyle: CitationNumeralStyle.western),
+        '15 نتيجةً',
+      );
+      expect(
+        ar.searchResultsCount(
+          100,
+          numeralStyle: CitationNumeralStyle.arabicIndic,
+        ),
+        '١٠٠ نتيجة',
+      );
+
+      const en = AppLocalizations('en');
+      expect(en.textDirection, TextDirection.ltr);
+      expect(en.searchResultsCount(1), '1 result');
+      expect(en.searchResultsCount(3), '3 results');
+
+      const unverified = BookPrintAttestation(
+        isPrintVerified: true,
+        manifestSignatureVerified: false,
+        editionLabel: 'Ed. 1',
+        publisherId: 'pub_1',
+        sourceHash: 'hash',
+      );
+      final cit = ar.formatHawalaCitation(
+        bookTitle: 'صحيح البخاري',
+        quoteText: 'إنما الأعمال بالنيات',
+        volumeNo: 1,
+        printedPageNo: 12,
+        attestation: unverified,
+        numeralStyle: CitationNumeralStyle.arabicIndic,
+      );
+      expect(cit.contains('موافق للمطبوع'), isFalse);
+      expect(cit.contains('ج ١ ص ١٢'), isTrue);
+    },
+  );
+
+  test(
+    'Mobile navigation, search, and settings copy follows the selected locale',
+    () {
+      const ur = AppLocalizations('ur');
+      expect(ur.libraryLabel, 'مکتبہ');
+      expect(ur.searchHint, 'کتاب یا عبارت تلاش کریں…');
+      expect(ur.exactSearchLabel, 'عین عبارت');
+      expect(ur.broadSearchLabel, 'وسیع تلاش');
+      expect(ur.themeLabel, 'مطالعے کا انداز');
+      expect(ur.languageName('ar'), 'عربی');
+      expect(ur.hideHarakatLabel, 'اعراب چھپائیں');
+
+      const ar = AppLocalizations('ar');
+      expect(ar.searchLabel, 'البحث');
+      expect(ar.exactSearchLabel, 'مطابقة تامة');
+      expect(ar.languageName('ur'), 'الأردية');
+
+      const en = AppLocalizations('en');
+      expect(en.notesSettingsLabel, 'Notes / Settings');
+      expect(en.themeName(ReaderThemeMode.amoled), 'AMOLED');
+    },
+  );
+
+  testWidgets(
+    'T-020 InteractiveReaderView syncs Unicode↔PDF, renders RTL, footnotes & citation',
+    (tester) async {
+      String? copiedCitation;
+      bool bookmarked = false;
+
+      final sync = PageMappingSynchronizer(const [
+        PageMappingEntry(
+          pdfEditionId: 'pdf-1',
+          pdfPageNo: 14,
+          passageId: 'p-1',
+          volumeNo: 1,
+          printedPageNo: 3,
+        ),
+      ]);
+      expect(sync.pdfPageForPassage('p-1'), 14);
+      expect(sync.firstPassageForPdfPage(14), 'p-1');
+
+      const passage = ReaderPassage(
+        passageId: 'p-1',
+        bookId: 'b-1',
+        editionId: 'ed-1',
+        language: 'ur',
+        bodyDisplay: 'یہ ایک تحقیقی عبارت ہے۔',
+        volumeNo: 1,
+        printedPageNo: 3,
+        attestation: BookPrintAttestation(
+          isPrintVerified: false,
+          manifestSignatureVerified: false,
+        ),
+        footnotes: [
+          FootnoteItem(
+            footnoteId: 'fn-1',
+            passageId: 'p-1',
+            markerIndex: 1,
+            bodyDisplay: 'حوالہ حاشیہ ۱',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeEngine.buildTheme(
+            ReaderThemeMode.sepia,
+            localeCode: 'ur',
+          ),
+          home: InteractiveReaderView(
+            bookTitle: 'انوار الباری',
+            passage: passage,
+            themeMode: ReaderThemeMode.sepia,
+            localizations: const AppLocalizations('ur'),
+            pageSync: sync,
+            numeralStyle: CitationNumeralStyle.arabicIndic,
+            annotations: AnnotationHooks(
+              onToggleBookmark: (_) => bookmarked = true,
+              onCopyCitation: (_, c) => copiedCitation = c,
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    // Unverified badge must NOT show موافق للمطبوع
-    expect(find.textContaining('موافق للمطبوع'), findsNothing);
-    // Footnotes panel rendered separately
-    expect(find.byKey(const Key('footnotes_panel')), findsOneWidget);
-    expect(find.textContaining('حوالہ حاشیہ ۱'), findsOneWidget);
+      // Unverified badge must NOT show موافق للمطبوع
+      expect(find.textContaining('موافق للمطبوع'), findsNothing);
+      // Footnotes panel rendered separately
+      expect(find.byKey(const Key('footnotes_panel')), findsOneWidget);
+      expect(find.textContaining('حوالہ حاشیہ ۱'), findsOneWidget);
 
-    // Switch Unicode -> PDF synced page 14
-    await tester.tap(find.byIcon(Icons.picture_as_pdf_outlined));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('pdf_sync_placeholder')), findsOneWidget);
-    expect(find.textContaining('PDF Page ١٤'), findsOneWidget);
+      // Switch Unicode -> PDF synced page 14
+      await tester.tap(find.byIcon(Icons.picture_as_pdf_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pdf_sync_placeholder')), findsOneWidget);
+      expect(find.textContaining('PDF Page ١٤'), findsOneWidget);
 
-    // Bookmark & copy citation hooks
-    await tester.tap(find.byIcon(Icons.bookmark_border));
-    await tester.tap(find.byIcon(Icons.format_quote_outlined));
-    expect(bookmarked, isTrue);
-    expect(copiedCitation, isNotNull);
-    expect(copiedCitation!.contains('موافق للمطبوع'), isFalse);
-  });
+      // Bookmark & copy citation hooks
+      await tester.tap(find.byIcon(Icons.bookmark_border));
+      await tester.tap(find.byIcon(Icons.format_quote_outlined));
+      expect(bookmarked, isTrue);
+      expect(copiedCitation, isNotNull);
+      expect(copiedCitation!.contains('موافق للمطبوع'), isFalse);
+    },
+  );
 }

@@ -66,9 +66,11 @@ class CatalogBookRecord {
     this.pageCount,
     this.dbCompressedBytes,
     this.dbUncompressedBytes,
+    this.dbZstSha256,
     this.dbSha256,
     this.pdfBytes,
     this.pdfSha256,
+    this.sourceHash,
   });
 
   final String bookId;
@@ -91,9 +93,11 @@ class CatalogBookRecord {
   final int? pageCount;
   final int? dbCompressedBytes;
   final int? dbUncompressedBytes;
+  final String? dbZstSha256;
   final String? dbSha256;
   final int? pdfBytes;
   final String? pdfSha256;
+  final String? sourceHash;
 
   /// Strict fail-closed `AMD-02` check (all 6 conditions).
   bool get isPrintVerifiedStrict => attestation.canDisplayPrintVerifiedBadge;
@@ -189,9 +193,11 @@ class CatalogRepository {
         b.page_count,
         b.db_compressed_bytes,
         b.db_uncompressed_bytes,
+        b.db_zst_sha256,
         b.db_sha256,
         b.pdf_bytes,
         b.pdf_sha256,
+        b.source_hash,
         b.rights_status,
         b.is_hidden,
         ba.author_id,
@@ -220,18 +226,26 @@ class CatalogRepository {
       final compositeKey = '$bookId::$editionId';
       if (!seenKeys.add(compositeKey)) continue;
 
-      if (filter.hideIgnored && ignoredBookIds.contains(bookId)) {
+      if (filter.hideIgnored &&
+          (ignoredBookIds.contains(compositeKey) || ignoredBookIds.contains(bookId))) {
         continue;
       }
 
+      final catalogSourceHash = r['source_hash'] as String?;
       final metaAttestation = independentBookMeta[compositeKey];
+      final verifiedSourceHash = (catalogSourceHash != null &&
+              catalogSourceHash.trim().isNotEmpty &&
+              metaAttestation?.sourceHash != null &&
+              metaAttestation!.sourceHash!.trim() == catalogSourceHash.trim())
+          ? catalogSourceHash.trim()
+          : null;
       final attestation = BookPrintAttestation(
         isPrintVerified: (r['is_print_verified'] as int) == 1,
         bookMetaPrintVerified: metaAttestation?.bookMetaPrintVerified ?? false,
         manifestSignatureVerified: manifestSignatureVerified,
         editionLabel: r['edition_label'] as String?,
         publisherId: r['publisher_id'] as String?,
-        sourceHash: metaAttestation?.sourceHash,
+        sourceHash: verifiedSourceHash,
       );
 
       if (filter.printVerifiedOnly && !attestation.canDisplayPrintVerifiedBadge) {
@@ -260,9 +274,11 @@ class CatalogRepository {
           pageCount: r['page_count'] as int?,
           dbCompressedBytes: r['db_compressed_bytes'] as int?,
           dbUncompressedBytes: r['db_uncompressed_bytes'] as int?,
+          dbZstSha256: r['db_zst_sha256'] as String?,
           dbSha256: r['db_sha256'] as String?,
           pdfBytes: r['pdf_bytes'] as int?,
           pdfSha256: r['pdf_sha256'] as String?,
+          sourceHash: catalogSourceHash,
         ),
       );
     }

@@ -12,8 +12,24 @@ export const HealthSchema = z.object({
 
 export type HealthStatus = z.infer<typeof HealthSchema>;
 
+export const WebDbArtifactSchema = z.object({
+  url: z.string(),
+  sha256_zst: z.string(),
+  sha256_raw: z.string(),
+  compressed_bytes: z.number(),
+  uncompressed_bytes: z.number(),
+});
+
+export const WebPdfArtifactSchema = z.object({
+  url: z.string(),
+  sha256_raw: z.string(),
+  size_bytes: z.number(),
+  page_count: z.number(),
+});
+
 export const WebCatalogSchema = z.object({
   manifest_version: z.number(),
+  catalog_db: WebDbArtifactSchema,
   books: z.array(
     z.object({
       book_id: z.string(),
@@ -21,17 +37,36 @@ export const WebCatalogSchema = z.object({
       version: z.number(),
       book_format: z.string(),
       is_print_verified: z.boolean(),
-      db_artifact: z
-        .object({
-          sha256_raw: z.string(),
-        })
-        .nullable()
-        .optional(),
+      db_artifact: WebDbArtifactSchema.nullable(),
+      pdf_artifact: WebPdfArtifactSchema.nullable(),
     }),
   ),
 });
 
 export type WebCatalog = z.infer<typeof WebCatalogSchema>;
+
+export const WebSignatureEnvelopeSchema = z.object({
+  key_id: z.string(),
+  algorithm: z.literal('Ed25519'),
+  manifest_version: z.number(),
+  published_at_unix: z.number(),
+  expires_at_unix: z.number(),
+  payload_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  signature_b64: z.string(),
+});
+
+export const WebSignedCatalogManifestSchema = z.object({
+  manifest: WebCatalogSchema,
+  signature: WebSignatureEnvelopeSchema,
+});
+
+export async function getSignedCatalogManifest(): Promise<z.infer<typeof WebSignedCatalogManifestSchema>> {
+  const res = await fetch(`${WEB_API_BASE_URL}/api/v1/catalog/manifest`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Signed manifest API returned HTTP ${res.status}`);
+  return WebSignedCatalogManifestSchema.parse(await res.json());
+}
 
 export async function getApiHealth(): Promise<HealthStatus> {
   const res = await fetch(`${WEB_API_BASE_URL}/health`, {

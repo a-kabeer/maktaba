@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maktabatul_kabeer/app/app_providers.dart';
 import 'package:maktabatul_kabeer/core/i18n/app_localizations.dart';
 import 'package:maktabatul_kabeer/core/search/search_engine_bridge.dart';
+import 'package:maktabatul_kabeer/core/storage/local_user_db.dart';
+import 'package:maktabatul_kabeer/core/storage/local_user_database_provider.dart';
 import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/theme/theme_tokens.g.dart';
 import 'package:maktabatul_kabeer/core/verification/print_verification.dart';
@@ -30,41 +34,173 @@ class MaktabatulKabeerApp extends ConsumerWidget {
   }
 }
 
-class MainShellScreen extends ConsumerWidget {
+class MainShellScreen extends ConsumerStatefulWidget {
   const MainShellScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
+}
+
+class _MainShellScreenState extends ConsumerState<MainShellScreen>
+    with WidgetsBindingObserver {
+  bool _restoreScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _saveSession();
+    }
+  }
+
+  void _restoreSession(LocalUserDatabase database) {
+    final session = database.getAutosaveReadingSession();
+    if (session == null) return;
+    try {
+      final tabs = jsonDecode(session.tabsJson) as List<dynamic>;
+      if (tabs.isEmpty || session.activeTabIndex >= tabs.length) return;
+      final activeTab = tabs[session.activeTabIndex] as Map<String, dynamic>;
+      final bookId = activeTab['book_id'] as String?;
+      if (bookId == null) return;
+      final catalog = ref.read(sampleCatalogProvider);
+      final bookIndex = catalog.indexWhere((book) => book.bookId == bookId);
+      if (bookIndex < 0) return;
+
+      ref.read(selectedBookIndexProvider.notifier).state = bookIndex;
+      ref
+          .read(readerContentModeProvider.notifier)
+          .state = activeTab['mode'] == 'pdf'
+          ? ReaderContentMode.pdf
+          : ReaderContentMode.unicode;
+      ref.read(selectedTabProvider.notifier).state = 2;
+    } on Object {
+      // Ignore an obsolete or malformed autosave and keep the library usable.
+    }
+  }
+
+  Future<void> _saveSession({int? bookIndex}) async {
+    final catalog = ref.read(sampleCatalogProvider);
+    final index = bookIndex ?? ref.read(selectedBookIndexProvider) ?? 0;
+    if (index < 0 || index >= catalog.length) return;
+    final book = catalog[index];
+    try {
+      final database = await ref.read(localUserDatabaseProvider.future);
+      final progress = database.getReadingProgress(
+        book.bookId,
+        editionId: book.passage.editionId,
+      );
+      final mode =
+          progress?.activeMode ?? ref.read(readerContentModeProvider).name;
+      database.upsertReadingSession(
+        ReadingSessionRow(
+          id: 'mobile-autosave',
+          name: 'خودکار محفوظ نشست',
+          tabsJson: jsonEncode([
+            {
+              'book_id': book.bookId,
+              'edition_id': book.passage.editionId,
+              'passage_id': book.passage.passageId,
+              'volume': book.passage.volumeNo ?? 1,
+              'page': book.passage.printedPageNo ?? book.passage.pdfPageNo ?? 1,
+              'mode': mode,
+              'scroll_ratio': progress?.scrollRatio ?? 0.0,
+            },
+          ]),
+          activeTabIndex: 0,
+          isAutosave: true,
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+    } on Object {
+      // A lifecycle callback must not crash the app if storage is unavailable.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tabIndex = ref.watch(selectedTabProvider);
     final localeCode = ref.watch(localeCodeProvider);
     final themeMode = ref.watch(themeModeProvider);
     final l10n = AppLocalizations(localeCode);
     final palette = AppThemeEngine.paletteFor(themeMode);
+    final databaseState = ref.watch(localUserDatabaseProvider);
+
+    final database = databaseState.value;
+    if (database == null) {
+      return Directionality(
+        textDirection: l10n.textDirection,
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: Center(
+            child: databaseState.hasError
+                ? Text(l10n.storageFailedMessage)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(l10n.storageLoadingMessage),
+                    ],
+                  ),
+          ),
+        ),
+      );
+    }
+
+    if (!_restoreScheduled) {
+      _restoreScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _restoreSession(database);
+      });
+    }
+    ref.listen<int>(selectedBookIndexProvider, (previous, next) {
+      if (previous != null && previous != next) {
+        _saveSession(bookIndex: next);
+      }
+    });
 
     final pages = [
       const _LibraryTab(),
       const _SearchTab(),
-      const _ReaderTab(),
-      const _NotesSettingsTab(),
+      _ReaderTab(database: database),
+      _NotesSettingsTab(database: database),
     ];
 
-    final labels = switch (localeCode) {
-      'ur' => ['مکتبہ', 'تلاش', 'مطالعہ', 'نوٹس و ترتیبات'],
-      'ar' => ['المكتبة', 'البحث', 'القراءة', 'الملاحظات'],
-      _ => ['Library', 'Search', 'Reader', 'Notes / Settings'],
-    };
+    final labels = [
+      l10n.libraryLabel,
+      l10n.searchLabel,
+      l10n.readerLabel,
+      l10n.notesSettingsLabel,
+    ];
 
     return Directionality(
       textDirection: l10n.textDirection,
       child: Scaffold(
         backgroundColor: palette.background,
-        body: SafeArea(child: IndexedStack(index: tabIndex, children: pages)),
+        body: SafeArea(
+          child: IndexedStack(index: tabIndex, children: pages),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tabIndex,
           backgroundColor: palette.surface,
           indicatorColor: palette.accent.withValues(alpha: 0.16),
-          onDestinationSelected: (idx) =>
-              ref.read(selectedTabProvider.notifier).state = idx,
+          onDestinationSelected: (idx) {
+            ref.read(selectedTabProvider.notifier).state = idx;
+            if (idx == 2) _saveSession();
+          },
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.library_books_outlined),
@@ -114,13 +250,16 @@ class _LibraryTab extends ConsumerWidget {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: palette.textSecondary.withValues(alpha: 0.18)),
+            side: BorderSide(
+              color: palette.textSecondary.withValues(alpha: 0.18),
+            ),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () {
               ref.read(selectedBookIndexProvider.notifier).state = index;
-              ref.read(selectedTabProvider.notifier).state = 2; // Open Reader tab
+              ref.read(selectedTabProvider.notifier).state =
+                  2; // Open Reader tab
             },
             child: Padding(
               padding: const EdgeInsetsDirectional.all(14),
@@ -130,7 +269,11 @@ class _LibraryTab extends ConsumerWidget {
                   Text(
                     bidiIsolate(book.title),
                     style: book.passage.language == 'ur'
-                        ? AppThemeEngine.urduProseStyle(themeMode, fontSize: 19, height: 1.7)
+                        ? AppThemeEngine.urduProseStyle(
+                            themeMode,
+                            fontSize: 19,
+                            height: 1.7,
+                          )
                         : AppThemeEngine.arabicReadingStyle(
                             themeMode,
                             fontSize: 19,
@@ -199,7 +342,7 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                 controller: _textController,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: localeCode == 'en' ? 'Search books…' : 'تلاش / بحث…',
+                  hintText: l10n.searchHint,
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.search),
                     constraints: const BoxConstraints(
@@ -208,7 +351,9 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                     ),
                     onPressed: () => searchCtrl.runSearch(_textController.text),
                   ),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 onSubmitted: searchCtrl.runSearch,
               ),
@@ -217,14 +362,16 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                 spacing: 8,
                 children: [
                   ChoiceChip(
-                    label: const Text('Exact'),
+                    label: Text(l10n.exactSearchLabel),
                     selected: searchCtrl.mode == TantivySearchMode.exact,
-                    onSelected: (_) => searchCtrl.setMode(TantivySearchMode.exact),
+                    onSelected: (_) =>
+                        searchCtrl.setMode(TantivySearchMode.exact),
                   ),
                   ChoiceChip(
-                    label: const Text('Broad'),
+                    label: Text(l10n.broadSearchLabel),
                     selected: searchCtrl.mode == TantivySearchMode.broad,
-                    onSelected: (_) => searchCtrl.setMode(TantivySearchMode.broad),
+                    onSelected: (_) =>
+                        searchCtrl.setMode(TantivySearchMode.broad),
                   ),
                 ],
               ),
@@ -240,6 +387,17 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                   color: palette.textSecondary,
                 ),
               ),
+              if (searchCtrl.error != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.searchFailedMessage,
+                  style: AppThemeEngine.arabicUiStyle(
+                    themeMode,
+                    fontSize: 13,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Expanded(
                 child: ListView.builder(
@@ -266,18 +424,29 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
 }
 
 class _ReaderTab extends ConsumerWidget {
-  const _ReaderTab();
+  const _ReaderTab({required this.database});
+
+  final LocalUserDatabase database;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(localDataRevisionProvider);
     final catalog = ref.watch(sampleCatalogProvider);
-    final selectedIdx = ref.watch(selectedBookIndexProvider).clamp(0, catalog.length - 1);
+    final selectedIdx = ref
+        .watch(selectedBookIndexProvider)
+        .clamp(0, catalog.length - 1);
     final book = catalog[selectedIdx];
     final themeMode = ref.watch(themeModeProvider);
     final localeCode = ref.watch(localeCodeProvider);
     final hideHarakat = ref.watch(hideHarakatProvider);
     final numeralStyle = ref.watch(numeralStyleProvider);
     final pageSync = ref.watch(pageSyncProvider);
+    final readerMode = ref.watch(readerContentModeProvider);
+    final bookmarkId =
+        'bookmark:${book.bookId}:${book.passage.editionId}:${book.passage.passageId}';
+    final isBookmarked = database
+        .listBookmarks(bookId: book.bookId)
+        .any((bookmark) => bookmark.id == bookmarkId);
 
     return InteractiveReaderView(
       bookTitle: book.title,
@@ -286,13 +455,76 @@ class _ReaderTab extends ConsumerWidget {
       themeMode: themeMode,
       localizations: AppLocalizations(localeCode),
       pageSync: pageSync,
+      initialMode: readerMode,
+      isBookmarked: isBookmarked,
       hideHarakat: hideHarakat,
       numeralStyle: numeralStyle,
       annotations: AnnotationHooks(
         onToggleBookmark: (p) {
-          final current = {...ref.read(bookmarkedIdsProvider)};
-          if (!current.add(p.passageId)) current.remove(p.passageId);
-          ref.read(bookmarkedIdsProvider.notifier).state = current;
+          final id = 'bookmark:${p.bookId}:${p.editionId}:${p.passageId}';
+          final exists = database
+              .listBookmarks(bookId: p.bookId)
+              .any((bookmark) => bookmark.id == id);
+          if (exists) {
+            database.removeBookmark(id);
+          } else {
+            database.addBookmark(
+              BookmarkRow(
+                id: id,
+                bookId: p.bookId,
+                editionId: p.editionId,
+                passageId: p.passageId,
+                volume: p.volumeNo ?? 1,
+                page: p.printedPageNo ?? p.pdfPageNo ?? 1,
+                pdfPageNo: p.pdfPageNo,
+              ),
+            );
+          }
+          ref.read(localDataRevisionProvider.notifier).state++;
+        },
+        onAddHighlight: (p, scalarStart, scalarEnd, color) {
+          database.upsertHighlight(
+            HighlightRow(
+              id: 'highlight:${p.bookId}:${p.passageId}:${DateTime.now().microsecondsSinceEpoch}',
+              bookId: p.bookId,
+              editionId: p.editionId,
+              anchorType: 'unicode',
+              passageId: p.passageId,
+              charStart: scalarStart,
+              charEnd: scalarEnd,
+              color: color,
+              updatedAt: DateTime.now().toUtc().toIso8601String(),
+            ),
+          );
+          ref.read(localDataRevisionProvider.notifier).state++;
+        },
+        onAddNote: (p, bodyMarkdown) {
+          database.upsertNote(
+            NoteRow(
+              id: 'note:${p.bookId}:${DateTime.now().microsecondsSinceEpoch}',
+              bookId: p.bookId,
+              editionId: p.editionId,
+              passageId: p.passageId,
+              bodyMarkdown: bodyMarkdown,
+              updatedAt: DateTime.now().toUtc().toIso8601String(),
+            ),
+          );
+          ref.read(localDataRevisionProvider.notifier).state++;
+        },
+        onProgressChanged: (p, mode, scrollRatio) {
+          ref.read(readerContentModeProvider.notifier).state = mode;
+          database.upsertReadingProgress(
+            ReadingProgressRow(
+              bookId: p.bookId,
+              editionId: p.editionId,
+              passageId: mode == ReaderContentMode.unicode ? p.passageId : null,
+              pdfPageNo: mode == ReaderContentMode.pdf ? p.pdfPageNo : null,
+              activeMode: mode.name,
+              scrollRatio: scrollRatio,
+              deviceId: database.getOrCreateDeviceId(),
+              updatedAt: DateTime.now().toUtc().toIso8601String(),
+            ),
+          );
         },
         onCopyCitation: (_, citation) {
           ref.read(lastCitationProvider.notifier).state = citation;
@@ -303,21 +535,49 @@ class _ReaderTab extends ConsumerWidget {
 }
 
 class _NotesSettingsTab extends ConsumerWidget {
-  const _NotesSettingsTab();
+  const _NotesSettingsTab({required this.database});
+
+  final LocalUserDatabase database;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(localDataRevisionProvider);
     final themeMode = ref.watch(themeModeProvider);
     final localeCode = ref.watch(localeCodeProvider);
+    final l10n = AppLocalizations(localeCode);
     final hideHarakat = ref.watch(hideHarakatProvider);
     final numeralStyle = ref.watch(numeralStyleProvider);
-    final bookmarks = ref.watch(bookmarkedIdsProvider);
+    final bookmarks = database.listBookmarks();
+    final notes = database.listNotes();
+    final session = database.getAutosaveReadingSession();
+    final catalog = ref.watch(sampleCatalogProvider);
     final lastCitation = ref.watch(lastCitationProvider);
+
+    String bookTitle(String bookId) {
+      final matches = catalog.where((book) => book.bookId == bookId);
+      return matches.isEmpty ? bookId : matches.first.title;
+    }
+
+    Map<String, dynamic>? activeSessionTab;
+    if (session != null) {
+      try {
+        final tabs = jsonDecode(session.tabsJson) as List<dynamic>;
+        if (tabs.isNotEmpty && session.activeTabIndex < tabs.length) {
+          activeSessionTab =
+              tabs[session.activeTabIndex] as Map<String, dynamic>;
+        }
+      } on Object {
+        activeSessionTab = null;
+      }
+    }
 
     return ListView(
       padding: const EdgeInsetsDirectional.all(16),
       children: [
-        const Text('Theme', style: TextStyle(fontWeight: FontWeight.w600)),
+        Text(
+          l10n.themeLabel,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -325,14 +585,18 @@ class _NotesSettingsTab extends ConsumerWidget {
             for (final mode in ReaderThemeMode.values)
               ChoiceChip(
                 key: Key('theme_${mode.name}'),
-                label: Text(mode.name.toUpperCase()),
+                label: Text(l10n.themeName(mode)),
                 selected: themeMode == mode,
-                onSelected: (_) => ref.read(themeModeProvider.notifier).state = mode,
+                onSelected: (_) =>
+                    ref.read(themeModeProvider.notifier).state = mode,
               ),
           ],
         ),
         const SizedBox(height: 16),
-        const Text('Language', style: TextStyle(fontWeight: FontWeight.w600)),
+        Text(
+          l10n.languageLabel,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -340,26 +604,137 @@ class _NotesSettingsTab extends ConsumerWidget {
             for (final code in ['ur', 'ar', 'en'])
               ChoiceChip(
                 key: Key('locale_$code'),
-                label: Text(code.toUpperCase()),
+                label: Text(l10n.languageName(code)),
                 selected: localeCode == code,
-                onSelected: (_) => ref.read(localeCodeProvider.notifier).state = code,
+                onSelected: (_) =>
+                    ref.read(localeCodeProvider.notifier).state = code,
               ),
           ],
         ),
         const SizedBox(height: 16),
         SwitchListTile(
-          title: const Text('Hide Harakat'),
+          title: Text(l10n.hideHarakatLabel),
           value: hideHarakat,
           onChanged: (v) => ref.read(hideHarakatProvider.notifier).state = v,
         ),
         SwitchListTile(
-          title: const Text('Arabic-Indic Numerals (٠-٩)'),
+          title: Text(l10n.arabicIndicNumeralsLabel),
           value: numeralStyle == CitationNumeralStyle.arabicIndic,
-          onChanged: (v) => ref.read(numeralStyleProvider.notifier).state =
-              v ? CitationNumeralStyle.arabicIndic : CitationNumeralStyle.western,
+          onChanged: (v) => ref.read(numeralStyleProvider.notifier).state = v
+              ? CitationNumeralStyle.arabicIndic
+              : CitationNumeralStyle.western,
         ),
         const Divider(),
-        Text('Bookmarks: ${bookmarks.length}'),
+        Text(
+          l10n.savedItemsTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        Text(l10n.bookmarksCount(bookmarks.length, numeralStyle: numeralStyle)),
+        if (bookmarks.isEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6),
+            child: Text(l10n.emptyBookmarksMessage),
+          )
+        else
+          for (final bookmark in bookmarks)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(bookTitle(bookmark.bookId)),
+              subtitle: Text(
+                '${formatNumerals(bookmark.volume, numeralStyle)} · ${formatNumerals(bookmark.page, numeralStyle)}',
+              ),
+              trailing: IconButton(
+                tooltip: l10n.deleteLabel,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  database.removeBookmark(bookmark.id);
+                  ref.read(localDataRevisionProvider.notifier).state++;
+                },
+              ),
+              onTap: () {
+                final index = catalog.indexWhere(
+                  (book) => book.bookId == bookmark.bookId,
+                );
+                if (index >= 0) {
+                  ref.read(selectedBookIndexProvider.notifier).state = index;
+                  ref.read(selectedTabProvider.notifier).state = 2;
+                }
+              },
+            ),
+        const Divider(),
+        Text(
+          l10n.notesTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        if (notes.isEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6),
+            child: Text(l10n.emptyNotesMessage),
+          )
+        else
+          for (final note in notes)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(bookTitle(note.bookId)),
+              subtitle: Text(
+                note.bodyMarkdown,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: l10n.deleteLabel,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  database.removeNote(note.id);
+                  ref.read(localDataRevisionProvider.notifier).state++;
+                },
+              ),
+              onTap: () {
+                final index = catalog.indexWhere(
+                  (book) => book.bookId == note.bookId,
+                );
+                if (index >= 0) {
+                  ref.read(selectedBookIndexProvider.notifier).state = index;
+                  ref.read(selectedTabProvider.notifier).state = 2;
+                }
+              },
+            ),
+        const Divider(),
+        Text(
+          l10n.recentReadingTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        if (activeSessionTab == null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6),
+            child: Text(l10n.emptyReadingMessage),
+          )
+        else
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(bookTitle(activeSessionTab['book_id'] as String)),
+            subtitle: Text(session!.name),
+            trailing: TextButton(
+              onPressed: () {
+                final bookId = activeSessionTab!['book_id'] as String;
+                final index = catalog.indexWhere(
+                  (book) => book.bookId == bookId,
+                );
+                if (index >= 0) {
+                  ref.read(selectedBookIndexProvider.notifier).state = index;
+                  ref
+                      .read(readerContentModeProvider.notifier)
+                      .state = activeSessionTab['mode'] == 'pdf'
+                      ? ReaderContentMode.pdf
+                      : ReaderContentMode.unicode;
+                  ref.read(selectedTabProvider.notifier).state = 2;
+                }
+              },
+              child: Text(l10n.resumeReadingLabel),
+            ),
+          ),
+        const Divider(),
         if (lastCitation != null) ...[
           const SizedBox(height: 8),
           Text(lastCitation, textAlign: TextAlign.start),

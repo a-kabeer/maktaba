@@ -1,6 +1,76 @@
+import 'package:maktabatul_kabeer/core/catalog/catalog_repository.dart';
 import 'package:maktabatul_kabeer/core/verification/print_verification.dart';
 
 enum ReaderContentMode { unicode, pdf }
+
+/// Format-aware ready states (`docs/08` Domain 3.4, `F-106` AC #1).
+enum ReaderReadyState { readyUnicode, readyPdf, readyHybrid, readyPdfWithToc }
+
+/// Reader failure states (`docs/08` Domain 3.4, `F-106` AC #4).
+enum ReaderFailureState {
+  bookCorruptRecovery,
+  pdfArtifactMissing,
+  pdfRenderError,
+}
+
+/// RAM-aware `pdfrx` render DPI cap (`F-106` AC #3): <= 3 GB -> 150 DPI, > 3 GB -> 300 DPI.
+int maxPdfRenderDpiForRam(double deviceRamGb) => deviceRamGb <= 3.0 ? 150 : 300;
+
+/// Format-conditional control visibility matrix (`docs/07` Section 5.2, `F-106` AC #1–#2).
+class ReaderControlVisibility {
+  const ReaderControlVisibility({
+    required this.showHarakatToggle,
+    required this.showUnicodeSelection,
+    required this.showInBookUnicodeSearch,
+    required this.showDictionaryLookup,
+    required this.showPdfAnnotations,
+    required this.showModeSwitch,
+    required this.showFootnotes,
+    required this.showToc,
+    required this.showHawalaCitation,
+  });
+
+  final bool showHarakatToggle;
+  final bool showUnicodeSelection;
+  final bool showInBookUnicodeSearch;
+  final bool showDictionaryLookup;
+  final bool showPdfAnnotations;
+  final bool showModeSwitch;
+  final bool showFootnotes;
+  final bool showToc;
+  final bool showHawalaCitation;
+
+  factory ReaderControlVisibility.forFormat(
+    BookFormat format, {
+    ReaderContentMode activeHybridMode = ReaderContentMode.unicode,
+    bool hasVerifiedPageMapping = false,
+    bool hasStructuredFootnotes = false,
+    bool hasTocNodes = false,
+  }) {
+    final isUnicodeActive =
+        format == BookFormat.unicode ||
+        (format == BookFormat.hybridPdfUnicode &&
+            activeHybridMode == ReaderContentMode.unicode);
+    final isPdfActive =
+        format == BookFormat.pdfOnly ||
+        format == BookFormat.pdfWithTocIndex ||
+        (format == BookFormat.hybridPdfUnicode &&
+            activeHybridMode == ReaderContentMode.pdf);
+
+    return ReaderControlVisibility(
+      showHarakatToggle: isUnicodeActive,
+      showUnicodeSelection: isUnicodeActive,
+      showInBookUnicodeSearch: isUnicodeActive,
+      showDictionaryLookup: isUnicodeActive,
+      showPdfAnnotations: isPdfActive,
+      showModeSwitch:
+          format == BookFormat.hybridPdfUnicode && hasVerifiedPageMapping,
+      showFootnotes: hasStructuredFootnotes,
+      showToc: format == BookFormat.pdfWithTocIndex || hasTocNodes,
+      showHawalaCitation: true,
+    );
+  }
+}
 
 class FootnoteItem {
   const FootnoteItem({
@@ -66,10 +136,24 @@ class AnnotationHooks {
     this.onAddHighlight,
     this.onAddNote,
     this.onCopyCitation,
+    this.onProgressChanged,
   });
 
   final void Function(ReaderPassage passage)? onToggleBookmark;
-  final void Function(ReaderPassage passage, int scalarStart, int scalarEnd, String colorHex)? onAddHighlight;
+  final void Function(
+    ReaderPassage passage,
+    int scalarStart,
+    int scalarEnd,
+    String colorHex,
+  )?
+  onAddHighlight;
   final void Function(ReaderPassage passage, String markdownBody)? onAddNote;
-  final void Function(ReaderPassage passage, String formattedCitation)? onCopyCitation;
+  final void Function(ReaderPassage passage, String formattedCitation)?
+  onCopyCitation;
+  final void Function(
+    ReaderPassage passage,
+    ReaderContentMode mode,
+    double scrollRatio,
+  )?
+  onProgressChanged;
 }

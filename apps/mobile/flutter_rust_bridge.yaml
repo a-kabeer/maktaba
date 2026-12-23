@@ -1,0 +1,6 @@
+rust_input: crate::api
+rust_root: ../../crates/native_bridge
+dart_output: lib/src/rust
+dart_root: .
+add_mod_to_lib: true
+web: false

@@ -68,7 +68,9 @@ export default function HomePage() {
 
   const activeBook = catalog.data?.books.find((b) => b.book_id === selectedId) ?? books[0];
   const activeMeta = (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ar-001'];
-  const activeVerified = Boolean(activeBook?.is_print_verified && activeBook?.db_artifact?.sha256_raw);
+  // The current catalog response lacks verified signature, edition, publisher,
+  // and source-hash evidence. Keep AMD-02 fail-closed until that is verified.
+  const activeVerified = false;
 
   const copyHawala = async () => {
     const citation = `${activeMeta.excerpt} — ${activeMeta.title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
@@ -139,7 +141,7 @@ export default function HomePage() {
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
           {books.map((b) => {
             const meta = BOOK_PREVIEWS[b.book_id];
-            const verified = b.is_print_verified && Boolean(b.db_artifact?.sha256_raw);
+            const verified = false;
             const selected = b.book_id === activeBook?.book_id;
             return (
               <li

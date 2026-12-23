@@ -7,7 +7,7 @@ import {
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { BookOpen, Copy, Check, Library, PenLine, RefreshCw, Search } from 'lucide-react';
 import { themeTokens, type ThemePaletteName } from './theme/theme_tokens.g';
-import { fetchApiHealth, fetchBookPassages, fetchCatalog, type BookRow } from './lib/api';
+import { fetchApiHealth, fetchBookDetail, fetchBookPassages, fetchCatalog, type BookRow } from './lib/api';
 import { configureLocalPdfWorker } from './lib/pdfWorker';
 import { CatalogTable } from './components/CatalogTable';
 import { NotesEditor } from './components/NotesEditor';
@@ -89,12 +89,16 @@ function LibraryPanel() {
     };
     return {
       bookId: b.book_id,
+      editionId: b.edition_id,
       title: meta.title,
       author: meta.author,
       language: meta.language,
       bookFormat: b.book_format,
       isPrintVerified: b.is_print_verified,
-      hasProvenance: Boolean(b.db_artifact?.sha256_raw),
+      // The catalog response currently carries artifact hashes only. AMD-02 also
+      // requires a verified signature, edition, publisher, and source hash.
+      // Fail closed until the API exposes and this client verifies all evidence.
+      hasProvenance: false,
     };
   });
 
@@ -184,6 +188,7 @@ function ReaderPanel() {
     BOOK_METADATA['sample-ar-001'];
   const activeBook: BookRow = selectedBook ?? {
     bookId: 'sample-ar-001',
+    editionId: 'ed-synth-1',
     title: meta.title,
     author: meta.author,
     language: meta.language,
@@ -194,13 +199,19 @@ function ReaderPanel() {
   const verified = activeBook.isPrintVerified && activeBook.hasProvenance;
 
   const bookData = useQuery({
-    queryKey: ['book-passages', activeBook.bookId],
-    queryFn: () => fetchBookPassages(activeBook.bookId),
+    queryKey: ['book-detail', activeBook.bookId, activeBook.editionId],
+    queryFn: () => fetchBookDetail(activeBook.bookId, activeBook.editionId),
     retry: 1,
   });
 
-  const livePassages = bookData.data?.passages ?? [];
-  const liveFootnotes = bookData.data?.footnotes ?? [];
+  const passageData = useQuery({
+    queryKey: ['book-passages', activeBook.bookId, activeBook.editionId],
+    queryFn: () => fetchBookPassages(activeBook.bookId, activeBook.editionId),
+    retry: 1,
+  });
+
+  const livePassages = passageData.data?.passages ?? [];
+  const liveFootnotes = passageData.data?.footnotes ?? [];
 
   const handleCopyCitation = async () => {
     const hawala = formatHawala(activeBook, meta);
@@ -237,7 +248,7 @@ function ReaderPanel() {
               fontWeight: 600,
             }}
           >
-            {bookData.data?.book_meta[0]?.title ?? meta.title}
+            {bookData.data?.title ?? meta.title}
           </div>
           <div style={{ fontSize: 12, color: palette.textSecondary, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
             {meta.author} · {verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}

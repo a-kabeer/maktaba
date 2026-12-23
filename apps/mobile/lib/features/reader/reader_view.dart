@@ -21,6 +21,8 @@ class InteractiveReaderView extends StatefulWidget {
     required this.themeMode,
     required this.localizations,
     required this.pageSync,
+    this.initialMode = ReaderContentMode.unicode,
+    this.isBookmarked = false,
     this.authorName,
     this.hideHarakat = false,
     this.numeralStyle = CitationNumeralStyle.western,
@@ -33,6 +35,8 @@ class InteractiveReaderView extends StatefulWidget {
   final ReaderThemeMode themeMode;
   final AppLocalizations localizations;
   final PageMappingSynchronizer pageSync;
+  final ReaderContentMode initialMode;
+  final bool isBookmarked;
   final bool hideHarakat;
   final CitationNumeralStyle numeralStyle;
   final AnnotationHooks annotations;
@@ -42,14 +46,86 @@ class InteractiveReaderView extends StatefulWidget {
 }
 
 class _InteractiveReaderViewState extends State<InteractiveReaderView> {
-  ReaderContentMode _mode = ReaderContentMode.unicode;
+  late ReaderContentMode _mode = widget.initialMode;
   bool _showFootnotes = true;
+  TextSelection _selection = const TextSelection.collapsed(offset: -1);
+
+  @override
+  void didUpdateWidget(covariant InteractiveReaderView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialMode != widget.initialMode) {
+      _mode = widget.initialMode;
+    }
+  }
+
+  Future<void> _promptAddNote() async {
+    final controller = TextEditingController();
+    final body = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(widget.localizations.addNoteLabel),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          textInputAction: TextInputAction.newline,
+          decoration: InputDecoration(hintText: widget.localizations.noteHint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(widget.localizations.cancelLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: Text(widget.localizations.saveLabel),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final trimmed = body?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      widget.annotations.onAddNote?.call(widget.passage, trimmed);
+    }
+  }
+
+  void _addSelectedHighlight(String displayBody) {
+    if (_mode != ReaderContentMode.unicode ||
+        widget.hideHarakat ||
+        _selection.isCollapsed ||
+        _selection.start < 0 ||
+        _selection.end > displayBody.length) {
+      return;
+    }
+    final scalarStart = displayBody.substring(0, _selection.start).runes.length;
+    final scalarEnd = displayBody.substring(0, _selection.end).runes.length;
+    if (scalarEnd <= scalarStart) return;
+    widget.annotations.onAddHighlight?.call(
+      widget.passage,
+      scalarStart,
+      scalarEnd,
+      '#FFFF00',
+    );
+    setState(() => _selection = const TextSelection.collapsed(offset: -1));
+  }
+
+  void _reportProgress(ScrollMetrics? metrics) {
+    final maxExtent = metrics?.maxScrollExtent ?? 0.0;
+    final pixels = metrics?.pixels ?? 0.0;
+    final ratio = maxExtent <= 0
+        ? 0.0
+        : (pixels / maxExtent).clamp(0.0, 1.0).toDouble();
+    widget.annotations.onProgressChanged?.call(widget.passage, _mode, ratio);
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = AppThemeEngine.paletteFor(widget.themeMode);
     final l10n = widget.localizations;
-    final syncedPdfPage = widget.pageSync.pdfPageForPassage(widget.passage.passageId) ??
+    final syncedPdfPage =
+        widget.pageSync.pdfPageForPassage(widget.passage.passageId) ??
         widget.passage.pdfPageNo;
 
     final bodyStyle = switch (widget.passage.language) {
@@ -93,7 +169,32 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                         ? ReaderContentMode.pdf
                         : ReaderContentMode.unicode;
                   });
+                  _selection = const TextSelection.collapsed(offset: -1);
+                  _reportProgress(null);
                 },
+              ),
+            if (widget.annotations.onAddHighlight != null &&
+                _mode == ReaderContentMode.unicode)
+              IconButton(
+                tooltip: l10n.addHighlightLabel,
+                constraints: const BoxConstraints(
+                  minWidth: AppThemeTokens.minTouchTargetPx,
+                  minHeight: AppThemeTokens.minTouchTargetPx,
+                ),
+                icon: const Icon(Icons.highlight_outlined),
+                onPressed: widget.hideHarakat || _selection.isCollapsed
+                    ? null
+                    : () => _addSelectedHighlight(displayBody),
+              ),
+            if (widget.annotations.onAddNote != null)
+              IconButton(
+                tooltip: l10n.addNoteLabel,
+                constraints: const BoxConstraints(
+                  minWidth: AppThemeTokens.minTouchTargetPx,
+                  minHeight: AppThemeTokens.minTouchTargetPx,
+                ),
+                icon: const Icon(Icons.note_add_outlined),
+                onPressed: _promptAddNote,
               ),
             IconButton(
               tooltip: l10n.bookmarkLabel,
@@ -101,8 +202,11 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                 minWidth: AppThemeTokens.minTouchTargetPx,
                 minHeight: AppThemeTokens.minTouchTargetPx,
               ),
-              icon: const Icon(Icons.bookmark_border),
-              onPressed: () => widget.annotations.onToggleBookmark?.call(widget.passage),
+              icon: Icon(
+                widget.isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              ),
+              onPressed: () =>
+                  widget.annotations.onToggleBookmark?.call(widget.passage),
             ),
             IconButton(
               tooltip: l10n.copyCitationLabel,
@@ -121,104 +225,127 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                   attestation: widget.passage.attestation,
                   numeralStyle: widget.numeralStyle,
                 );
-                widget.annotations.onCopyCitation?.call(widget.passage, citation);
+                widget.annotations.onCopyCitation?.call(
+                  widget.passage,
+                  citation,
+                );
               },
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsetsDirectional.all(16),
-          children: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: PrintVerificationBadge(
-                attestation: widget.passage.attestation,
-                themeMode: widget.themeMode,
-                localeCode: l10n.localeCode,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (_mode == ReaderContentMode.unicode)
-              SelectableText(
-                displayBody,
-                textAlign: TextAlign.start,
-                style: bodyStyle,
-              )
-            else
-              Container(
-                key: const Key('pdf_sync_placeholder'),
-                padding: const EdgeInsetsDirectional.all(20),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: palette.textSecondary.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.picture_as_pdf_outlined, color: palette.accent, size: 32),
-                    const SizedBox(height: 8),
-                    Text(
-                      'PDF Page ${formatNumerals(syncedPdfPage ?? 1, widget.numeralStyle)}',
-                      style: AppThemeEngine.englishStyle(
-                        widget.themeMode,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+        body: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification is ScrollEndNotification) {
+              _reportProgress(notification.metrics);
+            }
+            return false;
+          },
+          child: ListView(
+            padding: const EdgeInsetsDirectional.all(16),
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: PrintVerificationBadge(
+                  attestation: widget.passage.attestation,
+                  themeMode: widget.themeMode,
+                  localeCode: l10n.localeCode,
                 ),
               ),
-            if (widget.passage.footnotes.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              InkWell(
-                onTap: () => setState(() => _showFootnotes = !_showFootnotes),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      Text(
-                        l10n.footnotesTitle,
-                        style: AppThemeEngine.arabicUiStyle(
-                          widget.themeMode,
-                          fontWeight: FontWeight.w600,
-                          color: palette.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        _showFootnotes ? Icons.expand_less : Icons.expand_more,
-                        color: palette.accent,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_showFootnotes)
+              const SizedBox(height: 12),
+              if (_mode == ReaderContentMode.unicode)
+                SelectableText(
+                  displayBody,
+                  textAlign: TextAlign.start,
+                  style: bodyStyle,
+                  onSelectionChanged: (selection, _) =>
+                      setState(() => _selection = selection),
+                )
+              else
                 Container(
-                  key: const Key('footnotes_panel'),
-                  padding: const EdgeInsetsDirectional.all(12),
+                  key: const Key('pdf_sync_placeholder'),
+                  padding: const EdgeInsetsDirectional.all(20),
                   decoration: BoxDecoration(
-                    color: palette.footnoteBg,
-                    borderRadius: BorderRadius.circular(8),
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: palette.textSecondary.withValues(alpha: 0.25),
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final fn in widget.passage.footnotes)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(bottom: 8),
-                          child: Text(
-                            '(¬${formatNumerals(fn.markerIndex, widget.numeralStyle)}) ${fn.bodyDisplay}',
-                            style: bodyStyle.copyWith(fontSize: (bodyStyle.fontSize ?? 18) * 0.85),
-                          ),
+                      Icon(
+                        Icons.picture_as_pdf_outlined,
+                        color: palette.accent,
+                        size: 32,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'PDF Page ${formatNumerals(syncedPdfPage ?? 1, widget.numeralStyle)}',
+                        style: AppThemeEngine.englishStyle(
+                          widget.themeMode,
+                          fontWeight: FontWeight.w600,
                         ),
+                      ),
                     ],
                   ),
                 ),
+              if (widget.passage.footnotes.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                InkWell(
+                  onTap: () => setState(() => _showFootnotes = !_showFootnotes),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          l10n.footnotesTitle,
+                          style: AppThemeEngine.arabicUiStyle(
+                            widget.themeMode,
+                            fontWeight: FontWeight.w600,
+                            color: palette.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          _showFootnotes
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          color: palette.accent,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_showFootnotes)
+                  Container(
+                    key: const Key('footnotes_panel'),
+                    padding: const EdgeInsetsDirectional.all(12),
+                    decoration: BoxDecoration(
+                      color: palette.footnoteBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final fn in widget.passage.footnotes)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              bottom: 8,
+                            ),
+                            child: Text(
+                              '(¬${formatNumerals(fn.markerIndex, widget.numeralStyle)}) ${fn.bodyDisplay}',
+                              style: bodyStyle.copyWith(
+                                fontSize: (bodyStyle.fontSize ?? 18) * 0.85,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
