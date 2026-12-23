@@ -54,7 +54,9 @@ pub fn tokenize_with_offsets(body_display: &str, mode: SearchMode) -> Vec<Normal
     let mut cur_end: usize = 0;
 
     for (scalar_idx, ch) in nfc.chars().enumerate() {
-        let is_sep = ch.is_whitespace() || ch.is_ascii_punctuation() || matches!(ch, '،' | '؛' | '؟' | '۔' | '«' | '»' | '﴿' | '﴾');
+        let is_sep = ch.is_whitespace()
+            || ch.is_ascii_punctuation()
+            || matches!(ch, '،' | '؛' | '؟' | '۔' | '«' | '»' | '﴿' | '﴾');
         if is_sep {
             if let Some(start) = cur_start.take() {
                 if !cur_term.is_empty() {
@@ -117,9 +119,18 @@ mod tests {
     #[test]
     fn urdu_distinct_letters_and_zwnj_rules() {
         // Distinct Urdu letters preserved in both Exact and Broad modes.
-        assert_ne!(normalize_query("میں", SearchMode::Broad), normalize_query("مین", SearchMode::Broad));
-        assert_ne!(normalize_query("کے", SearchMode::Broad), normalize_query("کی", SearchMode::Broad));
-        assert_ne!(normalize_query("ۂ", SearchMode::Broad), normalize_query("ہ", SearchMode::Broad));
+        assert_ne!(
+            normalize_query("میں", SearchMode::Broad),
+            normalize_query("مین", SearchMode::Broad)
+        );
+        assert_ne!(
+            normalize_query("کے", SearchMode::Broad),
+            normalize_query("کی", SearchMode::Broad)
+        );
+        assert_ne!(
+            normalize_query("ۂ", SearchMode::Broad),
+            normalize_query("ہ", SearchMode::Broad)
+        );
 
         // ZWNJ preserved in Exact mode, collapsed in Broad mode so compounds match seamlessly.
         let exact = normalize_query("خوب\u{200C}صورت", SearchMode::Exact);
@@ -130,6 +141,9 @@ mod tests {
         );
 
         // Bare و is treated as a normal token (never stripped as a boolean AND operator).
-        assert_eq!(normalize_query("قرآن و سنت", SearchMode::Exact), "قرآن و سنت");
+        assert_eq!(
+            normalize_query("قرآن و سنت", SearchMode::Exact),
+            "قرآن و سنت"
+        );
     }
 }

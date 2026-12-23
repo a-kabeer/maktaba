@@ -15,7 +15,7 @@ pub enum CryptoJcsError {
     UnknownKey(String),
     #[error("manifest expired (now={now_unix}, expires={expires_unix})")]
     ManifestExpired { now_unix: i64, expires_unix: i64 },
-    #[error("manifest rollback detected: version {incoming} < highest verified {highest}")]
+    #[error("manifest rollback detected: version {incoming} <= highest verified {highest}")]
     RollbackDetected { incoming: u64, highest: u64 },
     #[error("payload SHA-256 mismatch")]
     PayloadDigestMismatch,
@@ -88,13 +88,15 @@ pub fn verify_manifest(
         .get(&envelope.key_id)
         .ok_or_else(|| CryptoJcsError::UnknownKey(envelope.key_id.clone()))?;
 
-    if now_unix > envelope.expires_at_unix {
+    // expires_at is exclusive: the manifest is invalid at the exact expiry second.
+    if now_unix >= envelope.expires_at_unix {
         return Err(CryptoJcsError::ManifestExpired {
             now_unix,
             expires_unix: envelope.expires_at_unix,
         });
     }
-    if envelope.manifest_version < highest_verified_version {
+    // A refresh must strictly advance the monotonic manifest version.
+    if envelope.manifest_version <= highest_verified_version {
         return Err(CryptoJcsError::RollbackDetected {
             incoming: envelope.manifest_version,
             highest: highest_verified_version,
@@ -164,6 +166,20 @@ mod tests {
             Err(CryptoJcsError::RollbackDetected {
                 incoming: 10,
                 highest: 11
+            })
+        );
+        assert_eq!(
+            verify_manifest(&p2, &env, &trust, &HashSet::new(), 1500, 10),
+            Err(CryptoJcsError::RollbackDetected {
+                incoming: 10,
+                highest: 10
+            })
+        );
+        assert_eq!(
+            verify_manifest(&p2, &env, &trust, &HashSet::new(), 2000, 9),
+            Err(CryptoJcsError::ManifestExpired {
+                now_unix: 2000,
+                expires_unix: 2000
             })
         );
     }

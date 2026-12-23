@@ -7,7 +7,10 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "maktaba-ingest", about = "Offline publisher CLI for Maktabatul Kabeer")]
+#[command(
+    name = "maktaba-ingest",
+    about = "Offline publisher CLI for Maktabatul Kabeer"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -31,7 +34,10 @@ fn main() {
     let cli = Cli::parse();
     match cli.command {
         Commands::Inspect { source_dir } => {
-            println!("Offline publisher CLI ready (read-only source: {})", source_dir.display());
+            println!(
+                "Offline publisher CLI ready (read-only source: {})",
+                source_dir.display()
+            );
         }
         Commands::VerticalSlice { out_dir } => {
             if let Err(e) = vertical_slice::run_vertical_slice(&out_dir) {
@@ -48,7 +54,9 @@ mod tests {
         build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
     };
     use super::packer::{pack_book_db, train_zstd_dictionary};
-    use super::parser::{map_book_format, parse_content_markup, resolve_print_verified, BookFormat};
+    use super::parser::{
+        map_book_format, parse_content_markup, resolve_print_verified, BookFormat,
+    };
     use crypto_jcs::verify_manifest;
     use ed25519_dalek::SigningKey;
     use rusqlite::Connection;
@@ -105,9 +113,11 @@ mod tests {
             }],
         };
 
-        let (canonical, env) = build_and_sign_manifest(&sk, "pub-2026-01", 100, 200, &payload).unwrap();
+        let (canonical, env) =
+            build_and_sign_manifest(&sk, "pub-2026-01", 100, 200, &payload).unwrap();
         let val: serde_json::Value = serde_json::from_str(&canonical).unwrap();
-        assert!(verify_manifest(&val, &env, &trust, &HashSet::new(), 150, 1).is_ok());
+        assert!(verify_manifest(&val, &env, &trust, &HashSet::new(), 150, 0).is_ok());
+        assert!(verify_manifest(&val, &env, &trust, &HashSet::new(), 150, 1).is_err());
 
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(&zst_path);
@@ -116,7 +126,11 @@ mod tests {
     #[test]
     fn t007_train_zstd_dictionary_builds_dict_from_samples() {
         let samples: Vec<Vec<u8>> = (0..16)
-            .map(|i| format!("حدثنا عبد الله بن عمر رقم {i} في كتاب العلم والإيمان ").repeat(16).into_bytes())
+            .map(|i| {
+                format!("حدثنا عبد الله بن عمر رقم {i} في كتاب العلم والإيمان ")
+                    .repeat(16)
+                    .into_bytes()
+            })
             .collect();
         let dict = train_zstd_dictionary(&samples, 1024).unwrap();
         assert!(!dict.is_empty());

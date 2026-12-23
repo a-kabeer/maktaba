@@ -53,6 +53,7 @@ fn create_book_schema(conn: &Connection) -> rusqlite::Result<()> {
           is_dictionary     INTEGER NOT NULL DEFAULT 0,
           edition_label     TEXT NULL,
           publisher_id      TEXT NULL,
+          publisher_name    TEXT NULL,
           schema_version    INTEGER NOT NULL,
           source_library    TEXT NOT NULL,
           source_record_id  TEXT NOT NULL,
@@ -83,6 +84,17 @@ fn create_book_schema(conn: &Connection) -> rusqlite::Result<()> {
           marker_index  INTEGER NOT NULL,
           content_json  TEXT NOT NULL,
           body_display  TEXT NOT NULL
+        );
+        CREATE TABLE page_mappings (
+          id              INTEGER PRIMARY KEY,
+          pdf_edition_id  TEXT NOT NULL,
+          passage_id      TEXT NULL,
+          volume_no       INTEGER NULL,
+          printed_page_no INTEGER NULL,
+          pdf_page_no     INTEGER NOT NULL CHECK (pdf_page_no >= 1),
+          char_start      INTEGER NULL,
+          char_end        INTEGER NULL,
+          bbox_norm_json  TEXT NULL
         );
         CREATE TABLE dictionary_entries (
           entry_id         TEXT PRIMARY KEY,
@@ -186,7 +198,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         let conn = Connection::open(&db_path)?;
         create_book_schema(&conn)?;
         conn.execute(
-            "INSERT INTO book_meta VALUES (1, ?, ?, 1, ?, ?, ?, 'unicode', 0, ?, NULL, NULL, 1, 'synthetic_sample', ?, 'public_domain_test', ?)",
+            "INSERT INTO book_meta (singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format, is_print_verified, is_dictionary, edition_label, publisher_id, publisher_name, schema_version, source_library, source_record_id, rights_status, source_hash) VALUES (1, ?, ?, 1, ?, ?, ?, 'unicode', 0, ?, NULL, NULL, NULL, 1, 'synthetic_sample', ?, 'public_domain', ?)",
             params![
                 book.book_id,
                 book.edition_id,
@@ -242,9 +254,17 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
 
         // 2. Simulate client unpack + dual SHA-256 verification + PRAGMA quick_check
         let zst_bytes = fs::read(&zst_path)?;
-        assert_eq!(sha256_hex(&zst_bytes), packed.zst_sha256, "zst_sha256 mismatch!");
+        assert_eq!(
+            sha256_hex(&zst_bytes),
+            packed.zst_sha256,
+            "zst_sha256 mismatch!"
+        );
         let unpacked_bytes = zstd::stream::decode_all(zst_bytes.as_slice())?;
-        assert_eq!(sha256_hex(&unpacked_bytes), packed.db_sha256, "db_sha256 mismatch!");
+        assert_eq!(
+            sha256_hex(&unpacked_bytes),
+            packed.db_sha256,
+            "db_sha256 mismatch!"
+        );
         let unpacked_path = book_dir.join("book.unpacked.db");
         fs::write(&unpacked_path, &unpacked_bytes)?;
 
@@ -253,14 +273,23 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         assert_eq!(qc, "ok", "PRAGMA quick_check failed after unpack!");
 
         // Read back passages + separated footnotes from unpacked DB
-        let mut stmt = rconn.prepare("SELECT passage_id, body_display FROM passages ORDER BY seq_no")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut stmt = rconn.prepare("SELECT passage_id, volume_no, printed_page_no, body_display FROM passages ORDER BY seq_no")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<i64>>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
         for row in rows {
-            let (pid, body) = row?;
+            let (pid, volume_no, printed_page_no, body) = row?;
             passage_docs_for_tantivy.push(PassageDoc {
                 book_id: book.book_id.to_string(),
                 edition_id: book.edition_id.to_string(),
                 passage_id: pid,
+                volume_no,
+                printed_page_no,
                 author_id: book.author_id.to_string(),
                 category_id: book.category_id.to_string(),
                 century_hijri: book.century_hijri,
@@ -274,7 +303,9 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         let fn_count: i64 = rconn.query_row("SELECT COUNT(*) FROM footnotes", [], |r| r.get(0))?;
         total_footnotes_verified += fn_count as usize;
 
-        let mut dstmt = rconn.prepare("SELECT entry_id, passage_id, headword_display, root_ar FROM dictionary_entries")?;
+        let mut dstmt = rconn.prepare(
+            "SELECT entry_id, passage_id, headword_display, root_ar FROM dictionary_entries",
+        )?;
         let drows = dstmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -325,11 +356,15 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         catalog_db: manifest_books[0].db_artifact.clone().unwrap(),
         books: manifest_books,
     };
-    let (canonical_json, env) = build_and_sign_manifest(&sk, "dev-slice-key", 1_700_000_000, 1_900_000_000, &payload)?;
+    let (canonical_json, env) =
+        build_and_sign_manifest(&sk, "dev-slice-key", 1_700_000_000, 1_900_000_000, &payload)?;
     let manifests_dir = out_dir.join("manifests");
     fs::create_dir_all(&manifests_dir)?;
     fs::write(manifests_dir.join("catalog-v1.json"), &canonical_json)?;
-    fs::write(manifests_dir.join("catalog-v1.sig"), serde_json::to_string_pretty(&env)?)?;
+    fs::write(
+        manifests_dir.join("catalog-v1.sig"),
+        serde_json::to_string_pretty(&env)?,
+    )?;
     let val: serde_json::Value = serde_json::from_str(&canonical_json)?;
     verify_manifest(&val, &env, &trust, &HashSet::new(), 1_750_000_000, 1)?;
     println!("[MANIFEST] RFC 8785 JCS + Ed25519 signature generated & VERIFIED.");
@@ -339,11 +374,18 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     let passage_idx = PassageSearchIndex::open_or_create(&idx_dir.join("passages"))?;
     let t_idx = Instant::now();
     passage_idx.index_passages(&passage_docs_for_tantivy)?;
-    println!("[TANTIVY] Indexed {} passages in {:?}", passage_docs_for_tantivy.len(), t_idx.elapsed());
+    println!(
+        "[TANTIVY] Indexed {} passages in {:?}",
+        passage_docs_for_tantivy.len(),
+        t_idx.elapsed()
+    );
 
     let dict_idx = DictionaryIndex::open_or_create(&idx_dir.join("dict"))?;
     dict_idx.index_entries(&dict_docs_for_tantivy)?;
-    println!("[TANTIVY] Indexed {} dictionary headwords", dict_docs_for_tantivy.len());
+    println!(
+        "[TANTIVY] Indexed {} dictionary headwords",
+        dict_docs_for_tantivy.len()
+    );
 
     // 5. Verify Exact/Broad search (keeping ہ, ھ, ة distinct), Dictionary Lookup, & Latency
     let t_exact = Instant::now();
@@ -366,7 +408,11 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         limit: 10,
     })?;
     let broad_us = t_distinct.elapsed().as_micros();
-    assert_eq!(broad_gar.len(), 1, "گر must match ONLY the passage containing گر (not fold گھر into گر)");
+    assert_eq!(
+        broad_gar.len(),
+        1,
+        "گر must match ONLY the passage containing گر (not fold گھر into گر)"
+    );
 
     let t_te = Instant::now();
     let te_hits = passage_idx.search(&SearchQueryRequest {
@@ -382,13 +428,37 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     let t_dict = Instant::now();
     let dict_hits = dict_idx.lookup("کتاب", SearchMode::Exact, 5)?;
     let dict_us = t_dict.elapsed().as_micros();
-    assert_eq!(dict_hits.len(), 1, "Expected dictionary headword hit for کتاب");
+    assert_eq!(
+        dict_hits.len(),
+        1,
+        "Expected dictionary headword hit for کتاب"
+    );
 
-    println!("[SEARCH] Exact 'گھر': {} hits in {} µs", exact_hits.len(), exact_us);
-    println!("[SEARCH] Broad 'گر' (distinct from گھر/ھ): {} hit in {} µs", broad_gar.len(), broad_us);
-    println!("[SEARCH] Exact 'سنة' (ة preserved): {} hit in {} µs", te_hits.len(), te_us);
-    println!("[DICT]   Exact 'کتاب': {} hit (root={:?}) in {} µs", dict_hits.len(), dict_hits[0].root_ar, dict_us);
-    println!("[FOOTNOTES] Separated footnotes verified in unpacked SQLite DBs: {}", total_footnotes_verified);
+    println!(
+        "[SEARCH] Exact 'گھر': {} hits in {} µs",
+        exact_hits.len(),
+        exact_us
+    );
+    println!(
+        "[SEARCH] Broad 'گر' (distinct from گھر/ھ): {} hit in {} µs",
+        broad_gar.len(),
+        broad_us
+    );
+    println!(
+        "[SEARCH] Exact 'سنة' (ة preserved): {} hit in {} µs",
+        te_hits.len(),
+        te_us
+    );
+    println!(
+        "[DICT]   Exact 'کتاب': {} hit (root={:?}) in {} µs",
+        dict_hits.len(),
+        dict_hits[0].root_ar,
+        dict_us
+    );
+    println!(
+        "[FOOTNOTES] Separated footnotes verified in unpacked SQLite DBs: {}",
+        total_footnotes_verified
+    );
     println!("=== VERTICAL SLICE PASSED ===");
     Ok(())
 }

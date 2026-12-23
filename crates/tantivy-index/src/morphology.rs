@@ -5,8 +5,12 @@ pub struct MorphologyCandidate {
     pub stripped_stem: String,
 }
 
-const PREFIXES: &[&str] = &["وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ك", "ل"];
-const SUFFIXES: &[&str] = &["كما", "هما", "هم", "هن", "كم", "كن", "نا", "ها", "ات", "ون", "ين", "ان"];
+const PREFIXES: &[&str] = &[
+    "وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ك", "ل",
+];
+const SUFFIXES: &[&str] = &[
+    "كما", "هما", "هم", "هن", "كم", "كن", "نا", "ها", "ات", "ون", "ين", "ان",
+];
 
 /// Lightweight rule-based Arabic stemmer evaluated separately from `text_exact` / `text_broad`.
 pub fn evaluate_arabic_morphology(word: &str) -> MorphologyCandidate {

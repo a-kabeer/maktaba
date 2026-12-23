@@ -66,6 +66,9 @@ pub fn pack_book_db(
 }
 
 /// Train a Zstd compression dictionary from representative SQLite book chunks (`T-007`).
-pub fn train_zstd_dictionary(samples: &[Vec<u8>], max_dict_size: usize) -> Result<Vec<u8>, PackError> {
+pub fn train_zstd_dictionary(
+    samples: &[Vec<u8>],
+    max_dict_size: usize,
+) -> Result<Vec<u8>, PackError> {
     Ok(zstd::dict::from_samples(samples, max_dict_size)?)
 }
