@@ -95,7 +95,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
 
   Future<void> _saveSession({int? bookIndex}) async {
     final catalog = ref.read(sampleCatalogProvider);
-    final index = bookIndex ?? ref.read(selectedBookIndexProvider);
+    final index = bookIndex ?? ref.read(selectedBookIndexProvider) ?? 0;
     if (index < 0 || index >= catalog.length) return;
     final book = catalog[index];
     final l10n = AppLocalizations(ref.read(localeCodeProvider));
