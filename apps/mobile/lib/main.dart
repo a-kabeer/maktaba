@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maktabatul_kabeer/app/app_providers.dart';
 import 'package:maktabatul_kabeer/core/i18n/app_localizations.dart';
@@ -438,6 +439,7 @@ class _ReaderTab extends ConsumerWidget {
     final book = catalog[selectedIdx];
     final themeMode = ref.watch(themeModeProvider);
     final localeCode = ref.watch(localeCodeProvider);
+    final l10n = AppLocalizations(localeCode);
     final hideHarakat = ref.watch(hideHarakatProvider);
     final numeralStyle = ref.watch(numeralStyleProvider);
     final pageSync = ref.watch(pageSyncProvider);
@@ -448,12 +450,18 @@ class _ReaderTab extends ConsumerWidget {
         .listBookmarks(bookId: book.bookId)
         .any((bookmark) => bookmark.id == bookmarkId);
 
+    void showStatus(String message) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    }
+
     return InteractiveReaderView(
       bookTitle: book.title,
       authorName: book.author,
       passage: book.passage,
       themeMode: themeMode,
-      localizations: AppLocalizations(localeCode),
+      localizations: l10n,
       pageSync: pageSync,
       initialMode: readerMode,
       isBookmarked: isBookmarked,
@@ -497,6 +505,7 @@ class _ReaderTab extends ConsumerWidget {
             ),
           );
           ref.read(localDataRevisionProvider.notifier).state++;
+          showStatus(l10n.highlightSavedMessage);
         },
         onAddNote: (p, bodyMarkdown) {
           database.upsertNote(
@@ -510,6 +519,7 @@ class _ReaderTab extends ConsumerWidget {
             ),
           );
           ref.read(localDataRevisionProvider.notifier).state++;
+          showStatus(l10n.noteSavedMessage);
         },
         onProgressChanged: (p, mode, scrollRatio) {
           ref.read(readerContentModeProvider.notifier).state = mode;
@@ -527,7 +537,9 @@ class _ReaderTab extends ConsumerWidget {
           );
         },
         onCopyCitation: (_, citation) {
+          Clipboard.setData(ClipboardData(text: citation));
           ref.read(lastCitationProvider.notifier).state = citation;
+          showStatus(l10n.citationCopiedMessage);
         },
       ),
     );
@@ -549,6 +561,7 @@ class _NotesSettingsTab extends ConsumerWidget {
     final numeralStyle = ref.watch(numeralStyleProvider);
     final bookmarks = database.listBookmarks();
     final notes = database.listNotes();
+    final highlights = database.listHighlights();
     final session = database.getAutosaveReadingSession();
     final catalog = ref.watch(sampleCatalogProvider);
     final lastCitation = ref.watch(lastCitationProvider);
@@ -556,6 +569,30 @@ class _NotesSettingsTab extends ConsumerWidget {
     String bookTitle(String bookId) {
       final matches = catalog.where((book) => book.bookId == bookId);
       return matches.isEmpty ? bookId : matches.first.title;
+    }
+
+    String highlightExcerpt(HighlightRow highlight) {
+      if (highlight.anchorType == 'unicode' &&
+          highlight.charStart != null &&
+          highlight.charEnd != null) {
+        final matches = catalog.where(
+          (book) =>
+              book.bookId == highlight.bookId &&
+              book.passage.passageId == highlight.passageId,
+        );
+        if (matches.isNotEmpty) {
+          final runes = matches.first.passage.bodyDisplay.runes.toList();
+          final start = highlight.charStart!.clamp(0, runes.length);
+          final end = highlight.charEnd!.clamp(start, runes.length);
+          if (end > start) {
+            return String.fromCharCodes(runes.sublist(start, end));
+          }
+        }
+      }
+      if (highlight.pdfPageNo != null) {
+        return 'PDF · ${formatNumerals(highlight.pdfPageNo!, numeralStyle)}';
+      }
+      return highlight.color;
     }
 
     Map<String, dynamic>? activeSessionTab;
@@ -693,6 +730,46 @@ class _NotesSettingsTab extends ConsumerWidget {
               onTap: () {
                 final index = catalog.indexWhere(
                   (book) => book.bookId == note.bookId,
+                );
+                if (index >= 0) {
+                  ref.read(selectedBookIndexProvider.notifier).state = index;
+                  ref.read(selectedTabProvider.notifier).state = 2;
+                }
+              },
+            ),
+        const Divider(),
+        Text(
+          l10n.highlightsTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        if (highlights.isEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6),
+            child: Text(l10n.emptyHighlightsMessage),
+          )
+        else
+          for (final highlight in highlights)
+            ListTile(
+              key: Key('highlight_tile_${highlight.id}'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(bookTitle(highlight.bookId)),
+              subtitle: Text(
+                highlightExcerpt(highlight),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                key: Key('delete_highlight_${highlight.id}'),
+                tooltip: l10n.deleteLabel,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  database.removeHighlight(highlight.id);
+                  ref.read(localDataRevisionProvider.notifier).state++;
+                },
+              ),
+              onTap: () {
+                final index = catalog.indexWhere(
+                  (book) => book.bookId == highlight.bookId,
                 );
                 if (index >= 0) {
                   ref.read(selectedBookIndexProvider.notifier).state = index;

@@ -59,32 +59,16 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
   }
 
   Future<void> _promptAddNote() async {
-    final controller = TextEditingController();
     final body = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(widget.localizations.addNoteLabel),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 8,
-          textInputAction: TextInputAction.newline,
-          decoration: InputDecoration(hintText: widget.localizations.noteHint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(widget.localizations.cancelLabel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: Text(widget.localizations.saveLabel),
-          ),
-        ],
+      builder: (_) => _AddNoteDialog(
+        title: widget.localizations.addNoteLabel,
+        hintText: widget.localizations.noteHint,
+        cancelLabel: widget.localizations.cancelLabel,
+        saveLabel: widget.localizations.saveLabel,
       ),
     );
-    controller.dispose();
+    if (!mounted) return;
     final trimmed = body?.trim();
     if (trimmed != null && trimmed.isNotEmpty) {
       widget.annotations.onAddNote?.call(widget.passage, trimmed);
@@ -348,6 +332,58 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AddNoteDialog extends StatefulWidget {
+  const _AddNoteDialog({
+    required this.title,
+    required this.hintText,
+    required this.cancelLabel,
+    required this.saveLabel,
+  });
+
+  final String title;
+  final String hintText;
+  final String cancelLabel;
+  final String saveLabel;
+
+  @override
+  State<_AddNoteDialog> createState() => _AddNoteDialogState();
+}
+
+class _AddNoteDialogState extends State<_AddNoteDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        minLines: 3,
+        maxLines: 8,
+        textInputAction: TextInputAction.newline,
+        decoration: InputDecoration(hintText: widget.hintText),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(widget.saveLabel),
+        ),
+      ],
     );
   }
 }
