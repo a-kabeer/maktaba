@@ -1,16 +1,19 @@
 # CI/CD & Release Signing Guide
 
 ## 1. Automated CI Workflow (`.github/workflows/ci.yml`)
-Every push/PR to `main`/`master` runs 6 read-only jobs with **zero secrets** and zero dependency on `E:\جبرئیل`:
-1. **`go-api`:** `go vet ./... && go test ./...` (`services/api`)
-2. **`desktop`:** `npm ci && npm run build` (`apps/desktop`)
-3. **`web`:** `npm ci && npm run build` (`apps/web`)
-4. **`mobile`:** `flutter pub get && flutter analyze --no-pub && flutter test --no-pub` (`apps/mobile`)
-5. **`rust-workspace`:** `cargo test --workspace`
-6. **`compliance-gates`:** Automated static guardrails:
+Every push/PR to `main`/`master` runs **8 read-only jobs** with **zero secrets** and zero dependency on `E:\جبرئیل` (all 8 jobs verified green on PR #1 `1b81e23`):
+
+1. **`api-contract` (`API / OpenAPI Contract Conformance`):** Verifies implemented Go API book/search routes and `runTantivySearch` match `docs/openapi.yaml`.
+2. **`go-api` (`Go API`):** `go vet ./... && go test ./...` (`services/api`).
+3. **`desktop` (`Desktop`):** `npm ci && npm run build` (`apps/desktop`).
+4. **`web` (`Web`):** `npm ci && npm run build` (`apps/web`).
+5. **`mobile` (`Mobile`):** `flutter pub get && flutter analyze --no-pub && flutter test --no-pub` (`apps/mobile`).
+6. **`rust-workspace` (`Rust Workspace`):** `cargo test --workspace`.
+7. **`postgres-schema` (`PostgreSQL DDL Conformance`):** Verifies `schemas/postgres/001_initial.sql` byte-matches `services/api/migrations/0001_init.up.sql`, applies the migration to live PostgreSQL 16, and asserts composite `cursor_key` columns, `account_exports`, and off-database `deleted_user_ids` ledger enforcement.
+8. **`compliance-gates` (`Compliance Guardrails`):** Automated static guardrails:
    - Fail if `USING fts5` appears in `schemas/` or active code.
    - Fail if any `.env` file (other than `.env.example`) is tracked in Git.
-   - Check that forbidden font names are not configured in active app source/config.
+   - Fail if forbidden font names (`Noto Nastaliq Urdu`, `Jameel Noori`) appear in `config/` or active app source/config.
 
 ## 2. Release Signing Checklist
 - **Android (`com.maktabatulkabeer.app`):** Sign release `.aab` with upload keystore stored outside Git (GitHub Secrets / offline vault). Verify with `apksigner` / `jarsigner`.
