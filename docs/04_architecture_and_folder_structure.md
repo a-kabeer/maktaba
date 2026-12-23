@@ -2,30 +2,55 @@
 
 ## 1. Monorepo Layout
 ```text
-E:\MaktabatulKabeer\
-├── AGENTS.md                 # Mandatory agent & contributor rules
+maktaba/
+├── AGENTS.md                 # Mandatory agent & contributor rules + 28-skill routing table
 ├── README.md                 # 1-page overview & quick start
+├── CHANGELOG.md              # Release & milestone history
+├── SECURITY.md               # Vulnerability reporting & zero-secret guardrails
+├── LICENSE                   # Proprietary license terms
+├── NOTICE                    # Third-party open-source & SIL OFL 1.1 font attributions
+├── .env.example              # Root environment template (aligned with services/api/.env.example)
+├── .dockerignore             # Docker build context exclusions
+├── .gitignore                # Git exclusions (never commit .env, keys, or corpus binaries)
+├── .gitattributes            # Cross-platform line-ending & binary asset rules
+├── .editorconfig             # Consistent formatting across Go, Rust, Dart, TS, SQL & YAML
+├── Cargo.toml                # Rust workspace manifest
+├── .agent/
+│   └── skills/               # 28 project-specific AI agent skills
+├── .github/
+│   ├── workflows/ci.yml      # 8-job automated CI pipeline
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   └── dependabot.yml        # Automated dependency update checks
 ├── config/
 │   ├── app_config.json       # App metadata & environment defaults
 │   └── theme_tokens.json     # Single source of truth for Dart/TS/CSS themes
 ├── apps/
-│   ├── mobile/               # Flutter (Riverpod, go_router, pdfrx, sqlite3)
-│   ├── desktop/              # Tauri 2 + React/Vite (dockview, TanStack Table, TipTap, PDF.js)
-│   └── web/                  # Next.js 15 (App Router)
+│   ├── mobile/               # Flutter (Riverpod, go_router, pdfrx, sqlite3, FRB) + README.md
+│   ├── desktop/              # Tauri 2 + React/Vite (dockview, TanStack Table, TipTap, PDF.js) + README.md
+│   └── web/                  # Next.js 15 (App Router) + README.md
 ├── services/
-│   └── api/                  # Go net/http (:8082) + PostgreSQL 16 Docker (:5433)
+│   └── api/                  # Go net/http (:8082) + PostgreSQL 16 Docker (:5433) + README.md
 ├── crates/
+│   ├── README.md             # Shared Rust workspace overview
 │   ├── tantivy-index/        # Exclusive full-text & dictionary search (zero FTS5)
 │   ├── crypto-jcs/           # RFC 8785 JCS canonicalization & Ed25519 signing
 │   └── native_bridge/        # flutter_rust_bridge v2 bindings
 ├── tools/
-│   ├── maktaba-ingest/       # Offline CLI converter, Zstd packer, manifest signer
+│   ├── maktaba-ingest/       # Offline CLI converter, Zstd packer, manifest signer + README.md
 │   └── gen_theme_tokens.ps1  # Generates Dart, TS, and CSS theme token files
 ├── schemas/
 │   ├── postgres/             # Cloud PostgreSQL 16 LTS DDL (001_initial.sql)
 │   ├── sqlite/               # Catalog, book, local downloads, user data (zero FTS5)
 │   └── json/                 # Canonical JSON Schemas (catalog, content, rules, sync, tabs)
-└── docs/                     # ADR-001 v1.3, Frozen Functional SSOT (06–09), OpenAPI 3.1, audits & runbooks
+└── docs/
+    ├── README.md             # Master documentation index
+    ├── ADR-001_v1.3_unified.md
+    ├── openapi.yaml          # OpenAPI 3.1 contract (25 paths)
+    ├── 00..09_*.md           # Product copy, API, ingest, ops, arch, CI, Frozen Functional SSOT
+    ├── PROGRESS_TRACKER.md   # Master milestone & verification tracker
+    ├── FINAL_READINESS_AUDIT.md
+    ├── PACKAGE_MATRIX_AND_LICENSE_AUDIT.md
+    └── archive/              # Superseded historical records only (ADR v1.2, 2026-12-19 audit, stage2)
 ```
 
 ## 2. Core Architectural Principles
