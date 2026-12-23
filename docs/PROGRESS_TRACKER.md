@@ -40,6 +40,7 @@ Last updated: 2026-12-23 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | **Mobile Flutter suite** | `flutter analyze --no-pub` + `flutter test --no-pub -r compact` (`apps/mobile`) | **PASS**; 0 analyzer issues; **40/40 tests PASS** (including FRB bridge, Wave 1 `F-101`–`F-105`, and Phase 6 `M-06`/`M-07` annotation & session suites) |
 | **Rust Workspace** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3 after aligning `t007_t008` test with strict monotonic anti-rollback, `tantivy-index`: 3) |
 | **Go API** | `GOCACHE=target/go-cache go test -count=1 ./...` + `go vet ./...` (`services/api`) | **6/6 packages PASS** (`cmd/api`, `auth`, `config`, `crypto`, `storage`, `sync`); `go vet` PASS |
+| **GitHub Actions CI (PR #1)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51397328603`, HEAD `8847813`, squash-merged to `main` as `1b81e23`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)` with `flutter analyze --no-pub` + `flutter test --no-pub` including `M-06/M-07` widget test, `Desktop (Vite + React)`, `API / OpenAPI Contract Conformance`, `Rust Workspace`) |
 
 ---
 
@@ -92,15 +93,15 @@ Last updated: 2026-12-23 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | M-03 | Physical Android device QA (APK, Nastaliq, `pdfrx` scroll) | ⬜ Pending | Run on real Android device/emulator |
 | M-04 | Bundle and register all four offline fonts in Flutter | 🏗️ Scaffolded | TTF assets verified, pubspec registered, and packaged in `app-debug.apk`; physical Android device rendering QA remains |
 | M-05 | Replace preview search adapter with generated `flutter_rust_bridge` binding | 🏗️ Scaffolded | Generated FRB 2.13.0 Dart/Rust bindings; Dart analysis clean (`0 issues`), `40/40` Flutter tests pass, `8/8` Rust tests pass, host FFI smoke passes, and `app-debug.apk` (`arm64-v8a`) bundles `lib/arm64-v8a/libnative_bridge.so` (`4.91 MB`); physical Android/iOS device verification remains |
-| M-06 | F-110 mobile local annotation persistence (notes, Unicode/PDF highlights, reading progress) | 🏗️ Scaffolded | `LocalUserDatabase` CRUD/tombstones and anchor validation; `phase6_local_annotations_test.dart` passing in full `40/40` Flutter suite (`flutter analyze` clean); Reader UI wiring remains |
-| M-07 | F-111 mobile local reading-session persistence & auto-resume lookup | 🏗️ Scaffolded | Schema-aligned `reading_sessions` CRUD, validated tab JSON/index, latest autosave lookup and soft-delete; `phase6_reading_sessions_test.dart` passing in full `40/40` Flutter suite (`flutter analyze` clean); app lifecycle/UI wiring remains |
+| M-06 | F-110 mobile local annotation persistence (notes, Unicode/PDF highlights, reading progress) | ✅ Unit-Verified | `LocalUserDatabase` CRUD/tombstones, Reader UI + `_NotesSettingsTab` highlights list/delete, `_AddNoteDialog` controller lifecycle fix, clipboard citation copy + SnackBar feedback, and end-to-end `M-06/M-07` widget test passing in CI (PR #1 merged `1b81e23`) |
+| M-07 | F-111 mobile local reading-session persistence & auto-resume lookup | ✅ Unit-Verified | Schema-aligned `reading_sessions` CRUD, validated tab JSON/index, latest autosave lookup/soft-delete, and app lifecycle/UI autosave resume verified in end-to-end `M-06/M-07` widget test in CI (PR #1 merged `1b81e23`) |
 | S-01 | Extract shared React packages (`packages/ui`, `api-client`, `contracts`) | ⬜ Pending | Do when Desktop & Web share multi-screen logic |
 
 ## 5. CI, Security & Production Release
 | ID | Task | Status | Commit / Note |
 | :--- | :--- | :---: | :--- |
-| O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | 🏗️ Scaffolded | Added API/OpenAPI route checks and PostgreSQL 16 DDL conformance; local Postgres denied and remote CI not run (8 jobs total) |
-| O-02 | Verify CI runs green on GitHub remote | ⬜ Pending | Push repo and confirm all 8 jobs pass |
+| O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | ✅ Unit-Verified | 8-job workflow (API/OpenAPI contract conformance, PostgreSQL 16 DDL conformance, Compliance Guardrails, Go/Rust/Flutter/Desktop/Web) verified green on GitHub Actions (`1b81e23`) |
+| O-02 | Verify CI runs green on GitHub remote | ✅ Unit-Verified | All 8/8 GitHub Actions CI jobs green on remote `a-kabeer/maktaba` (PR #1 run `51397328603`, merged `1b81e23`) |
 | O-03 | Provision Oracle Cloud A1 (`Caddy` TLS, Docker Compose) | ⬜ Pending | See `docs/03_deployment_and_ops_runbook.md` |
 | O-04 | Provision Cloudflare R2 bucket for `.db.zst` / `.pdf` artifacts | ⬜ Pending | Immutable versioned keys (`books/{book_id}/{edition_id}/v{ver}/...`) |
 | O-05 | Automated encrypted PostgreSQL backups + restore test | ⬜ Pending | Daily off-site retention |
