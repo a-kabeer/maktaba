@@ -25,9 +25,10 @@ class MaktabatulKabeerApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     final localeCode = ref.watch(localeCodeProvider);
+    final l10n = AppLocalizations(localeCode);
 
     return MaterialApp(
-      title: 'Maktabatul Kabeer',
+      title: l10n.appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppThemeEngine.buildTheme(themeMode, localeCode: localeCode),
       home: const MainShellScreen(),
@@ -94,9 +95,10 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
 
   Future<void> _saveSession({int? bookIndex}) async {
     final catalog = ref.read(sampleCatalogProvider);
-    final index = bookIndex ?? ref.read(selectedBookIndexProvider) ?? 0;
+    final index = bookIndex ?? ref.read(selectedBookIndexProvider);
     if (index < 0 || index >= catalog.length) return;
     final book = catalog[index];
+    final l10n = AppLocalizations(ref.read(localeCodeProvider));
     try {
       final database = await ref.read(localUserDatabaseProvider.future);
       final progress = database.getReadingProgress(
@@ -108,7 +110,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
       database.upsertReadingSession(
         ReadingSessionRow(
           id: 'mobile-autosave',
-          name: 'خودکار محفوظ نشست',
+          name: l10n.autosaveSessionName,
           tabsJson: jsonEncode([
             {
               'book_id': book.bookId,
@@ -325,15 +327,27 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
   @override
   Widget build(BuildContext context) {
     final searchCtrl = ref.watch(searchControllerProvider);
+    final catalog = ref.watch(sampleCatalogProvider);
     final themeMode = ref.watch(themeModeProvider);
     final localeCode = ref.watch(localeCodeProvider);
     final numeralStyle = ref.watch(numeralStyleProvider);
     final l10n = AppLocalizations(localeCode);
     final palette = AppThemeEngine.paletteFor(themeMode);
 
+    String bookTitle(String bookId) {
+      final matches = catalog.where((book) => book.bookId == bookId);
+      return matches.isEmpty ? l10n.unknownBookLabel : matches.first.title;
+    }
+
     return ListenableBuilder(
       listenable: searchCtrl,
       builder: (context, _) {
+        final hasEmptySearchResult =
+            _textController.text.trim().isNotEmpty &&
+            searchCtrl.hits.isEmpty &&
+            !searchCtrl.isLoading &&
+            searchCtrl.error == null;
+
         return Padding(
           padding: const EdgeInsetsDirectional.all(16),
           child: Column(
@@ -345,6 +359,7 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                 decoration: InputDecoration(
                   hintText: l10n.searchHint,
                   suffixIcon: IconButton(
+                    tooltip: l10n.searchLabel,
                     icon: const Icon(Icons.search),
                     constraints: const BoxConstraints(
                       minWidth: AppThemeTokens.minTouchTargetPx,
@@ -399,6 +414,17 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                   ),
                 ),
               ],
+              if (hasEmptySearchResult) ...[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.noMatchingBooksMessage,
+                  style: AppThemeEngine.arabicUiStyle(
+                    themeMode,
+                    fontSize: 13,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Expanded(
                 child: ListView.builder(
@@ -411,7 +437,7 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      subtitle: Text(bidiIsolate(hit.bookId)),
+                      subtitle: Text(bidiIsolate(bookTitle(hit.bookId))),
                     );
                   },
                 ),
@@ -568,7 +594,7 @@ class _NotesSettingsTab extends ConsumerWidget {
 
     String bookTitle(String bookId) {
       final matches = catalog.where((book) => book.bookId == bookId);
-      return matches.isEmpty ? bookId : matches.first.title;
+      return matches.isEmpty ? l10n.unknownBookLabel : matches.first.title;
     }
 
     String highlightExcerpt(HighlightRow highlight) {
@@ -590,9 +616,12 @@ class _NotesSettingsTab extends ConsumerWidget {
         }
       }
       if (highlight.pdfPageNo != null) {
-        return 'PDF · ${formatNumerals(highlight.pdfPageNo!, numeralStyle)}';
+        return l10n.pdfPageLabel(
+          highlight.pdfPageNo!,
+          numeralStyle: numeralStyle,
+        );
       }
-      return highlight.color;
+      return l10n.highlightFallbackLabel;
     }
 
     Map<String, dynamic>? activeSessionTab;
@@ -679,7 +708,11 @@ class _NotesSettingsTab extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               title: Text(bookTitle(bookmark.bookId)),
               subtitle: Text(
-                '${formatNumerals(bookmark.volume, numeralStyle)} · ${formatNumerals(bookmark.page, numeralStyle)}',
+                l10n.volumePageLabel(
+                  bookmark.volume,
+                  bookmark.page,
+                  numeralStyle: numeralStyle,
+                ),
               ),
               trailing: IconButton(
                 tooltip: l10n.deleteLabel,
@@ -813,6 +846,10 @@ class _NotesSettingsTab extends ConsumerWidget {
           ),
         const Divider(),
         if (lastCitation != null) ...[
+          Text(
+            l10n.lastCitationTitle,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           Text(lastCitation, textAlign: TextAlign.start),
         ],

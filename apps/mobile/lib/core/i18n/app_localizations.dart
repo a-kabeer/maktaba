@@ -38,7 +38,7 @@ CldrPluralCategory resolveCldrPluralCategory(String localeCode, int count) {
   return count == 1 ? CldrPluralCategory.one : CldrPluralCategory.other;
 }
 
-/// ICU-backed localization & logical direction helper (`T-019`).
+/// ICU-backed localization & logical direction helper (`T-019`, `M-02`).
 class AppLocalizations {
   const AppLocalizations(this.localeCode);
 
@@ -47,6 +47,12 @@ class AppLocalizations {
   TextDirection get textDirection => (localeCode == 'ar' || localeCode == 'ur')
       ? TextDirection.rtl
       : TextDirection.ltr;
+
+  String get appTitle => switch (localeCode) {
+    'ur' => 'مکتبۃ الکبیر',
+    'ar' => 'مكتبة الكبير',
+    _ => 'Maktabatul Kabeer',
+  };
 
   String get libraryLabel => switch (localeCode) {
     'ur' => 'مکتبہ',
@@ -94,6 +100,30 @@ class AppLocalizations {
     'ur' => 'حالیہ مطالعہ',
     'ar' => 'القراءة الأخيرة',
     _ => 'Recent reading',
+  };
+
+  String get lastCitationTitle => switch (localeCode) {
+    'ur' => 'آخری حوالہ',
+    'ar' => 'آخر عزو',
+    _ => 'Last citation',
+  };
+
+  String get autosaveSessionName => switch (localeCode) {
+    'ur' => 'خودکار محفوظ نشست',
+    'ar' => 'جلسة محفوظة تلقائياً',
+    _ => 'Autosaved session',
+  };
+
+  String get unknownBookLabel => switch (localeCode) {
+    'ur' => 'نامعلوم کتاب',
+    'ar' => 'كتاب غير معروف',
+    _ => 'Unknown book',
+  };
+
+  String get highlightFallbackLabel => switch (localeCode) {
+    'ur' => 'نمایاں عبارت',
+    'ar' => 'عبارة مميّزة',
+    _ => 'Highlighted passage',
   };
 
   String get addNoteLabel => switch (localeCode) {
@@ -156,6 +186,12 @@ class AppLocalizations {
     _ => 'No reading session saved yet.',
   };
 
+  String get noMatchingBooksMessage => switch (localeCode) {
+    'ur' => 'کوئی نتیجہ نہیں ملا۔',
+    'ar' => 'لم يتم العثور على نتائج.',
+    _ => 'No matching results.',
+  };
+
   String get noteSavedMessage => switch (localeCode) {
     'ur' => 'نوٹ محفوظ ہو گیا۔',
     'ar' => 'تم حفظ الملاحظة.',
@@ -214,6 +250,78 @@ class AppLocalizations {
     'ur' => 'تلاش مکمل نہیں ہو سکی۔ دوبارہ کوشش کریں۔',
     'ar' => 'تعذر إكمال البحث. حاول مرة أخرى.',
     _ => 'Search could not be completed. Please try again.',
+  };
+
+  String get previousPageLabel => switch (localeCode) {
+    'ur' => 'پچھلا صفحہ',
+    'ar' => 'الصفحة السابقة',
+    _ => 'Previous page',
+  };
+
+  String get nextPageLabel => switch (localeCode) {
+    'ur' => 'اگلا صفحہ',
+    'ar' => 'الصفحة التالية',
+    _ => 'Next page',
+  };
+
+  String get zoomInLabel => switch (localeCode) {
+    'ur' => 'بڑا کریں',
+    'ar' => 'تكبير',
+    _ => 'Zoom in',
+  };
+
+  String get zoomOutLabel => switch (localeCode) {
+    'ur' => 'چھوٹا کریں',
+    'ar' => 'تصغير',
+    _ => 'Zoom out',
+  };
+
+  String get onlineLabel => switch (localeCode) {
+    'ur' => 'آن لائن',
+    'ar' => 'متصل',
+    _ => 'Online',
+  };
+
+  String get offlineLabel => switch (localeCode) {
+    'ur' => 'آف لائن',
+    'ar' => 'غير متصل',
+    _ => 'Offline',
+  };
+
+  String get refreshStatusLabel => switch (localeCode) {
+    'ur' => 'تازہ کریں',
+    'ar' => 'تحديث',
+    _ => 'Refresh',
+  };
+
+  String get syncConflictMessage => switch (localeCode) {
+    'ur' => 'دونوں تبدیلیاں محفوظ کر لی گئی ہیں',
+    'ar' => 'تم حفظ كلا التعديلين',
+    _ => 'Both versions have been saved',
+  };
+
+  String get safeSignOutUnsyncedMessage => switch (localeCode) {
+    'ur' => 'کچھ تبدیلیاں ابھی محفوظ نہیں ہوئیں۔ پہلے آن لائن محفوظ کریں؟',
+    'ar' => 'بعض التعديلات لم تُحفظ بعد. هل تريد الحفظ عبر الإنترنت أولاً؟',
+    _ => 'Some changes are not backed up yet. Back up online first?',
+  };
+
+  String get safeSignOutCleanMessage => switch (localeCode) {
+    'ur' => 'آپ کی تمام محفوظات اس آلے پر محفوظ ہیں۔',
+    'ar' => 'جميع محفوظاتك بأمان على هذا الجهاز.',
+    _ => 'All your saved items are safe on this device.',
+  };
+
+  String get offlineModeMessage => switch (localeCode) {
+    'ur' => 'انٹرنیٹ دستیاب نہیں — محفوظ کتب بدستور دستیاب ہیں',
+    'ar' => 'لا يتوفر اتصال بالإنترنت — الكتب المحفوظة متاحة كالمعتاد',
+    _ => 'No internet connection — downloaded books remain available',
+  };
+
+  String get downloadFailedMessage => switch (localeCode) {
+    'ur' => 'کتاب ڈاؤن لوڈ نہیں ہو سکی — دوبارہ کوشش کریں',
+    'ar' => 'تعذر تنزيل الكتاب — حاول مرة أخرى',
+    _ => 'Book could not be downloaded — please try again',
   };
 
   String get themeLabel => switch (localeCode) {
@@ -276,6 +384,32 @@ class AppLocalizations {
       'ur' => 'نشان زد کتابیں: $n',
       'ar' => 'العلامات المرجعية: $n',
       _ => 'Bookmarks: $n',
+    };
+  }
+
+  String pdfPageLabel(
+    int page, {
+    CitationNumeralStyle numeralStyle = CitationNumeralStyle.western,
+  }) {
+    final n = formatNumerals(page, numeralStyle);
+    return switch (localeCode) {
+      'ur' => 'پی ڈی ایف صفحہ $n',
+      'ar' => 'صفحة PDF $n',
+      _ => 'PDF Page $n',
+    };
+  }
+
+  String volumePageLabel(
+    int volume,
+    int page, {
+    CitationNumeralStyle numeralStyle = CitationNumeralStyle.western,
+  }) {
+    final v = formatNumerals(volume, numeralStyle);
+    final p = formatNumerals(page, numeralStyle);
+    return switch (localeCode) {
+      'ur' => 'جلد $v · صفحہ $p',
+      'ar' => 'ج $v · ص $p',
+      _ => 'Vol. $v · p. $p',
     };
   }
 

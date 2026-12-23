@@ -265,11 +265,19 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'PDF Page ${formatNumerals(syncedPdfPage ?? 1, widget.numeralStyle)}',
-                        style: AppThemeEngine.englishStyle(
-                          widget.themeMode,
-                          fontWeight: FontWeight.w600,
+                        l10n.pdfPageLabel(
+                          syncedPdfPage ?? 1,
+                          numeralStyle: widget.numeralStyle,
                         ),
+                        style: l10n.localeCode == 'en'
+                            ? AppThemeEngine.englishStyle(
+                                widget.themeMode,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : AppThemeEngine.arabicUiStyle(
+                                widget.themeMode,
+                                fontWeight: FontWeight.w600,
+                              ),
                       ),
                     ],
                   ),

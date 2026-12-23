@@ -68,6 +68,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('نتیجہ'), findsOneWidget);
+      // M-02 zero-jargon: search result shows book title instead of raw bookId
+      expect(find.textContaining('b-bukhari'), findsNothing);
+      expect(find.textContaining('صحيح البخاري'), findsWidgets);
 
       // Switch to Reader tab
       await tester.tap(find.byIcon(Icons.menu_book_outlined));
@@ -143,20 +146,27 @@ void main() {
       // Verify autosave reading session was persisted
       expect(database.getAutosaveReadingSession(), isNotNull);
 
-      // Switch to Notes / Settings tab and verify highlight + note display and highlight deletion
+      // Switch to Notes / Settings tab and verify localized labels, highlight display, and deletion
       await tester.tap(find.byIcon(Icons.tune_outlined));
       await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('جلد ١ · صفحہ ٣'), 200);
+      expect(find.text('جلد ١ · صفحہ ٣'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('highlight_tile_hl-1')),
         200,
       );
       expect(find.byKey(const Key('highlight_tile_hl-1')), findsOneWidget);
+      expect(find.textContaining('#FFFF00'), findsNothing);
 
       await tester.tap(find.byKey(const Key('delete_highlight_hl-1')));
       await tester.pumpAndSettle();
       expect(database.listHighlights(bookId: 'b-bukhari'), isEmpty);
       expect(find.byKey(const Key('highlight_tile_hl-1')), findsNothing);
+
+      await tester.scrollUntilVisible(find.text('آخری حوالہ'), 200);
+      expect(find.text('آخری حوالہ'), findsOneWidget);
     },
   );
 }
