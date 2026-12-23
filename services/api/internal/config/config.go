@@ -10,6 +10,9 @@ import (
 type Config struct {
 	Env                   string
 	ListenAddr            string
+	CORSAllowedOrigins    []string
+	SearchBinary          string
+	TantivyIndexDir       string
 	AppDomain             string
 	DatabaseURL           string
 	ServerOTPPepper       string
@@ -27,7 +30,9 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		Env:                   envOrDefault("APP_ENV", "development"),
-		ListenAddr:            envOrDefault("API_LISTEN_ADDR", ":8080"),
+		ListenAddr:            envOrDefault("API_LISTEN_ADDR", ":8082"),
+		SearchBinary:          envOrDefault("TANTIVY_SEARCH_BIN", "maktaba-search"),
+		TantivyIndexDir:       envOrDefault("TANTIVY_INDEX_DIR", "./data/books/tantivy_index/passages"),
 		AppDomain:             envOrDefault("APP_DOMAIN", "maktabatulkabeer.example.org"),
 		DatabaseURL:           os.Getenv("DATABASE_URL"),
 		ServerOTPPepper:       os.Getenv("SERVER_OTP_PEPPER"),
@@ -47,6 +52,23 @@ func Load() (Config, error) {
 			}
 		}
 	}
+	if raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS")); raw != "" {
+		for _, origin := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(origin); trimmed != "" {
+				cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, trimmed)
+			}
+		}
+	} else if cfg.Env == "development" {
+		// Local development remains convenient. Production must configure exact
+		// origins explicitly; wildcard CORS is never enabled there by default.
+		cfg.CORSAllowedOrigins = []string{"*"}
+	}
+	if containsString(cfg.CORSAllowedOrigins, "*") && len(cfg.CORSAllowedOrigins) != 1 {
+		return Config{}, errors.New("CORS_ALLOWED_ORIGINS cannot combine '*' with explicit origins")
+	}
+	if cfg.Env == "production" && containsString(cfg.CORSAllowedOrigins, "*") {
+		return Config{}, errors.New("production CORS_ALLOWED_ORIGINS must list exact origins; wildcard is not allowed")
+	}
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
@@ -64,4 +86,13 @@ func envOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

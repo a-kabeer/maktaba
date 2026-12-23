@@ -11,6 +11,7 @@ DROP TABLE IF EXISTS notes;
 DROP TABLE IF EXISTS bookmarks;
 DROP TABLE IF EXISTS restore_preferences;
 DROP TABLE IF EXISTS device_download_history;
+DROP TABLE IF EXISTS account_exports;
 DROP TABLE IF EXISTS user_library_items;
 DROP TABLE IF EXISTS sync_changes;
 DROP TABLE IF EXISTS user_sync_state;
@@ -19,3 +20,5 @@ DROP TABLE IF EXISTS devices;
 DROP TABLE IF EXISTS email_otp_challenges;
 DROP TABLE IF EXISTS auth_identities;
 DROP TABLE IF EXISTS users;
+
+-- pgcrypto is shared infrastructure and intentionally remains installed.

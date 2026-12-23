@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -12,10 +13,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"maktabatulkabeer.example.org/api/internal/config"
@@ -55,42 +56,9 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
+	mux.Handle("GET /health", healthHandler(pool))
 
-		resp := HealthResponse{
-			Status:   "ok",
-			Database: "connected",
-			TimeUTC:  time.Now().UTC().Format(time.RFC3339),
-		}
-		statusCode := http.StatusOK
-
-		if err := pool.Ping(pingCtx); err != nil {
-			resp.Status = "degraded"
-			resp.Database = "unreachable"
-			resp.Error = err.Error()
-			statusCode = http.StatusServiceUnavailable
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(statusCode)
-		_ = json.NewEncoder(w).Encode(resp)
-	})
-
-	corsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if cfg.Env == "development" {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Range, If-Range, If-Match")
-			w.Header().Set("Access-Control-Expose-Headers", "ETag, Content-Range, Accept-Ranges, Content-Length")
-			if r.Method == http.MethodOptions {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-		}
-		mux.ServeHTTP(w, r)
-	})
+	corsHandler := corsMiddleware(mux, cfg.CORSAllowedOrigins)
 
 	mux.HandleFunc("GET /api/v1/catalog", func(w http.ResponseWriter, r *http.Request) {
 		rc, _, err := store.Open("manifests/catalog-v1.json")
@@ -136,114 +104,185 @@ func main() {
 		})
 	})
 
-	mux.HandleFunc("GET /api/v1/books/{book_id}/passages", func(w http.ResponseWriter, r *http.Request) {
-		bookID := r.PathValue("book_id")
-		if !validBookID.MatchString(bookID) {
-			http.Error(w, "invalid book_id", http.StatusBadRequest)
+	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}", func(w http.ResponseWriter, r *http.Request) {
+		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
+		dbPath, status := resolveBookDatabase(localBooksDir, bookID, editionID)
+		if status != 0 {
+			http.Error(w, "book or edition not found", status)
 			return
 		}
-		dbPath := filepath.Join(localBooksDir, "books", bookID, "v1", "book.db")
-		if _, err := os.Stat(dbPath); err != nil {
-			http.Error(w, "book database not found", http.StatusNotFound)
-			return
-		}
-
-		metaJSON, err := querySQLiteJSON(r.Context(), dbPath, "SELECT * FROM book_meta LIMIT 1;")
+		metaJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, NULL AS publisher_name, source_hash, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, (SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages) AS page_count FROM book_meta LIMIT 1;`)
 		if err != nil {
-			http.Error(w, "failed to read book_meta", http.StatusInternalServerError)
+			http.Error(w, "failed to read book metadata", http.StatusInternalServerError)
 			return
 		}
-		passagesJSON, err := querySQLiteJSON(r.Context(), dbPath, "SELECT passage_id, seq_no, volume_no, printed_page_no, body_display FROM passages ORDER BY seq_no;")
+		tocJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT node_id, parent_id, title, start_passage_id, pdf_page_no, sort_order FROM toc_nodes ORDER BY sort_order, node_id;`)
+		if err != nil {
+			http.Error(w, "failed to read table of contents", http.StatusInternalServerError)
+			return
+		}
+		var metadata []map[string]any
+		if err := json.Unmarshal(metaJSON, &metadata); err != nil || len(metadata) == 0 {
+			http.Error(w, "book metadata is empty or invalid", http.StatusInternalServerError)
+			return
+		}
+		meta := metadata[0]
+		if meta["book_id"] != bookID || meta["edition_id"] != editionID {
+			http.Error(w, "book edition metadata mismatch", http.StatusConflict)
+			return
+		}
+		if !rightsStatusIsPublic(meta["rights_status"]) {
+			http.Error(w, "book is not publicly available", http.StatusNotFound)
+			return
+		}
+		// The stored flag alone is not sufficient AMD-02 evidence. Until the
+		// signed manifest and all six provenance conditions are verified here,
+		// keep this endpoint fail-closed.
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"book_id": bookID, "edition_id": editionID, "version": meta["version"],
+			"title": meta["title"], "language": meta["language"], "rtl_script": meta["rtl_script"],
+			"book_format": meta["book_format"], "is_print_verified": false,
+			"edition_label": meta["edition_label"], "publisher_id": meta["publisher_id"],
+			"publisher_name": meta["publisher_name"], "source_hash": meta["source_hash"],
+			"rights_status": meta["rights_status"], "volume_count": meta["volume_count"],
+			"page_count": meta["page_count"], "pdf_object_key": nil, "toc_nodes": json.RawMessage(tocJSON),
+		})
+	})
+
+	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}/passages", func(w http.ResponseWriter, r *http.Request) {
+		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
+		dbPath, status := resolveBookDatabase(localBooksDir, bookID, editionID)
+		if status != 0 {
+			http.Error(w, "book or edition not found", status)
+			return
+		}
+		readable, err := bookDatabaseIsPublic(r.Context(), dbPath)
+		if err != nil {
+			http.Error(w, "failed to validate book rights", http.StatusInternalServerError)
+			return
+		}
+		if !readable {
+			http.Error(w, "book is not publicly available", http.StatusNotFound)
+			return
+		}
+		query := `SELECT passage_id, seq_no, toc_node_id, volume_no, printed_page_no, pdf_page_no, body_display, content_json FROM passages`
+		var clauses []string
+		if passageID := strings.TrimSpace(r.URL.Query().Get("passage_id")); passageID != "" {
+			clauses = append(clauses, `passage_id = '`+strings.ReplaceAll(passageID, "'", "''")+`'`)
+		}
+		for _, key := range []string{"volume_no", "printed_page_no", "pdf_page_no"} {
+			if raw := r.URL.Query().Get(key); raw != "" {
+				value, err := strconv.Atoi(raw)
+				if err != nil || value < 1 {
+					http.Error(w, key+" must be a positive integer", http.StatusBadRequest)
+					return
+				}
+				clauses = append(clauses, key+" = "+strconv.Itoa(value))
+			}
+		}
+		if len(clauses) > 0 {
+			query += ` WHERE ` + strings.Join(clauses, ` AND `)
+		}
+		limit := 20
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			value, err := strconv.Atoi(raw)
+			if err != nil || value < 1 || value > 50 {
+				http.Error(w, "limit must be between 1 and 50", http.StatusBadRequest)
+				return
+			}
+			limit = value
+		}
+		query += ` ORDER BY seq_no LIMIT ` + strconv.Itoa(limit) + `;`
+		passagesJSON, err := querySQLiteJSON(r.Context(), dbPath, query)
 		if err != nil {
 			http.Error(w, "failed to read passages", http.StatusInternalServerError)
 			return
 		}
-		footnotesJSON, err := querySQLiteJSON(r.Context(), dbPath, "SELECT footnote_id, passage_id, marker_index, body_display FROM footnotes ORDER BY passage_id, marker_index;")
+		passagesJSON, err = decodeJSONArrayJSONField(passagesJSON, "content_json")
+		if err != nil {
+			http.Error(w, "passage content is invalid", http.StatusInternalServerError)
+			return
+		}
+		footnotesJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT footnote_id, passage_id, marker_index, body_display, content_json FROM footnotes ORDER BY passage_id, marker_index;`)
 		if err != nil {
 			http.Error(w, "failed to read footnotes", http.StatusInternalServerError)
 			return
 		}
-
+		footnotesJSON, err = decodeJSONArrayJSONField(footnotesJSON, "content_json")
+		if err != nil {
+			http.Error(w, "footnote content is invalid", http.StatusInternalServerError)
+			return
+		}
+		pageMappingsJSON := json.RawMessage(`[]`)
+		hasMappings, err := sqliteHasTable(r.Context(), dbPath, "page_mappings")
+		if err != nil {
+			http.Error(w, "failed to inspect page mappings", http.StatusInternalServerError)
+			return
+		}
+		if hasMappings {
+			pageMappingsJSON, err = querySQLiteJSON(r.Context(), dbPath, `SELECT pdf_edition_id, passage_id, volume_no, printed_page_no, pdf_page_no FROM page_mappings ORDER BY pdf_page_no;`)
+			if err != nil {
+				http.Error(w, "failed to read page mappings", http.StatusInternalServerError)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]json.RawMessage{
-			"book_meta": metaJSON,
-			"passages":  passagesJSON,
-			"footnotes": footnotesJSON,
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"book_id": bookID, "edition_id": editionID, "is_print_verified": false,
+			"passages": passagesJSON, "footnotes": footnotesJSON, "page_mappings": pageMappingsJSON,
 		})
 	})
 
 	mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {
 		rawQuery := strings.TrimSpace(r.URL.Query().Get("q"))
 		mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
-		if mode != "broad" {
+		if mode == "" {
 			mode = "exact"
+		}
+		if mode != "exact" && mode != "broad" {
+			http.Error(w, "mode must be exact or broad", http.StatusBadRequest)
+			return
+		}
+		limit := 20
+		if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+			parsed, err := strconv.Atoi(rawLimit)
+			if err != nil || parsed < 1 || parsed > 100 {
+				http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
+				return
+			}
+			limit = parsed
+		}
+		printVerifiedOnly := false
+		if raw := r.URL.Query().Get("is_print_verified_only"); raw != "" {
+			parsed, err := strconv.ParseBool(raw)
+			if err != nil {
+				http.Error(w, "is_print_verified_only must be a boolean", http.StatusBadRequest)
+				return
+			}
+			printVerifiedOnly = parsed
 		}
 		if rawQuery == "" {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"query": "", "mode": mode, "hits": []any{}})
+			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
 			return
 		}
-
-		needle := normalizeForSearch(rawQuery, mode == "broad")
-		booksRoot := filepath.Join(localBooksDir, "books")
-		entries, err := os.ReadDir(booksRoot)
+		// The index's stored boolean is not an AMD-02 attestation. Until this API
+		// verifies the detached signature and all provenance conditions, verified-
+		// only requests fail closed and all returned hits remain unverified.
+		if printVerifiedOnly {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
+			return
+		}
+		totalHits, hits, err := runTantivySearch(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit)
 		if err != nil {
-			http.Error(w, "books directory unavailable", http.StatusInternalServerError)
+			log.Printf("Tantivy search failed: %v", err)
+			http.Error(w, "search index unavailable", http.StatusServiceUnavailable)
 			return
 		}
-
-		type searchHit struct {
-			BookID          string `json:"book_id"`
-			PassageID       string `json:"passage_id"`
-			VolumeNo        int    `json:"volume_no"`
-			PrintedPageNo   int    `json:"printed_page_no"`
-			BodyDisplay     string `json:"body_display"`
-			IsPrintVerified bool   `json:"is_print_verified"`
-		}
-		hits := []searchHit{}
-
-		for _, ent := range entries {
-			if !ent.IsDir() || !validBookID.MatchString(ent.Name()) {
-				continue
-			}
-			dbPath := filepath.Join(booksRoot, ent.Name(), "v1", "book.db")
-			if _, err := os.Stat(dbPath); err != nil {
-				continue
-			}
-			rawPassages, err := querySQLiteJSON(r.Context(), dbPath, "SELECT passage_id, volume_no, printed_page_no, body_display FROM passages ORDER BY seq_no;")
-			if err != nil {
-				continue
-			}
-			var rows []struct {
-				PassageID     string `json:"passage_id"`
-				VolumeNo      int    `json:"volume_no"`
-				PrintedPageNo int    `json:"printed_page_no"`
-				BodyDisplay   string `json:"body_display"`
-			}
-			if json.Unmarshal(rawPassages, &rows) != nil {
-				continue
-			}
-			for _, row := range rows {
-				hay := normalizeForSearch(row.BodyDisplay, mode == "broad")
-				if strings.Contains(hay, needle) {
-					hits = append(hits, searchHit{
-						BookID:          ent.Name(),
-						PassageID:       row.PassageID,
-						VolumeNo:        row.VolumeNo,
-						PrintedPageNo:   row.PrintedPageNo,
-						BodyDisplay:     row.BodyDisplay,
-						IsPrintVerified: false,
-					})
-				}
-			}
-		}
-
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"query": rawQuery,
-			"mode":  mode,
-			"hits":  hits,
-		})
+		_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: totalHits, Hits: hits})
 	})
 
 	mux.HandleFunc("GET /books/{key...}", func(w http.ResponseWriter, r *http.Request) {
@@ -269,14 +308,270 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 }
 
+// corsMiddleware supports the write methods used by the auth, sync, and account
+// contracts. Wildcard origins are deliberately non-credentialed; cookie-based
+// clients must use an explicit origin allow-list.
+func corsMiddleware(next http.Handler, allowedOrigins []string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		allowedOrigin, allowed, wildcard := matchCORSOrigin(origin, allowedOrigins)
+		if origin != "" && allowed {
+			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+			w.Header().Add("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type, Range, If-Range, If-Match, X-Request-ID, Idempotency-Key")
+			w.Header().Set("Access-Control-Expose-Headers", "ETag, Content-Range, Accept-Ranges, Content-Length, X-Request-ID")
+			w.Header().Set("Access-Control-Max-Age", "600")
+			if !wildcard {
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+			}
+		}
+		if r.Method == http.MethodOptions {
+			if origin != "" && !allowed {
+				http.Error(w, "CORS origin is not allowed", http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func matchCORSOrigin(origin string, allowedOrigins []string) (allowedOrigin string, allowed, wildcard bool) {
+	if origin == "" {
+		return "", false, false
+	}
+	for _, candidate := range allowedOrigins {
+		if candidate == "*" {
+			return "*", true, true
+		}
+		if candidate == origin {
+			return origin, true, false
+		}
+	}
+	return "", false, false
+}
+
+type databasePinger interface {
+	Ping(context.Context) error
+}
+
+func healthHandler(database databasePinger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		resp := HealthResponse{
+			Status:   "ok",
+			Database: "connected",
+			TimeUTC:  time.Now().UTC().Format(time.RFC3339),
+		}
+		statusCode := http.StatusOK
+
+		if err := database.Ping(pingCtx); err != nil {
+			log.Printf("health database ping failed")
+			resp.Status = "degraded"
+			resp.Database = "unreachable"
+			resp.Error = "database unavailable"
+			statusCode = http.StatusServiceUnavailable
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(statusCode)
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+}
+
 var validBookID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var validEditionID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+type localCatalogManifest struct {
+	Books []struct {
+		BookID    string `json:"book_id"`
+		EditionID string `json:"edition_id"`
+		Version   int    `json:"version"`
+	} `json:"books"`
+}
+
+// resolveBookDatabase resolves a path only from a manifest entry and validates
+// both route identifiers before joining them to the local artifact root.
+func resolveBookDatabase(booksRoot, bookID, editionID string) (string, int) {
+	if !validBookID.MatchString(bookID) || !validEditionID.MatchString(editionID) {
+		return "", http.StatusBadRequest
+	}
+	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return "", http.StatusServiceUnavailable
+	}
+	var manifest localCatalogManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		return "", http.StatusServiceUnavailable
+	}
+	for _, entry := range manifest.Books {
+		if entry.BookID != bookID || entry.EditionID != editionID || entry.Version < 1 {
+			continue
+		}
+		path := filepath.Join(booksRoot, "books", bookID, "v"+strconv.Itoa(entry.Version), "book.db")
+		if _, err := os.Stat(path); err == nil {
+			return path, 0
+		}
+		return "", http.StatusNotFound
+	}
+	return "", http.StatusNotFound
+}
+
+func decodeJSONArrayJSONField(raw json.RawMessage, field string) (json.RawMessage, error) {
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		value, ok := row[field]
+		if !ok || string(value) == "null" {
+			continue
+		}
+		var encoded string
+		if err := json.Unmarshal(value, &encoded); err != nil {
+			return nil, fmt.Errorf("%s is not JSON text: %w", field, err)
+		}
+		var parsed json.RawMessage
+		if err := json.Unmarshal([]byte(encoded), &parsed); err != nil {
+			return nil, fmt.Errorf("%s contains invalid JSON: %w", field, err)
+		}
+		row[field] = parsed
+	}
+	return json.Marshal(rows)
+}
+
+func sqliteHasTable(ctx context.Context, dbPath, table string) (bool, error) {
+	if table != "page_mappings" {
+		return false, fmt.Errorf("unsupported SQLite table check: %s", table)
+	}
+	raw, err := querySQLiteJSON(ctx, dbPath, `SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type = 'table' AND name = 'page_mappings';`)
+	if err != nil {
+		return false, err
+	}
+	var rows []struct {
+		Count int `json:"table_count"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return false, err
+	}
+	return len(rows) == 1 && rows[0].Count > 0, nil
+}
+
+func rightsStatusIsPublic(value any) bool {
+	status, ok := value.(string)
+	if !ok {
+		return false
+	}
+	switch status {
+	case "public_domain", "authorized_partner", "open_license":
+		return true
+	default:
+		return false
+	}
+}
+
+func bookDatabaseIsPublic(ctx context.Context, dbPath string) (bool, error) {
+	raw, err := querySQLiteJSON(ctx, dbPath, `SELECT rights_status FROM book_meta LIMIT 1;`)
+	if err != nil {
+		return false, err
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return false, err
+	}
+	if len(rows) != 1 {
+		return false, nil
+	}
+	return rightsStatusIsPublic(rows[0]["rights_status"]), nil
+}
+
+type searchRequest struct {
+	Query             string   `json:"query"`
+	Mode              string   `json:"mode"`
+	BookIDsFilter     []string `json:"book_ids_filter"`
+	PrintVerifiedOnly bool     `json:"print_verified_only"`
+	Limit             int      `json:"limit"`
+}
+
+type tantivySearchHit struct {
+	BookID          string `json:"book_id"`
+	EditionID       string `json:"edition_id"`
+	PassageID       string `json:"passage_id"`
+	VolumeNo        *int64 `json:"volume_no"`
+	PrintedPageNo   *int64 `json:"printed_page_no"`
+	BodyDisplay     string `json:"body_display"`
+	IsPrintVerified bool   `json:"is_print_verified"`
+}
+
+type tantivySearchOutput struct {
+	TotalHits int                `json:"total_hits"`
+	Hits      []tantivySearchHit `json:"hits"`
+}
+
+type searchResponse struct {
+	Mode      string              `json:"mode"`
+	TotalHits int                 `json:"total_hits"`
+	Hits      []searchResponseHit `json:"hits"`
+}
+
+type searchResponseHit struct {
+	BookID          string  `json:"book_id"`
+	EditionID       string  `json:"edition_id"`
+	PassageID       string  `json:"passage_id"`
+	VolumeNo        *int64  `json:"volume_no"`
+	PrintedPageNo   *int64  `json:"printed_page_no"`
+	Snippet         string  `json:"snippet"`
+	MarkOffsets     [][]int `json:"mark_offsets"`
+	IsPrintVerified bool    `json:"is_print_verified"`
+}
+
+func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string, printVerifiedOnly bool, limit int) (int, []searchResponseHit, error) {
+	request := searchRequest{
+		Query:             query,
+		Mode:              mode,
+		BookIDsFilter:     []string{},
+		PrintVerifiedOnly: printVerifiedOnly,
+		Limit:             limit,
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	cmd := exec.CommandContext(ctx, binary, "--index-dir", indexDir)
+	cmd.Stdin = strings.NewReader(string(payload))
+	output, err := cmd.Output()
+	if err != nil {
+		return 0, nil, err
+	}
+	var searchOutput tantivySearchOutput
+	if err := json.Unmarshal(output, &searchOutput); err != nil {
+		return 0, nil, err
+	}
+	hits := make([]searchResponseHit, 0, len(searchOutput.Hits))
+	for _, hit := range searchOutput.Hits {
+		hits = append(hits, searchResponseHit{
+			BookID:          hit.BookID,
+			EditionID:       hit.EditionID,
+			PassageID:       hit.PassageID,
+			VolumeNo:        hit.VolumeNo,
+			PrintedPageNo:   hit.PrintedPageNo,
+			Snippet:         hit.BodyDisplay,
+			MarkOffsets:     [][]int{},
+			IsPrintVerified: false,
+		})
+	}
+	return searchOutput.TotalHits, hits, nil
+}
 
 func querySQLiteJSON(ctx context.Context, dbPath, query string) (json.RawMessage, error) {
-	sqliteBin := "sqlite3"
-	if p, err := exec.LookPath("sqlite3"); err == nil {
-		sqliteBin = p
-	} else if _, err := os.Stat(`C:\Android\sdk\platform-tools\sqlite3.exe`); err == nil {
-		sqliteBin = `C:\Android\sdk\platform-tools\sqlite3.exe`
+	sqliteBin, err := resolveSQLiteBinary()
+	if err != nil {
+		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, sqliteBin, "-json", "-readonly", dbPath, query)
 	out, err := cmd.Output()
@@ -290,28 +585,18 @@ func querySQLiteJSON(ctx context.Context, dbPath, query string) (json.RawMessage
 	return json.RawMessage(trimmed), nil
 }
 
-// Normalizes Arabic/Urdu for Exact vs Broad search while keeping ہ (U+06C1),
-// ھ (U+06BE), and ة (U+0629) strictly distinct.
-func normalizeForSearch(s string, broad bool) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r == '\u0640' { // tatweel
-			continue
+func resolveSQLiteBinary() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("SQLITE3_BIN")); configured != "" {
+		path, err := exec.LookPath(configured)
+		if err != nil {
+			return "", fmt.Errorf("SQLITE3_BIN %q could not be resolved: %w", configured, err)
 		}
-		if broad {
-			if (r >= '\u064B' && r <= '\u065F') || r == '\u0670' {
-				continue
-			}
-			switch r {
-			case 'أ', 'إ', 'آ', 'ٱ':
-				r = 'ا'
-			case 'ى', 'ی':
-				r = 'ي'
-			case 'ک':
-				r = 'ك'
-			}
-		}
-		b.WriteRune(unicode.ToLower(r))
+		return path, nil
 	}
-	return b.String()
+
+	path, err := exec.LookPath("sqlite3")
+	if err != nil {
+		return "", fmt.Errorf("sqlite3 executable not found on PATH; set SQLITE3_BIN to its path: %w", err)
+	}
+	return path, nil
 }

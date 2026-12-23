@@ -50,10 +50,12 @@ func VerifyCanonicalManifest(
 	if env.Algorithm != "Ed25519" {
 		return errors.New("unsupported manifest signature algorithm")
 	}
-	if nowUnix > env.ExpiresAtUnix {
+	// expires_at is exclusive: a manifest is invalid at the exact expiry second.
+	if nowUnix >= env.ExpiresAtUnix {
 		return errors.New("manifest expired")
 	}
-	if env.ManifestVersion < highestVerifiedVersion {
+	// Refreshes must strictly advance the monotonic version, not merely match it.
+	if env.ManifestVersion <= highestVerifiedVersion {
 		return errors.New("manifest rollback rejected")
 	}
 	sum := sha256.Sum256(canonicalJSON)

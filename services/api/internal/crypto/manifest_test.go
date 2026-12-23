@@ -37,6 +37,12 @@ func TestVerifyCanonicalManifestAcceptsValidAndRejectsRollback(t *testing.T) {
 	if err := VerifyCanonicalManifest(payload, env, pub, 2500, 9); err == nil {
 		t.Fatalf("expected expired manifest rejection")
 	}
+	if err := VerifyCanonicalManifest(payload, env, pub, 2000, 9); err == nil {
+		t.Fatalf("expected manifest to be expired at the exact expiry second")
+	}
+	if err := VerifyCanonicalManifest(payload, env, pub, 1500, 10); err == nil {
+		t.Fatalf("expected equal manifest version to be rejected as non-advancing")
+	}
 
 	trusted := map[string]ed25519.PublicKey{"pub-2026-01": pub}
 	if err := VerifyCanonicalManifestWithTrustBundle(payload, env, trusted, map[string]bool{"pub-2026-01": true}, 1500, 9); err == nil {
