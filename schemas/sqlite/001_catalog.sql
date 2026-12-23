@@ -59,13 +59,25 @@ CREATE TABLE IF NOT EXISTS books (
   thumb_hash            TEXT NULL,
   db_compressed_bytes   INTEGER NULL,
   db_uncompressed_bytes INTEGER NULL,
+  db_zst_sha256         TEXT NULL,
   db_sha256             TEXT NULL,
   pdf_bytes             INTEGER NULL,
   pdf_sha256            TEXT NULL,
   source_library        TEXT NOT NULL,
+  source_hash           TEXT NULL,
   rights_status         TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
   is_hidden             INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
-  PRIMARY KEY (book_id, edition_id)
+  PRIMARY KEY (book_id, edition_id),
+  CHECK (
+    is_print_verified = 0
+    OR (
+      is_print_verified = 1
+      AND edition_label IS NOT NULL
+      AND publisher_id IS NOT NULL
+      AND source_hash IS NOT NULL
+      AND length(trim(source_hash)) > 0
+    )
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_books_cat_sort ON books(category_id, sort_key);
 CREATE INDEX IF NOT EXISTS idx_books_lang_fmt ON books(language, book_format);

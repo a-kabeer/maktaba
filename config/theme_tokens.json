@@ -78,7 +78,7 @@
     "urduNastaliq": {
       "fontFamily": "Mehr Nastaliq Web",
       "license": "SIL-OFL-1.1",
-      "deliveryMode": "on_demand_r2_font_pack",
+      "deliveryMode": "direct_bundled",
       "defaultSizeSp": 20,
       "lineHeightMultiplier": 2.05
     },

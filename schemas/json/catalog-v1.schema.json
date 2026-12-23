@@ -19,6 +19,7 @@
           "book_id",
           "edition_id",
           "version",
+          "category_id",
           "language",
           "book_format",
           "is_print_verified",
@@ -34,6 +35,74 @@
           "version": {
             "type": "integer",
             "minimum": 1
+          },
+          "category_id": {
+            "type": "string"
+          },
+          "title_ur": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_ar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_en": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "author_id",
+                "role"
+              ],
+              "properties": {
+                "author_id": {
+                  "type": "string"
+                },
+                "name_ur": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name_ar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name_en": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "role": {
+                  "enum": [
+                    "author",
+                    "editor_muhaqqiq",
+                    "translator",
+                    "commentator"
+                  ]
+                },
+                "century_hijri": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
           },
           "language": {
             "enum": [
@@ -53,6 +122,10 @@
           "is_print_verified": {
             "type": "boolean"
           },
+          "is_dictionary": {
+            "type": "boolean",
+            "default": false
+          },
           "edition_label": {
             "type": [
               "string",
@@ -64,6 +137,24 @@
               "string",
               "null"
             ]
+          },
+          "publisher_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "volume_count": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           },
           "source_hash": {
             "type": [
@@ -97,7 +188,8 @@
             ],
             "properties": {
               "object_key": {
-                "type": "string"
+                "type": "string",
+                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.db.zst"
               },
               "compressed_bytes": {
                 "type": "integer",
@@ -132,7 +224,8 @@
             ],
             "properties": {
               "object_key": {
-                "type": "string"
+                "type": "string",
+                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.pdf"
               },
               "bytes": {
                 "type": "integer",

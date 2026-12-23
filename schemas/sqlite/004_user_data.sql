@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS reading_progress (
   device_id     TEXT NOT NULL,
   revision      INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL,
+  deleted_at    TEXT NULL,
   sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
   PRIMARY KEY (book_id, edition_id)
 );
@@ -206,11 +207,13 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
 CREATE INDEX IF NOT EXISTS idx_rs_active ON reading_sessions(deleted_at, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS ignored_books (
-  book_id       TEXT PRIMARY KEY,
+  book_id       TEXT NOT NULL,
+  edition_id    TEXT NOT NULL,
   owner_user_id TEXT NULL,
   revision      INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL,
   deleted_at    TEXT NULL,
-  sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy'))
+  sync_state    TEXT NOT NULL CHECK (sync_state IN ('local_only','pending','synced','conflict','paused_by_privacy')),
+  PRIMARY KEY (book_id, edition_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ib_active ON ignored_books(deleted_at);

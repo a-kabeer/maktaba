@@ -22,6 +22,7 @@ E:\MaktabatulKabeer\
 │   ├── maktaba-ingest/       # Offline CLI converter, Zstd packer, manifest signer
 │   └── gen_theme_tokens.ps1  # Generates Dart, TS, and CSS theme token files
 ├── schemas/
+│   ├── postgres/             # Cloud PostgreSQL 16 LTS DDL (001_initial.sql)
 │   ├── sqlite/               # Catalog, book, local downloads, user data (zero FTS5)
 │   └── json/                 # Canonical JSON Schemas (catalog, content, rules, sync, tabs)
 └── docs/                     # ADR-001 v1.3, Frozen Functional SSOT (06–09), OpenAPI 3.1, audits & runbooks

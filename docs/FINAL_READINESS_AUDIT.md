@@ -1,27 +1,27 @@
-# Maktabatul Kabeer — Final Readiness Audit (Reconciled 2026-12-19)
+# Maktabatul Kabeer — Final Readiness Audit (Reconciled 2026-12-23)
 
-- **Active SSOT:** [ADR-001_v1.3_unified.md](ADR-001_v1.3_unified.md)
-- **Archived:** `docs/stage2/` (legacy reference only)
-- **Database Locked:** **PostgreSQL 16 LTS** (PG `18.7` references removed)
+- **Active SSOT:** [ADR-001_v1.3_unified.md](ADR-001_v1.3_unified.md) | **Milestone Tracker:** [PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)
+- **Archived:** `docs/archive/` (superseded `ADR-001 v1.2`, `stage2/`, and `2026-12-19` audit snapshot)
+- **Database Locked:** **PostgreSQL 16 LTS**
 - **Desktop PDF Locked:** **PDF.js (`pdfjs-dist`)**
 - **Fonts Locked:** Direct-bundled SIL OFL 1.1 (`Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter`; zero `Noto Nastaliq Urdu`, zero `Jameel Noori Nastaleeq`)
 - **Search Locked:** Rust **Tantivy** (`crates/tantivy-index`, fields `text_exact` / `text_broad`; zero SQLite FTS5)
 
-## 1. Live Verified Test Results (2026-12-19)
+## 1. Live Verified Test & Build Results (2026-12-23)
 
 | Component | Command | Result | State |
 | :--- | :--- | :--- | :---: |
-| **Go API (`services/api`)** | `go test -count=1 ./...` | **4/4 packages PASS** (`auth`, `crypto`, `storage`, `sync`) | `Unit-Verified` |
-| **Flutter Mobile (`apps/mobile`)** | `flutter test --no-pub -r compact` | **18/18 tests PASS** | `Unit-Verified` |
+| **Go API (`services/api`)** | `go test -count=1 ./...` + `go vet ./...` | **6/6 packages PASS** (`cmd/api`, `auth`, `config`, `crypto`, `storage`, `sync`); `go vet` PASS | `Unit-Verified` |
+| **Flutter Mobile (`apps/mobile`)** | `flutter analyze --no-pub` + `flutter test --no-pub -r compact` | **0 issues; 40/40 tests PASS** (Wave 1 `F-101`–`F-105`, FRB bridge, Phase 6 `M-06`/`M-07`) | `Unit-Verified` |
+| **Android `arm64-v8a` Debug APK** | `flutter build apk --debug --target-platform android-arm64 --no-pub` | **PASS** (`app-debug.apk`, `100.87 MB`, bundles `lib/arm64-v8a/libnative_bridge.so` `4.91 MB`, `libpdfium.so`, `libpdfrx.so`, 4 SIL OFL fonts) | `Scaffolded` *(device QA pending)* |
 | **Rust Workspace (`crates/`, `tools/`)** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3, `tantivy-index`: 3) | `Unit-Verified` |
-| **Desktop (`apps/desktop`)** | `npm run build` | PASS (prior verified build) | `Unit-Verified` |
-| **Web (`apps/web`)** | `npm run build` | PASS (prior verified build) | `Unit-Verified` |
+| **Desktop (`apps/desktop`)** | `npm run build` | PASS (verified `2026-12-22`) | `Unit-Verified` |
+| **Web (`apps/web`)** | `npm run build` | PASS (verified `2026-12-22`) | `Unit-Verified` |
 
 ## 2. Not Yet Production-Verified (Pending Before Launch)
 
-1. **Real Urdu Corpus Ingest:** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption — needs authorized unencrypted export (never bypass).
-2. **5 GB Mobile Benchmark & Physical Android QA:** Not yet executed on a real Android device.
-3. **Production Infra (Oracle A1 + Caddy TLS + Cloudflare R2):** Documented in `03_deployment_and_ops_runbook.md`, not yet provisioned.
-4. **Production Ed25519 Signing Keys & Secret Rotation:** Dev keys only; offline vault/HSM keys required before release.
-5. **Go API HTTP & Rust Tantivy Wiring (`TB-1` Implementation):** Wire `internal/auth`, `internal/sync`, `internal/account`, and Go-to-Rust Tantivy search integration to live PostgreSQL 16 against the completed `docs/openapi.yaml` contract.
-6. **Gate 1 End-to-End Verification:** Implement and verify crash-safe Guest-to-Single-Account migration (`F-115`) before activating cloud sync or Cloud Shelf writes in `v1.0`.
+1. **Mobile Wave 1 Closure (`M-02`, `M-03`, `M-06`, `M-07`):** Wire `F-110` annotations and `F-111` auto-resume sessions into Mobile Reader UI, complete remaining screen Urdu copy pass, and run physical Android device QA + 5 GB Gate E benchmark.
+2. **Real Urdu Corpus Ingest (`C-05`):** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption — needs authorized unencrypted export (never bypass).
+3. **Go API HTTP Wiring (`TB-1`):** Wire `internal/auth`, `internal/sync`, and `internal/account` handlers to live PostgreSQL 16 against `docs/openapi.yaml` (catalog, manifest, book detail, passages, and Go→Rust `maktaba-search` are already live-smoke-verified).
+4. **Gate 1 End-to-End Verification (`F-115`):** Implement and verify crash-safe Guest-to-Single-Account migration before activating cloud sync or Cloud Shelf writes in `v1.0`.
+5. **Production Infra & CI (`O-02`–`O-07`):** Confirm 8-job GitHub Actions CI green on remote, provision Oracle A1 + Caddy TLS + Cloudflare R2, configure off-DB HMAC DR scrubber + SMTP (`TB-3`), and generate offline production Ed25519 signing keys.

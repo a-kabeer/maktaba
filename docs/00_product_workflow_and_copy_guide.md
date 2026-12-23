@@ -27,6 +27,7 @@
 | `Refresh API status` | `دوبارہ جانچیں` |
 | `unicode` | `متن` |
 | `pdf_only` | `PDF` |
+| `pdf_with_toc_index` | `PDF` *(with navigable `فہرستِ مضامین`)* |
 | `hybrid_pdf_unicode` | `متن + PDF` |
 | `Format` | `قسم` |
 | `SQLite`, `Tantivy`, `Zstd`, `SHA-256`, `Ed25519` | *Never show in UI* |

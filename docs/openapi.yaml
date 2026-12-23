@@ -5,6 +5,8 @@ info:
   description: >
     Active API contract for Maktabatul Kabeer (com.maktabatulkabeer.app).
     Locked stack: Go net/http (:8082) + PostgreSQL 16 LTS + Rust Tantivy (invoked by Go API; zero separate Axum HTTP server).
+    Book artifact key convention: books/{book_id}/{edition_id}/v{version}/{book.db.zst|book.pdf}.
+    Composite-PK sync cursor convention: '{book_id}::{edition_id}' for library_item, reading_progress, and ignored_book.
     Local dev base URL: http://localhost:8082
 servers:
   - url: http://localhost:8082
@@ -46,23 +48,160 @@ components:
         details:
           type: object
           additionalProperties: true
+    SyncEntityType:
+      type: string
+      enum:
+        - bookmark
+        - note
+        - highlight
+        - reading_progress
+        - workspace
+        - workspace_item
+        - search_scope
+        - reading_session
+        - ignored_book
+        - library_item
     CatalogManifestEnvelope:
       type: object
-      required: [key_id, algorithm, manifest_version, published_at, expires_at, payload_sha256, signature_b64, catalog_object_key, catalog_zst_sha256, catalog_db_sha256]
+      required: [manifest, signature]
+      properties:
+        manifest: { $ref: "#/components/schemas/CatalogManifestPayload" }
+        signature: { $ref: "#/components/schemas/SignatureEnvelope" }
+    SignatureEnvelope:
+      type: object
+      required: [key_id, algorithm, manifest_version, published_at_unix, expires_at_unix, payload_sha256, signature_b64]
       properties:
         key_id: { type: string }
         algorithm: { type: string, const: Ed25519 }
         manifest_version: { type: integer, minimum: 1 }
-        published_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time }
-        payload_sha256: { type: string }
+        published_at_unix: { type: integer }
+        expires_at_unix: { type: integer }
+        payload_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         signature_b64: { type: string }
-        catalog_object_key: { type: string }
-        catalog_zst_sha256: { type: string }
-        catalog_db_sha256: { type: string }
-        revoked_key_ids:
+    DbArtifact:
+      type: object
+      required: [url, sha256_zst, sha256_raw, compressed_bytes, uncompressed_bytes]
+      properties:
+        url: { type: string }
+        sha256_zst: { type: string, pattern: '^[0-9a-f]{64}$' }
+        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$' }
+        compressed_bytes: { type: integer, minimum: 0 }
+        uncompressed_bytes: { type: integer, minimum: 0 }
+    PdfArtifact:
+      type: object
+      required: [url, sha256_raw, size_bytes, page_count]
+      properties:
+        url: { type: string }
+        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$' }
+        size_bytes: { type: integer, minimum: 0 }
+        page_count: { type: integer, minimum: 1 }
+    CatalogManifestBook:
+      type: object
+      required: [book_id, edition_id, version, book_format, is_print_verified, db_artifact, pdf_artifact]
+      properties:
+        book_id: { type: string }
+        edition_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        book_format: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] }
+        is_print_verified: { type: boolean, description: "Stored claim only; clients must verify detached signature and all AMD-02 provenance before displaying the badge." }
+        db_artifact:
+          oneOf:
+            - { $ref: "#/components/schemas/DbArtifact" }
+            - { type: "null" }
+        pdf_artifact:
+          oneOf:
+            - { $ref: "#/components/schemas/PdfArtifact" }
+            - { type: "null" }
+    CatalogManifestPayload:
+      type: object
+      required: [manifest_version, catalog_db, books]
+      properties:
+        manifest_version: { type: integer, minimum: 1 }
+        catalog_db: { $ref: "#/components/schemas/DbArtifact" }
+        books:
           type: array
-          items: { type: string }
+          items: { $ref: "#/components/schemas/CatalogManifestBook" }
+    TocNode:
+      type: object
+      required: [node_id, title, sort_order]
+      properties:
+        node_id: { type: string }
+        parent_id: { type: [string, "null"] }
+        title: { type: string }
+        start_passage_id: { type: [string, "null"] }
+        pdf_page_no: { type: [integer, "null"], minimum: 1 }
+        sort_order: { type: integer }
+    BookDetailResponse:
+      type: object
+      required: [book_id, edition_id, version, title, language, rtl_script, book_format, is_print_verified, rights_status, volume_count, toc_nodes]
+      properties:
+        book_id: { type: string }
+        edition_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        title: { type: string }
+        language: { type: string, enum: [ur, ar, en] }
+        rtl_script: { type: string }
+        book_format: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] }
+        is_print_verified: { type: boolean, description: "Fail-closed AMD-02 provenance result (all 6 conditions required)." }
+        edition_label: { type: [string, "null"] }
+        publisher_id: { type: [string, "null"] }
+        publisher_name: { type: [string, "null"] }
+        source_hash: { type: [string, "null"] }
+        rights_status: { type: string, enum: [public_domain, authorized_partner, open_license, restricted_hidden] }
+        volume_count: { type: integer, minimum: 1 }
+        page_count: { type: [integer, "null"], minimum: 1 }
+        pdf_object_key: { type: [string, "null"], description: "Relative key under /books/{objectKey}, e.g. {book_id}/{edition_id}/v{ver}/book.pdf" }
+        toc_nodes:
+          type: array
+          items: { $ref: "#/components/schemas/TocNode" }
+    PassageItem:
+      type: object
+      required: [passage_id, seq_no, body_display, content_json]
+      properties:
+        passage_id: { type: string }
+        seq_no: { type: integer }
+        toc_node_id: { type: [string, "null"] }
+        volume_no: { type: [integer, "null"] }
+        printed_page_no: { type: [integer, "null"] }
+        pdf_page_no: { type: [integer, "null"] }
+        body_display: { type: string }
+        content_json:
+          $ref: "../schemas/json/content_json.schema.json"
+    FootnoteItem:
+      type: object
+      required: [footnote_id, passage_id, marker_index, body_display, content_json]
+      properties:
+        footnote_id: { type: string }
+        passage_id: { type: string }
+        marker_index: { type: integer, minimum: 1 }
+        body_display: { type: string }
+        content_json:
+          $ref: "../schemas/json/content_json.schema.json"
+    PageMappingItem:
+      type: object
+      required: [pdf_edition_id, pdf_page_no]
+      properties:
+        pdf_edition_id: { type: string }
+        passage_id: { type: [string, "null"] }
+        volume_no: { type: [integer, "null"] }
+        printed_page_no: { type: [integer, "null"] }
+        pdf_page_no: { type: integer, minimum: 1 }
+    PassagePageResponse:
+      type: object
+      required: [book_id, edition_id, is_print_verified, passages, footnotes, page_mappings]
+      properties:
+        book_id: { type: string }
+        edition_id: { type: string }
+        is_print_verified: { type: boolean }
+        passages:
+          type: array
+          items: { $ref: "#/components/schemas/PassageItem" }
+        footnotes:
+          type: array
+          items: { $ref: "#/components/schemas/FootnoteItem" }
+        page_mappings:
+          type: array
+          items: { $ref: "#/components/schemas/PageMappingItem" }
     OtpRequestBody:
       type: object
       required: [email]
@@ -134,14 +273,16 @@ components:
         snapshot_revision: { type: integer, minimum: 0 }
         entity_types:
           type: array
-          items: { type: string }
+          items: { $ref: "#/components/schemas/SyncEntityType" }
     SnapshotPageResponse:
       type: object
       required: [snapshot_revision, entity_type, has_more, items]
       properties:
         snapshot_revision: { type: integer, minimum: 0 }
-        entity_type: { type: string }
-        next_after_id: { type: string }
+        entity_type: { $ref: "#/components/schemas/SyncEntityType" }
+        next_after_id:
+          type: [string, "null"]
+          description: "Keyset cursor: UUID string for single-PK entities; '{book_id}::{edition_id}' (PostgreSQL cursor_key) for library_item, reading_progress, and ignored_book."
         has_more: { type: boolean }
         items:
           type: array
@@ -156,6 +297,14 @@ components:
         wifi_only_default: { type: boolean, description: "v1.1 Smart Restore only" }
         auto_download_enabled: { type: boolean, description: "v1.1 Smart Restore only" }
         preferred_restore_format: { type: string, enum: [unicode, pdf, both], description: "v1.1 Smart Restore only" }
+    AccountExportStatusResponse:
+      type: object
+      required: [export_id, status]
+      properties:
+        export_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, ready, failed, expired] }
+        download_url: { type: [string, "null"], format: uri, description: "Time-limited signed download URL present when status == ready." }
+        expires_at: { type: [string, "null"], format: date-time }
     DeviceSummary:
       type: object
       required: [device_id, device_name, platform, last_seen_at]
@@ -166,6 +315,22 @@ components:
         last_seen_at: { type: string, format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
         is_current: { type: boolean }
+    DeviceDownloadHistoryBatch:
+      type: object
+      required: [device_id, items]
+      properties:
+        device_id: { type: string, format: uuid }
+        items:
+          type: array
+          items:
+            type: object
+            required: [book_id, edition_id, format, book_version, freshness_state]
+            properties:
+              book_id: { type: string }
+              edition_id: { type: string }
+              format: { type: string, enum: [unicode, pdf] }
+              book_version: { type: integer, minimum: 1 }
+              freshness_state: { type: string, enum: [installed_recent, installed_unconfirmed, stale_unknown, previously_downloaded] }
     SearchResponse:
       type: object
       required: [mode, total_hits, hits]
@@ -224,7 +389,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "../schemas/json/catalog-v1.schema.json"
+                $ref: "#/components/schemas/CatalogManifestPayload"
 
   /api/v1/catalog/manifest:
     get:
@@ -237,11 +402,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/CatalogManifestEnvelope"
 
+  /api/v1/books/{bookId}/{editionId}:
+    get:
+      summary: Web Reader book detail, fail-closed AMD-02 provenance, and TOC outline (Guest-accessible)
+      parameters:
+        - { name: bookId, in: path, required: true, schema: { type: string } }
+        - { name: editionId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Book metadata and TOC
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookDetailResponse" }
+        "404":
+          description: Book not found or restricted_hidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/v1/books/{bookId}/{editionId}/passages:
+    get:
+      summary: Web Reader passage slice with batch-loaded structured footnotes and verified page_mappings (Guest-accessible)
+      parameters:
+        - { name: bookId, in: path, required: true, schema: { type: string } }
+        - { name: editionId, in: path, required: true, schema: { type: string } }
+        - { name: passage_id, in: query, schema: { type: string } }
+        - { name: volume_no, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: printed_page_no, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pdf_page_no, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: Passages, batch-loaded footnotes, and page mappings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PassagePageResponse" }
+        "404":
+          description: Book or target passage/page not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
   /books/{objectKey}:
     get:
       summary: Download immutable versioned book artifact (.db.zst or .pdf) with HTTP Range + If-Range ETag validation
+      description: >
+        objectKey is the relative path under books/ (never double-prefixed with 'books/'),
+        e.g. '{book_id}/{edition_id}/v1/book.db.zst' or '{book_id}/{edition_id}/v1/book.pdf'.
       parameters:
-        - { name: objectKey, in: path, required: true, schema: { type: string } }
+        - { name: objectKey, in: path, required: true, schema: { type: string, example: "sample-ur-002/ed-1/v1/book.db.zst" } }
         - { name: Range, in: header, schema: { type: string, example: "bytes=1048576-" } }
         - { name: If-Range, in: header, schema: { type: string, description: "Persisted strong ETag for safe resume" } }
       responses:
@@ -398,13 +607,17 @@ paths:
 
   /api/v1/sync/snapshot/page:
     get:
-      summary: Fetch keyset-paginated snapshot page (revision <= snapshot_revision AND deleted_at IS NULL AND id > after_id)
+      summary: Fetch keyset-paginated snapshot page (revision <= snapshot_revision AND deleted_at IS NULL AND key > after_id)
+      description: >
+        For UUID-PK entities (bookmark, note, highlight, workspace, workspace_item, search_scope, reading_session),
+        key is 'id'. For composite-PK entities (library_item, reading_progress, ignored_book), key is PostgreSQL
+        generated 'cursor_key' ('{book_id}::{edition_id}').
       security:
         - BearerAuth: []
         - CookieAuth: []
       parameters:
         - { name: snapshot_revision, in: query, required: true, schema: { type: integer, minimum: 0 } }
-        - { name: entity_type, in: query, required: true, schema: { type: string } }
+        - { name: entity_type, in: query, required: true, schema: { $ref: "#/components/schemas/SyncEntityType" } }
         - { name: after_id, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:
@@ -415,6 +628,22 @@ paths:
               schema: { $ref: "#/components/schemas/SnapshotPageResponse" }
 
   /api/v1/account/preferences:
+    get:
+      summary: Retrieve current user privacy toggles (v1.0) and Smart Restore preferences (v1.1)
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      responses:
+        "200":
+          description: Current preferences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountPreferencesPatch" }
+        "401":
+          description: DEVICE_REVOKED or ACCOUNT_DELETED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
     patch:
       summary: Update per-user privacy toggles (v1.0) or Smart Restore preferences (v1.1)
       security:
@@ -462,6 +691,20 @@ paths:
       responses:
         "204": { description: Device revoked }
 
+  /api/v1/account/devices/download-history:
+    post:
+      summary: "[v1.1] Report local download freshness states for Smart Restore (only when remember_downloads_enabled is true)"
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceDownloadHistoryBatch" }
+      responses:
+        "204": { description: Download history recorded }
+
   /api/v1/account/export:
     post:
       summary: Request non-destructive user data export bundle (JSON/ZIP)
@@ -473,12 +716,27 @@ paths:
           description: Export queued
           content:
             application/json:
-              schema:
-                type: object
-                required: [export_id, status]
-                properties:
-                  export_id: { type: string, format: uuid }
-                  status: { type: string, enum: [queued, ready] }
+              schema: { $ref: "#/components/schemas/AccountExportStatusResponse" }
+
+  /api/v1/account/export/{exportId}:
+    get:
+      summary: Poll user data export status and obtain time-limited download URL once ready
+      security:
+        - BearerAuth: []
+        - CookieAuth: []
+      parameters:
+        - { name: exportId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Export status and optional signed download URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountExportStatusResponse" }
+        "404":
+          description: Export not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /api/v1/account:
     delete:

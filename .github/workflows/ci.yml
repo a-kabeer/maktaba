@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  api-contract:
+    name: API / OpenAPI Contract Conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check implemented book and search routes against OpenAPI paths
+        run: |
+          grep -Fq '  /api/v1/search:' docs/openapi.yaml
+          grep -Fq 'GET /api/v1/search' services/api/cmd/api/main.go
+          grep -Fq '  /api/v1/books/{bookId}/{editionId}:' docs/openapi.yaml
+          grep -Fq 'GET /api/v1/books/{book_id}/{edition_id}' services/api/cmd/api/main.go
+          grep -Fq '  /api/v1/books/{bookId}/{editionId}/passages:' docs/openapi.yaml
+          grep -Fq 'GET /api/v1/books/{book_id}/{edition_id}/passages' services/api/cmd/api/main.go
+          grep -Fq 'runTantivySearch' services/api/cmd/api/main.go
+
   go-api:
     name: Go API
     runs-on: ubuntu-latest
@@ -77,6 +92,62 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace
+
+  postgres-schema:
+    name: PostgreSQL DDL Conformance
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mk_ci
+          POSTGRES_PASSWORD: mk_ci_password
+          POSTGRES_DB: mk_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mk_ci -d mk_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require canonical DDL and executable migration to match
+        run: |
+          diff -u schemas/postgres/001_initial.sql services/api/migrations/0001_init.up.sql
+          ! grep -niE 'CREATE TABLE( IF NOT EXISTS)?[[:space:]]+deleted_user_ids' services/api/migrations/0001_init.up.sql
+      - name: Apply migration to PostgreSQL 16
+        env:
+          PGPASSWORD: mk_ci_password
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql -v ON_ERROR_STOP=1 -h localhost -U mk_ci -d mk_ci -f services/api/migrations/0001_init.up.sql
+      - name: Assert composite cursors and off-database deletion ledger policy
+        env:
+          PGPASSWORD: mk_ci_password
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U mk_ci -d mk_ci <<'SQL'
+          DO $$
+          DECLARE
+            target_table text;
+          BEGIN
+            FOREACH target_table IN ARRAY ARRAY['user_library_items', 'reading_progress', 'ignored_books'] LOOP
+              IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns AS c
+                WHERE c.table_schema = 'public' AND c.table_name = target_table AND c.column_name = 'cursor_key'
+              ) THEN
+                RAISE EXCEPTION 'missing generated cursor_key on %', target_table;
+              END IF;
+            END LOOP;
+            IF to_regclass('public.deleted_user_ids') IS NOT NULL THEN
+              RAISE EXCEPTION 'deleted_user_ids must remain in the off-database keyed HMAC ledger';
+            END IF;
+            IF to_regclass('public.account_exports') IS NULL THEN
+              RAISE EXCEPTION 'account_exports table is missing';
+            END IF;
+          END $$;
+          SQL
 
   compliance-gates:
     name: Compliance Guardrails

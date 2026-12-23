@@ -1,4 +1,4 @@
--- Maktabatul Kabeer: books/{book_id}/v{version}/book.db (opened mode=ro&immutable=1)
+-- Maktabatul Kabeer: books/{book_id}/{edition_id}/v{version}/book.db (opened mode=ro&immutable=1)
 -- Rev 1.3: Zero SQLite FTS5 tables; search & dictionary indexing via Rust Tantivy exclusively.
 PRAGMA foreign_keys = ON;
 
