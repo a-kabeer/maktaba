@@ -77,7 +77,8 @@ class CloudShelfRestoreController extends ChangeNotifier {
     this.concurrencyK = 2,
     this.indexOverheadAlpha = 0.75,
     this.osSafetyMarginBytes = 500 * 1024 * 1024,
-  }) : _availableFreeDiskBytes = availableFreeDiskBytes,
+  }) : _availableFreeDiskBytes =
+           availableFreeDiskBytes < 0 ? 0 : availableFreeDiskBytes,
        _installedKeys = Set<String>.from(installedBookKeys),
        _restoreExecutor = restoreExecutor ?? _defaultNoopExecutor;
 
@@ -155,8 +156,9 @@ class CloudShelfRestoreController extends ChangeNotifier {
   }
 
   void updateAvailableDiskBytes(int bytes) {
-    if (_availableFreeDiskBytes == bytes) return;
-    _availableFreeDiskBytes = bytes;
+    final sanitized = bytes < 0 ? 0 : bytes;
+    if (_availableFreeDiskBytes == sanitized) return;
+    _availableFreeDiskBytes = sanitized;
     if (hasEnoughDiskSpace) {
       _blockedByDiskGuard = false;
     }

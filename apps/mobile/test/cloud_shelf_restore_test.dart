@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maktabatul_kabeer/core/auth/auth_sync_api_client.dart';
 import 'package:maktabatul_kabeer/core/auth/secure_token_store.dart';
-import 'package:maktabatul_kabeer/core/storage/local_user_db.dart';
+import 'package:maktabatul_kabeer/core/migration/guest_migration_executor.dart';
 import 'package:maktabatul_kabeer/features/account/account_sync_controller.dart';
 import 'package:maktabatul_kabeer/features/shelf/cloud_shelf_panel.dart';
 import 'package:maktabatul_kabeer/features/shelf/cloud_shelf_restore_controller.dart';
