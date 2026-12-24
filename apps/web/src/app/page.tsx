@@ -3,9 +3,13 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Check, Copy, Search, ShieldCheck } from 'lucide-react';
-import { getApiHealth, getCatalog } from '../lib/api';
+import { getApiHealth, getBookDetail, getVerifiedCatalogManifest } from '../lib/api';
+import { evaluateAmd02PrintVerification } from '../lib/amd02';
 
-const BOOK_PREVIEWS: Record<string, { title: string; author: string; lang: 'ar' | 'ur'; excerpt: string; vol: number; page: number }> = {
+const BOOK_PREVIEWS: Record<
+  string,
+  { title: string; author: string; lang: 'ar' | 'ur'; excerpt: string; vol: number; page: number }
+> = {
   'sample-ar-001': {
     title: 'مختصر الحديث التجريبي',
     author: 'المؤلف التجريبي',
@@ -49,12 +53,15 @@ export default function HomePage() {
   });
 
   const catalog = useQuery({
-    queryKey: ['web-catalog'],
-    queryFn: getCatalog,
+    queryKey: ['web-verified-catalog'],
+    queryFn: getVerifiedCatalogManifest,
     retry: 1,
   });
 
-  const books = (catalog.data?.books ?? []).filter((b) => {
+  const catalogBooks = catalog.data?.manifest.books ?? [];
+  const manifestSignatureVerified = Boolean(catalog.data?.manifestSignatureVerified);
+
+  const books = catalogBooks.filter((b) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
     const meta = BOOK_PREVIEWS[b.book_id];
@@ -66,14 +73,35 @@ export default function HomePage() {
     );
   });
 
-  const activeBook = catalog.data?.books.find((b) => b.book_id === selectedId) ?? books[0];
-  const activeMeta = (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ar-001'];
-  // The current catalog response lacks verified signature, edition, publisher,
-  // and source-hash evidence. Keep AMD-02 fail-closed until that is verified.
-  const activeVerified = false;
+  const activeBook = catalogBooks.find((b) => b.book_id === selectedId) ?? books[0];
+  const activeMeta =
+    (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ar-001'];
+
+  const activeBookDetail = useQuery({
+    queryKey: ['web-book-detail', activeBook?.book_id, activeBook?.edition_id],
+    queryFn: () => getBookDetail(activeBook!.book_id, activeBook!.edition_id),
+    enabled: Boolean(activeBook?.book_id && activeBook?.edition_id),
+    retry: 1,
+  });
+
+  const activeAttestation = evaluateAmd02PrintVerification({
+    manifestSignatureVerified,
+    catalogIsPrintVerified: Boolean(activeBook?.is_print_verified),
+    bookMetaIsPrintVerified: Boolean(activeBookDetail.data?.is_print_verified),
+    catalogBookId: activeBook?.book_id,
+    catalogEditionId: activeBook?.edition_id,
+    bookMetaBookId: activeBookDetail.data?.book_id ?? null,
+    bookMetaEditionId: activeBookDetail.data?.edition_id ?? null,
+    editionLabel: activeBookDetail.data?.edition_label ?? null,
+    publisherId: activeBookDetail.data?.publisher_id ?? null,
+    sourceHash: activeBookDetail.data?.source_hash ?? null,
+  });
+
+  const activeVerified = activeAttestation.verified;
 
   const copyHawala = async () => {
-    const citation = `${activeMeta.excerpt} — ${activeMeta.title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
+    const title = activeBookDetail.data?.title ?? activeMeta.title;
+    const citation = `${activeMeta.excerpt} — ${title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
     try {
       await navigator.clipboard.writeText(citation);
     } catch {
@@ -141,8 +169,8 @@ export default function HomePage() {
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
           {books.map((b) => {
             const meta = BOOK_PREVIEWS[b.book_id];
-            const verified = false;
             const selected = b.book_id === activeBook?.book_id;
+            const verified = selected && activeVerified;
             return (
               <li
                 key={b.book_id}
@@ -174,9 +202,14 @@ export default function HomePage() {
 
       <section style={{ padding: 20, backgroundColor: 'var(--mk-surface)', borderRadius: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20 }}>
-            {activeMeta.title}
-          </strong>
+          <div>
+            <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20, display: 'block' }}>
+              {activeBookDetail.data?.title ?? activeMeta.title}
+            </strong>
+            <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, opacity: 0.8 }}>
+              {activeMeta.author} · {activeAttestation.badgeLabelUr}
+            </span>
+          </div>
           <button
             type="button"
             onClick={copyHawala}
