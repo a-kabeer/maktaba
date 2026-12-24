@@ -1,7 +1,22 @@
 import { z } from 'zod';
+import {
+  MonotonicManifestVersionStore,
+  parseTrustBundleFromEnv,
+  verifySignedCatalogManifest,
+  type ManifestVerificationResult,
+} from './amd02';
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8082';
+
+export const MANIFEST_TRUST_BUNDLE = parseTrustBundleFromEnv(
+  import.meta.env.VITE_MANIFEST_TRUST_BUNDLE,
+);
+
+const manifestVersionStore = new MonotonicManifestVersionStore(
+  0,
+  'mk_desktop_highest_verified_manifest_version',
+);
 
 export const HealthResponseSchema = z.object({
   status: z.enum(['ok', 'degraded']),
@@ -73,12 +88,58 @@ export const SignedCatalogManifestSchema = z.object({
   signature: SignatureEnvelopeSchema,
 });
 
-export async function fetchSignedCatalogManifest(): Promise<z.infer<typeof SignedCatalogManifestSchema>> {
+export type SignedCatalogManifest = z.infer<typeof SignedCatalogManifestSchema>;
+
+export interface VerifiedCatalogResult {
+  manifest: CatalogManifest;
+  manifestSignatureVerified: boolean;
+  verification: ManifestVerificationResult | null;
+}
+
+export async function fetchSignedCatalogManifest(): Promise<SignedCatalogManifest> {
   const res = await fetch(`${API_BASE_URL}/api/v1/catalog/manifest`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`Signed manifest API returned HTTP ${res.status}`);
   return SignedCatalogManifestSchema.parse(await res.json());
+}
+
+/**
+ * Fetches `/api/v1/catalog/manifest` and verifies RFC 8785 JCS + Ed25519 against
+ * the configured trust bundle and monotonic version store. Falls back to
+ * `/api/v1/catalog` with `manifestSignatureVerified: false` (strictly fail-closed)
+ * if the signed endpoint is unavailable.
+ */
+export async function fetchVerifiedCatalogManifest(): Promise<VerifiedCatalogResult> {
+  try {
+    const signed = await fetchSignedCatalogManifest();
+    const highest = manifestVersionStore.getHighestVerifiedVersion();
+    const verification = await verifySignedCatalogManifest(
+      signed,
+      MANIFEST_TRUST_BUNDLE,
+      { highestVerifiedVersion: highest },
+    );
+    if (verification.verified) {
+      manifestVersionStore.recordVerifiedVersion(verification.manifestVersion);
+      return {
+        manifest: signed.manifest,
+        manifestSignatureVerified: true,
+        verification,
+      };
+    }
+    return {
+      manifest: signed.manifest,
+      manifestSignatureVerified: false,
+      verification,
+    };
+  } catch {
+    const manifest = await fetchCatalog();
+    return {
+      manifest,
+      manifestSignatureVerified: false,
+      verification: null,
+    };
+  }
 }
 
 export const BookDetailResponseSchema = z.object({
@@ -98,14 +159,16 @@ export const BookDetailResponseSchema = z.object({
   volume_count: z.number(),
   page_count: z.number().nullable(),
   pdf_object_key: z.string().nullable(),
-  toc_nodes: z.array(z.object({
-    node_id: z.string(),
-    parent_id: z.string().nullable(),
-    title: z.string(),
-    start_passage_id: z.string().nullable(),
-    pdf_page_no: z.number().nullable(),
-    sort_order: z.number(),
-  })),
+  toc_nodes: z.array(
+    z.object({
+      node_id: z.string(),
+      parent_id: z.string().nullable(),
+      title: z.string(),
+      start_passage_id: z.string().nullable(),
+      pdf_page_no: z.number().nullable(),
+      sort_order: z.number(),
+    }),
+  ),
 });
 
 export type BookDetailResponse = z.infer<typeof BookDetailResponseSchema>;
@@ -161,13 +224,15 @@ export const BookPassagesResponseSchema = z.object({
       content_json: z.unknown(),
     }),
   ),
-  page_mappings: z.array(z.object({
-    pdf_edition_id: z.string(),
-    passage_id: z.string().nullable(),
-    volume_no: z.number().nullable(),
-    printed_page_no: z.number().nullable(),
-    pdf_page_no: z.number(),
-  })),
+  page_mappings: z.array(
+    z.object({
+      pdf_edition_id: z.string(),
+      passage_id: z.string().nullable(),
+      volume_no: z.number().nullable(),
+      printed_page_no: z.number().nullable(),
+      pdf_page_no: z.number(),
+    }),
+  ),
 });
 
 export type BookPassagesResponse = z.infer<typeof BookPassagesResponseSchema>;

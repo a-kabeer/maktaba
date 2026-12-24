@@ -7,7 +7,14 @@ import {
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { BookOpen, Copy, Check, Library, PenLine, RefreshCw, Search } from 'lucide-react';
 import { themeTokens, type ThemePaletteName } from './theme/theme_tokens.g';
-import { fetchApiHealth, fetchBookDetail, fetchBookPassages, fetchCatalog, type BookRow } from './lib/api';
+import {
+  fetchApiHealth,
+  fetchBookDetail,
+  fetchBookPassages,
+  fetchVerifiedCatalogManifest,
+  type BookRow,
+} from './lib/api';
+import { evaluateAmd02PrintVerification } from './lib/amd02';
 import { configureLocalPdfWorker } from './lib/pdfWorker';
 import { CatalogTable } from './components/CatalogTable';
 import { NotesEditor } from './components/NotesEditor';
@@ -42,12 +49,11 @@ const BOOK_METADATA: Record<string, BookPreview> = {
   },
 };
 
-function formatHawala(book: BookRow, meta: BookPreview): string {
-  const verified = book.isPrintVerified && book.hasProvenance;
+function formatHawala(verified: boolean, meta: BookPreview, titleOverride?: string): string {
   const parts = [
     meta.excerpt,
     '—',
-    meta.title,
+    titleOverride ?? meta.title,
     `(${meta.author})`,
     `ج ${meta.volumeNo}`,
     `ص ${meta.printedPageNo}`,
@@ -61,27 +67,36 @@ function formatHawala(book: BookRow, meta: BookPreview): string {
 interface WorkspaceContextValue {
   theme: ThemePaletteName;
   selectedBook: BookRow | null;
+  manifestSignatureVerified: boolean;
   onSelectBook: (book: BookRow) => void;
+  onManifestVerificationChange: (verified: boolean) => void;
 }
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue>({
   theme: 'light',
   selectedBook: null,
+  manifestSignatureVerified: false,
   onSelectBook: () => {},
+  onManifestVerificationChange: () => {},
 });
 
 function LibraryPanel() {
-  const { theme, selectedBook, onSelectBook } = React.useContext(WorkspaceContext);
+  const { theme, selectedBook, onSelectBook, onManifestVerificationChange } =
+    React.useContext(WorkspaceContext);
   const palette = themeTokens.palettes[theme];
   const [searchQuery, setSearchQuery] = useState('');
 
   const catalog = useQuery({
-    queryKey: ['catalog'],
-    queryFn: fetchCatalog,
+    queryKey: ['verified-catalog'],
+    queryFn: fetchVerifiedCatalogManifest,
     retry: 1,
   });
 
-  const allRows: BookRow[] = (catalog.data?.books ?? []).map((b) => {
+  useEffect(() => {
+    onManifestVerificationChange(Boolean(catalog.data?.manifestSignatureVerified));
+  }, [catalog.data?.manifestSignatureVerified, onManifestVerificationChange]);
+
+  const allRows: BookRow[] = (catalog.data?.manifest.books ?? []).map((b) => {
     const meta = BOOK_METADATA[b.book_id] ?? {
       title: b.book_id,
       author: b.edition_id,
@@ -95,9 +110,7 @@ function LibraryPanel() {
       language: meta.language,
       bookFormat: b.book_format,
       isPrintVerified: b.is_print_verified,
-      // The catalog response currently carries artifact hashes only. AMD-02 also
-      // requires a verified signature, edition, publisher, and source hash.
-      // Fail closed until the API exposes and this client verifies all evidence.
+      // List rows stay fail-closed until book detail provenance is verified in ReaderPanel.
       hasProvenance: false,
     };
   });
@@ -136,8 +149,8 @@ function LibraryPanel() {
         <Search size={14} color={palette.textSecondary} />
         <input
           type="search"
-          aria-label="Search catalog"
-          placeholder="Search title, author, or language…"
+          aria-label="کتابیں تلاش کریں"
+          placeholder="کتاب، مصنف یا زبان تلاش کریں…"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={{
@@ -179,7 +192,7 @@ function LibraryPanel() {
 }
 
 function ReaderPanel() {
-  const { theme, selectedBook } = React.useContext(WorkspaceContext);
+  const { theme, selectedBook, manifestSignatureVerified } = React.useContext(WorkspaceContext);
   const palette = themeTokens.palettes[theme];
   const [copied, setCopied] = useState(false);
 
@@ -196,7 +209,6 @@ function ReaderPanel() {
     isPrintVerified: false,
     hasProvenance: false,
   };
-  const verified = activeBook.isPrintVerified && activeBook.hasProvenance;
 
   const bookData = useQuery({
     queryKey: ['book-detail', activeBook.bookId, activeBook.editionId],
@@ -210,11 +222,24 @@ function ReaderPanel() {
     retry: 1,
   });
 
+  const attestation = evaluateAmd02PrintVerification({
+    manifestSignatureVerified,
+    catalogIsPrintVerified: activeBook.isPrintVerified,
+    bookMetaIsPrintVerified: Boolean(bookData.data?.is_print_verified),
+    catalogBookId: activeBook.bookId,
+    catalogEditionId: activeBook.editionId,
+    bookMetaBookId: bookData.data?.book_id ?? null,
+    bookMetaEditionId: bookData.data?.edition_id ?? null,
+    editionLabel: bookData.data?.edition_label ?? null,
+    publisherId: bookData.data?.publisher_id ?? null,
+    sourceHash: bookData.data?.source_hash ?? null,
+  });
+
   const livePassages = passageData.data?.passages ?? [];
   const liveFootnotes = passageData.data?.footnotes ?? [];
 
   const handleCopyCitation = async () => {
-    const hawala = formatHawala(activeBook, meta);
+    const hawala = formatHawala(attestation.verified, meta, bookData.data?.title);
     try {
       await navigator.clipboard.writeText(hawala);
     } catch {
@@ -251,7 +276,7 @@ function ReaderPanel() {
             {bookData.data?.title ?? meta.title}
           </div>
           <div style={{ fontSize: 12, color: palette.textSecondary, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
-            {meta.author} · {verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}
+            {meta.author} · {attestation.badgeLabelUr}
           </div>
         </div>
         <button
@@ -364,6 +389,7 @@ const components: Record<string, React.FC<IDockviewPanelProps>> = {
 function WorkspaceShell() {
   const [theme, setTheme] = useState<ThemePaletteName>('light');
   const [selectedBook, setSelectedBook] = useState<BookRow | null>(null);
+  const [manifestSignatureVerified, setManifestSignatureVerified] = useState(false);
   const palette = themeTokens.palettes[theme];
 
   useEffect(() => {
@@ -385,25 +411,31 @@ function WorkspaceShell() {
     const libraryPanel = event.api.addPanel({
       id: 'library',
       component: 'library',
-      title: 'Library',
+      title: 'کتب خانہ',
     });
     const readerPanel = event.api.addPanel({
       id: 'reader',
       component: 'reader',
-      title: 'Reader',
+      title: 'مطالعہ',
       position: { referencePanel: libraryPanel, direction: 'right' },
     });
     event.api.addPanel({
       id: 'notes',
       component: 'notes',
-      title: 'Notes',
+      title: 'نوٹس',
       position: { referencePanel: readerPanel, direction: 'right' },
     });
   };
 
   return (
     <WorkspaceContext.Provider
-      value={{ theme, selectedBook, onSelectBook: setSelectedBook }}
+      value={{
+        theme,
+        selectedBook,
+        manifestSignatureVerified,
+        onSelectBook: setSelectedBook,
+        onManifestVerificationChange: setManifestSignatureVerified,
+      }}
     >
       <div
         style={{
@@ -461,7 +493,7 @@ function WorkspaceShell() {
             <Library size={14} />
             <PenLine size={14} />
             <select
-              aria-label="Theme"
+              aria-label="تھیم"
               value={theme}
               onChange={(e) => setTheme(e.target.value as ThemePaletteName)}
               style={{
