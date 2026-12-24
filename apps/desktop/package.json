@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/tauriBridge.test.mjs tests/localPersistence.test.mjs",
+    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/tauriBridge.test.mjs tests/localPersistence.test.mjs tests/noteLanguage.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
