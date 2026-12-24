@@ -1,0 +1,102 @@
+# Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
+
+Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+
+This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
+
+---
+
+## 1. `M-03` — Physical Android Device QA (Zero Emulator)
+
+> **Requirement:** Execute on a real physical Android (`arm64-v8a`) device — never mark `M-03` complete from emulator-only runs.
+
+### Build & Install Commands
+```powershell
+cd E:\MaktabatulKabeer\apps\mobile
+flutter build apk --release --target-platform android-arm64 --no-pub
+adb devices
+adb install -r build\app\outputs\flutter-apk\app-release.apk
+```
+
+### Mandatory Verification Matrix
+| # | Check | Pass Criteria | Result |
+| :-: | :--- | :--- | :-: |
+| 1 | Cold launch & RTL shell | App launches in Urdu (`ur`) RTL with 4 bottom tabs and zero technical jargon (`SQLite`, `Tantivy`, `SHA-256`, `Ed25519` never visible) | `[ ]` |
+| 2 | Offline Nastaliq typography | `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, and `Inter` render cleanly in Airplane Mode (zero network calls) | `[ ]` |
+| 3 | FRB Tantivy native search | Exact search for `گھر` does **not** match `گر`; Broad mode still keeps `ہ` / `ھ` / `ة` distinct | `[ ]` |
+| 4 | `pdfrx` scroll & RAM DPI cap | Smooth PDF scrolling; low-RAM (`<= 3 GB`) devices cap render DPI at `150`, higher-RAM (`> 3 GB`) at `300` | `[ ]` |
+| 5 | Local annotations & auto-resume | Create bookmark, note, highlight, and scroll progress → force-close app → reopen → session and annotations restore cleanly | `[ ]` |
+| 6 | Gate E 5 GB benchmark | Measure disk headroom (`RequiredFreeDiskBytes(S, K)`) and Tantivy warm query latency on 5 GB corpus | `[ ]` |
+
+---
+
+## 2. `C-05` — Authorized Real Urdu Corpus Ingest
+
+> **Strict Legal & Security Rule:** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption. **Never** reverse-engineer or bypass encryption. Ingest only from an **authorized unencrypted export** on an offline workstation (zero network, zero R2 credentials).
+
+```powershell
+cd E:\MaktabatulKabeer
+cargo run --release -p maktaba-ingest -- ingest `
+  --input "<path-to-authorized-unencrypted-export>" `
+  --book-id "<book_id>" `
+  --edition-id "<edition_id>" `
+  --version 1 `
+  --output "services\api\data"
+```
+
+### Sign-Off Checks
+- `[ ]` Every packed `book.db` passes `PRAGMA quick_check == "ok"` and contains zero SQLite `FTS5` tables.
+- `[ ]` Dual SHA-256 (`zst_sha256` and `db_sha256`) recorded in `manifests/catalog-v1.json`.
+- `[ ]` `is_print_verified: true` set **only** when all 6 AMD-02 provenance conditions (`edition_label`, `publisher_id`, `source_hash`, matching `book_id`/`edition_id`, signed manifest) are satisfied.
+- `[ ]` `maktaba-search` binary rebuilt and verified against the new Tantivy index before cutover.
+
+---
+
+## 3. `O-03` & `O-04` — Oracle Cloud A1 (`Caddy` TLS) + Cloudflare R2 Provisioning
+
+Production Compose, Caddyfile, and environment templates live in `infra/prod/`:
+- `infra/prod/docker-compose.prod.yml`
+- `infra/prod/Caddyfile`
+- `infra/prod/.env.prod.example`
+
+### Provisioning Steps
+1. **Oracle Cloud Always Free A1 (ARM64, 2 OCPU / 12 GB RAM):**
+   - Open ports `80/tcp` and `443/tcp` (and `443/udp` for HTTP/3); keep PostgreSQL `5432` strictly internal to Docker network.
+   - Copy `infra/prod/.env.prod.example` → `infra/prod/.env.prod` and populate real secrets (`chmod 600 infra/prod/.env.prod`).
+   - Run:
+     ```bash
+     docker compose -f infra/prod/docker-compose.prod.yml --env-file infra/prod/.env.prod up -d --build
+     curl -fsS https://<API_DOMAIN>/health
+     ```
+2. **Cloudflare R2 (`O-04`):**
+   - Create immutable artifact bucket (`maktabatul-kabeer-books`) with key layout `books/{book_id}/{edition_id}/v{version}/{book.db.zst|book.pdf}` and `Cache-Control: public, max-age=31536000, immutable`.
+   - Verify HTTP `Range` + `If-Range` strong `ETag` (`206 Partial Content` / `412 Precondition Failed`).
+   - Create separate private backup bucket (`maktabatul-kabeer-backups`) for `O-05`.
+
+---
+
+## 4. `O-05` — Automated Encrypted PostgreSQL Backups & Off-DB DR Scrubber Drill
+
+Use `infra/prod/scripts/backup_and_scrub.sh`:
+```bash
+# Daily cron (02:00 UTC)
+set -a && source infra/prod/.env.prod && set +a
+./infra/prod/scripts/backup_and_scrub.sh backup
+
+# Monthly DR restore & off-DB HMAC scrubber verification
+./infra/prod/scripts/backup_and_scrub.sh verify-restore \
+  /srv/maktaba/backups/maktaba_pg16_<STAMP>.sql.age \
+  /secure-offline/age-identity.txt \
+  /srv/maktaba/tombstones/deleted_user_hmacs.txt
+```
+- `[ ]` Confirm encrypted `.sql.age` + `.sha256` upload to R2 backup bucket.
+- `[ ]` Confirm `verify-restore` restores all 20 canonical public tables and scrubs deleted-account HMACs without resurrecting deleted users.
+
+---
+
+## 5. `O-06` — Production Ed25519 Signing Keys & Secret Rotation
+
+- `[ ]` Generate offline production Ed25519 manifest signing keypair on an air-gapped machine; store private key in offline hardware/vault backup (never on the API server).
+- `[ ]` Embed production public key + `kid` in client trust bundles (`apps/mobile`, `apps/desktop`, `apps/web`).
+- `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
+- `[ ]` Verify key rollover (`kid` overlap window) and revocation list (`revoked_key_ids`) fail-closed behavior before `O-07` store submission.

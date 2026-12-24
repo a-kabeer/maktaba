@@ -1,0 +1,23 @@
+# Production Caddy Reverse Proxy (`O-03`)
+# Automatic HTTPS/TLS via Let's Encrypt for {$API_DOMAIN}.
+{$API_DOMAIN} {
+  encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+    -Server
+  }
+
+  request_body {
+    max_size 10MB
+  }
+
+  reverse_proxy api:8082 {
+    health_uri /health
+    health_interval 15s
+    health_timeout 5s
+  }
+}

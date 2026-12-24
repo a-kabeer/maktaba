@@ -8,8 +8,8 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 
 ---
 
-## Live Verified Test Baseline (2026-12-21)
-| Suite | Command | Live Result |
+## Live Verified Baseline (2026-12-21)
+| Suite / Check | Command | Live Result |
 | :--- | :--- | :--- |
 | **Go API** | `go test -count=1 ./...` (`services/api`) | **4/4 packages PASS** (`auth`, `crypto`, `storage`, `sync`) |
 | **Flutter Mobile** | `flutter test --no-pub -r compact` (`apps/mobile`) | **31/31 tests PASS** (`flutter analyze --no-pub`: 0 issues) |
@@ -51,6 +51,8 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | **GitHub Actions CI (PR #25)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51519447046`, HEAD `5ca418f`, squash-merged to `main` as `f080271`) | **8/8 jobs PASS** (`Web (Next.js)` with universal deep-link reader `/b/[bookId]/v/[vol]/p/[page]`, `B-05` passages API wiring & `apps/web/tests/reader.test.mjs`, `Desktop (Vite + React)`, `Go API`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)`, `Rust Workspace`) |
 | **GitHub Actions CI (PR #26)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51521355107`, HEAD `1ee99b7`, squash-merged to `main` as `fc7c81c`) | **8/8 jobs PASS** (`Rust Workspace` including `crates/desktop-core` signed manifests/AMD-02, Tantivy search/dictionary & `004_user_data.sql` `LocalUserStore` with `db_identity` isolation, `Desktop (Vite + React)` with `apps/desktop/src-tauri/` Tauri 2 shell, `tauriBridge.ts` & `tauriBridge.test.mjs`, `Web (Next.js)`, `Go API`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)`) |
 | **GitHub Actions CI (PR #27)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51525499111`, HEAD `795a4c0`, squash-merged to `main` as `88b7a01`) | **8/8 jobs PASS** (`Desktop (Vite + React)` wiring `apps/desktop/src/` to `tauriBridge.ts` via `DesktopLocalRepository` (`localPersistence.ts`), Urdu-first `NotesPanel.tsx`, bookmarks/notes/progress/autosave sessions/ignored books & `localPersistence.test.mjs`, `Web (Next.js)`, `Go API`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)`, `Rust Workspace`) |
+| **GitHub Actions CI (PR #29)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (squash-merged to `main` as `7bf6631`) | **8/8 jobs PASS** (`Go API` `TB-1` PostgreSQL 16 persistence cutover in `services/api/internal/pgstore` for Auth OTP/refresh/devices & Sync push/pull/snapshot, `PostgreSQL DDL Conformance`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `Rust Workspace`, `Desktop (Vite + React)`, `Web (Next.js)`, `Mobile (Flutter)`) |
+| **GitHub Actions CI (PR #30)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51536754811`, HEAD `b81ecea`, squash-merged to `main` as `e8792e4`) | **8/8 jobs PASS** (`Gate 1` / `F-115` crash-safe Guest-to-Account migration & `AUTHENTICATED_LOCAL_ONLY` isolation in `apps/mobile` (`guest_migration_executor.dart`, `gate1_guest_migration_test.dart`) & `crates/desktop-core` (`migration.rs`), `Mobile (Flutter)`, `Rust Workspace`, `Go API`, `PostgreSQL DDL Conformance`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `Desktop (Vite + React)`, `Web (Next.js)`) |
 
 ---
 
@@ -76,14 +78,14 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | C-02 | RFC 8785 JCS + Ed25519 manifest signing (`crates/crypto-jcs`) | ✅ Unit-Verified | `AMD-02` `is_print_verified` enforced |
 | C-03 | Rust Tantivy search & dictionary index (`crates/tantivy-index`) | ✅ Unit-Verified | Rust `maktaba-search` CLI reads the persisted index; metadata fields stored; zero SQLite FTS5 |
 | C-04 | End-to-end synthetic vertical slice (`sample-ar-001`, `sample-ur-002`) | ✅ Unit-Verified | Verified `<3 ms` cold, `<0.2 ms` warm |
-| C-05 | Bulk real Urdu corpus ingest | ⛔ Blocked | `E:\جبرئیل\MaktabaJibreel.mdbx` is RC4-encrypted; needs authorized unencrypted export |
+| C-05 | Bulk real Urdu corpus ingest | ⛔ Blocked | `E:\جبرئیل\MaktabaJibreel.mdbx` is RC4-encrypted; needs authorized unencrypted export (runbook in `docs/10_release_readiness_and_device_qa.md`) |
 
 ## 3. Backend API, Auth & Sync (`services/api`)
 | ID | Task | Status | Commit / Note |
 | :--- | :--- | :---: | :--- |
 | B-01 | Local Docker PostgreSQL 16 (`:5433 -> 5432`) & Go API (`:8082`) | ✅ Unit-Verified | `/health`, `/api/v1/catalog`, `/api/v1/catalog/manifest`, `/books/...` |
-| B-02 | Hardened OTP auth & rotating opaque refresh tokens (`internal/auth`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/auth/otp/request`, `/otp/verify`, `/token/refresh`, `/logout`, `/account/devices*`) with Ed25519 JWTs, web `HttpOnly` cookies & `httptest` suite (PR #24 merged `b055116`); PostgreSQL persistence cutover pending |
-| B-03 | Per-user revision sync engine (`internal/sync`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/sync/push`, `/pull`, `/snapshot/init`, `/snapshot/page`) with conflict copies, `410 RESYNC_REQUIRED`, device revocation & `httptest` suite (PR #24 merged `b055116`); PostgreSQL persistence cutover pending |
+| B-02 | Hardened OTP auth & rotating opaque refresh tokens (`internal/auth`, `internal/pgstore`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/auth/otp/request`, `/otp/verify`, `/token/refresh`, `/logout`, `/account/devices*`) with Ed25519 JWTs, web `HttpOnly` cookies (PR #24 `b055116`), and PostgreSQL 16 persistence cutover (`pgstore`, PR #29 merged `7bf6631`) |
+| B-03 | Per-user revision sync engine (`internal/sync`, `internal/pgstore`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/sync/push`, `/pull`, `/snapshot/init`, `/snapshot/page`) with conflict copies, `410 RESYNC_REQUIRED`, device revocation (PR #24 `b055116`), and PostgreSQL 16 persistence cutover (`pgstore`, PR #29 merged `7bf6631`) |
 | B-04 | Go `/api/v1/search` → Rust Tantivy executable | ✅ Unit-Verified | Removed SQLite passage scan; exact `total_hits`; requires matching `TANTIVY_SEARCH_BIN` and `TANTIVY_INDEX_DIR`; verified-only filter is fail-closed pending AMD-02 verification |
 | B-05 | Edition-scoped book detail and passage APIs | 🏗️ Scaffolded | OpenAPI-aligned routes, edition/version lookup, rights fail-closed, structured TOC/passages/footnotes/page mappings; live HTTP smoke passes with isolated synthetic public fixture; SQLite CLI is packaged in the API image and configurable via `SQLITE3_BIN` for local runs; Web Reader `/b/[bookId]/v/[vol]/p/[page]` wired to `/passages` & book detail in PR #25 (`f080271`) |
 
@@ -102,8 +104,9 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | W-04 | Web universal deep-link reader (`/b/[bookId]/v/[vol]/p/[page]`) & `B-05` passages API wiring (`F-106`–`F-108`) | ✅ Unit-Verified | 4-format RTL `WebReaderClient.tsx`, TOC/footnotes, harakat toggle, 4 themes, fail-closed `AMD-02` Hawala citations, PDF `page_mappings` sync & `apps/web/tests/reader.test.mjs` (PR #25 merged `f080271`) |
 | M-01 | Mobile 4-tab RTL shell (`apps/mobile` — Riverpod, `go_router`, `pdfrx`, `sqlite3`) | ✅ Unit-Verified | `flutter analyze` clean, `32/32` tests passing |
 | W1-01 | Wave 1 `F-101`–`F-105` (Catalog, Signed Manifest, AMD-02, Download Manager, Removal) | ✅ Unit-Verified | `wave1_f101_f105_test.dart`: `13/13` pass; fixtures now include current catalog metadata and edition-scoped paths |
+| W2-01 | Gate 1 (`F-115`) crash-safe Guest-to-Single-Account migration & `AUTHENTICATED_LOCAL_ONLY` isolation | ✅ Unit-Verified | Durable SQLite `guest_migration_journal`, strict `db_identity` isolation, topological UUID remap, crash/resume idempotency & 100% ack gate verified on Mobile (`guest_migration_executor.dart`, `gate1_guest_migration_test.dart`) & Desktop (`crates/desktop-core/src/migration.rs`) in CI (PR #30 merged `e8792e4`) |
 | M-02 | Mobile zero-jargon Urdu UI copy pass | ✅ Unit-Verified | Localized Library, Search, Reader, and Notes/Settings screens in Urdu/Arabic/English with zero technical jargon; `flutter analyze` clean (0 issues) and `41/41` Flutter tests passing in CI (PR #2 merged `26b57fe`) |
-| M-03 | Physical Android device QA (APK, Nastaliq, `pdfrx` scroll) | ⬜ Pending | Run on real Android device/emulator |
+| M-03 | Physical Android device QA (APK, Nastaliq, `pdfrx` scroll) | ⬜ Pending | Run on physical Android device (zero emulator); sign-off checklist in `docs/10_release_readiness_and_device_qa.md` |
 | M-04 | Bundle and register all four offline fonts in Flutter | 🏗️ Scaffolded | TTF assets verified, pubspec registered, and packaged in `app-debug.apk`; physical Android device rendering QA remains |
 | M-05 | Replace preview search adapter with generated `flutter_rust_bridge` binding | 🏗️ Scaffolded | Generated FRB 2.13.0 Dart/Rust bindings; Dart analysis clean (`0 issues`), `40/40` Flutter tests pass, `8/8` Rust tests pass, host FFI smoke passes, and `app-debug.apk` (`arm64-v8a`) bundles `lib/arm64-v8a/libnative_bridge.so` (`4.91 MB`); physical Android/iOS device verification remains |
 | M-06 | F-110 mobile local annotation persistence (notes, Unicode/PDF highlights, reading progress) | ✅ Unit-Verified | `LocalUserDatabase` CRUD/tombstones, Reader UI + `_NotesSettingsTab` highlights list/delete, `_AddNoteDialog` controller lifecycle fix, clipboard citation copy + SnackBar feedback, and end-to-end `M-06/M-07` widget test passing in CI (PR #1 merged `1b81e23`) |
@@ -114,9 +117,9 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | ID | Task | Status | Commit / Note |
 | :--- | :--- | :---: | :--- |
 | O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | ✅ Unit-Verified | 8-job workflow (API/OpenAPI contract conformance, PostgreSQL 16 DDL conformance, Compliance Guardrails, Go/Rust/Flutter/Desktop/Web) verified green on GitHub Actions (`1b81e23`) |
-| O-02 | Verify CI runs green on GitHub remote | ✅ Unit-Verified | All 8/8 GitHub Actions CI jobs green on remote `a-kabeer/maktaba` (PR #1 run `51397328603`, merged `1b81e23`) |
-| O-03 | Provision Oracle Cloud A1 (`Caddy` TLS, Docker Compose) | ⬜ Pending | See `docs/03_deployment_and_ops_runbook.md` |
-| O-04 | Provision Cloudflare R2 bucket for `.db.zst` / `.pdf` artifacts | ⬜ Pending | Immutable versioned keys (`books/{book_id}/{edition_id}/v{ver}/...`) |
-| O-05 | Automated encrypted PostgreSQL backups + restore test | ⬜ Pending | Daily off-site retention |
-| O-06 | Production Ed25519 signing keys & secret rotation setup | ⬜ Pending | Offline vault/HSM backup with `kid` rollover |
+| O-02 | Verify CI runs green on GitHub remote | ✅ Unit-Verified | All 8/8 GitHub Actions CI jobs green on remote `a-kabeer/maktaba` (PR #1–#30 all 8/8 PASS) |
+| O-03 | Provision Oracle Cloud A1 (`Caddy` TLS, Docker Compose) | 🏗️ Scaffolded | Production `infra/prod/docker-compose.prod.yml`, `Caddyfile`, `.env.prod.example` & runbook (`docs/10_release_readiness_and_device_qa.md`) ready; live Oracle A1 provisioning pending |
+| O-04 | Provision Cloudflare R2 bucket for `.db.zst` / `.pdf` artifacts | ⬜ Pending | Immutable versioned keys (`books/{book_id}/{edition_id}/v{ver}/...`); config template in `infra/prod/.env.prod.example` |
+| O-05 | Automated encrypted PostgreSQL backups + restore test | 🏗️ Scaffolded | Automated `pg_dump` + `age` backup & off-DB HMAC DR scrubber script (`infra/prod/scripts/backup_and_scrub.sh`) ready; live cron & DR drill pending |
+| O-06 | Production Ed25519 signing keys & secret rotation setup | ⬜ Pending | Offline vault/HSM backup with `kid` rollover; checklist in `docs/10_release_readiness_and_device_qa.md` |
 | O-07 | Final release build & store submission | ⬜ Pending | Android AAB, Desktop installer, Web deploy |
