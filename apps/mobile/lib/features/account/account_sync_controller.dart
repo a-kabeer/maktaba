@@ -21,6 +21,13 @@ enum SyncStatusPhase {
   error,
 }
 
+/// Outcome of an account deletion attempt (`DELETE /api/v1/account`).
+enum AccountDeleteOutcome {
+  deleted,
+  reauthRequired,
+  failed,
+}
+
 /// Holds open isolated handles for a single Gate 1 migration execution.
 class MigrationWorkspaceHandles {
   const MigrationWorkspaceHandles({
@@ -41,7 +48,8 @@ typedef MigrationWorkspaceOpener =
 
 /// Coordinates Mobile OTP authentication, Gate 1 (`F-115`) crash-safe guest
 /// migration, delta sync (`push`/`pull`), `410 RESYNC_REQUIRED` snapshot
-/// recovery, and `401 DEVICE_REVOKED` fail-closed handling.
+/// recovery, `401 DEVICE_REVOKED` / `401 ACCOUNT_DELETED` fail-closed handling,
+/// Account Data Export, and Permanent Account Deletion.
 class AccountSyncController extends ChangeNotifier {
   AccountSyncController({
     required this.apiClient,
@@ -82,6 +90,24 @@ class AccountSyncController extends ChangeNotifier {
 
   bool _deviceRevoked = false;
   bool get deviceRevoked => _deviceRevoked;
+
+  bool _accountDeleted = false;
+  bool get accountDeleted => _accountDeleted;
+
+  AccountExportRecord? _exportRecord;
+  AccountExportRecord? get exportRecord => _exportRecord;
+
+  bool _exportBusy = false;
+  bool get exportBusy => _exportBusy;
+
+  bool _deleteReauthRequired = false;
+  bool get deleteReauthRequired => _deleteReauthRequired;
+
+  bool _deleteReauthOtpSent = false;
+  bool get deleteReauthOtpSent => _deleteReauthOtpSent;
+
+  bool _deleteBusy = false;
+  bool get deleteBusy => _deleteBusy;
 
   SyncStatusPhase _syncPhase = SyncStatusPhase.idle;
   SyncStatusPhase get syncPhase => _syncPhase;
@@ -180,6 +206,15 @@ class AccountSyncController extends ChangeNotifier {
     _errorDetail = null;
   }
 
+  /// Dismisses the post-deletion confirmation banner.
+  void dismissAccountDeletedNotice() {
+    _accountDeleted = false;
+    if (_errorCode == 'ACCOUNT_DELETED') {
+      _clearError();
+    }
+    notifyListeners();
+  }
+
   /// Step 1 of OTP login: requests a 6-digit verification code via email.
   Future<bool> requestOtp({
     required String email,
@@ -193,6 +228,7 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     _isBusy = true;
+    _accountDeleted = false;
     _clearError();
     notifyListeners();
 
@@ -234,6 +270,7 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     _isBusy = true;
+    _accountDeleted = false;
     _clearError();
     notifyListeners();
 
@@ -253,6 +290,9 @@ class AccountSyncController extends ChangeNotifier {
       _pendingEmail = null;
       _deviceRevoked = false;
       _migrationDeferredByUser = false;
+      _exportRecord = null;
+      _deleteReauthRequired = false;
+      _deleteReauthOtpSent = false;
 
       // Inspect guest DB & active journal run for Gate 1 prompt.
       final alreadyMigratedTo = guestDb.getSetting('migrated_to_user_id');
@@ -271,6 +311,9 @@ class AccountSyncController extends ChangeNotifier {
       return true;
     } on DeviceRevokedException catch (e) {
       _handleDeviceRevoked(e.message);
+      return false;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
       return false;
     } on AuthUnauthorizedException catch (e) {
       _errorCode = e.code;
@@ -375,6 +418,9 @@ class AccountSyncController extends ChangeNotifier {
       return result;
     } on DeviceRevokedException catch (e) {
       _handleDeviceRevoked(e.message);
+      return null;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
       return null;
     } on Object catch (e) {
       _hasInterruptedMigrationRun = true;
@@ -489,6 +535,9 @@ class AccountSyncController extends ChangeNotifier {
     } on DeviceRevokedException catch (e) {
       _handleDeviceRevoked(e.message);
       return false;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return false;
     } on Object catch (e) {
       _syncPhase = SyncStatusPhase.error;
       _errorCode = 'SYNC_FAILED';
@@ -512,6 +561,9 @@ class AccountSyncController extends ChangeNotifier {
       return true;
     } on DeviceRevokedException catch (e) {
       _handleDeviceRevoked(e.message);
+      return false;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
       return false;
     } on Object catch (e) {
       _errorCode = 'DEVICES_LOAD_FAILED';
@@ -541,6 +593,9 @@ class AccountSyncController extends ChangeNotifier {
     } on DeviceRevokedException catch (e) {
       _handleDeviceRevoked(e.message);
       return false;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return false;
     } on Object catch (e) {
       _errorCode = 'DEVICE_REVOKE_FAILED';
       _errorDetail = e.toString();
@@ -549,6 +604,191 @@ class AccountSyncController extends ChangeNotifier {
       _isBusy = false;
       notifyListeners();
     }
+  }
+
+  /// Requests an asynchronous account data export (`POST /api/v1/account/export`).
+  Future<AccountExportRecord?> requestDataExport() async {
+    if (!isAuthenticated || _deviceRevoked) return null;
+    _exportBusy = true;
+    _clearError();
+    notifyListeners();
+
+    try {
+      _exportRecord = await apiClient.createAccountExport();
+      return _exportRecord;
+    } on DeviceRevokedException catch (e) {
+      _handleDeviceRevoked(e.message);
+      return null;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return null;
+    } on Object catch (e) {
+      _errorCode = 'EXPORT_FAILED';
+      _errorDetail = e.toString();
+      return null;
+    } finally {
+      _exportBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Refreshes status for the active export job (`GET /api/v1/account/export/{id}`).
+  Future<AccountExportRecord?> refreshDataExportStatus() async {
+    final current = _exportRecord;
+    if (!isAuthenticated || _deviceRevoked || current == null) return null;
+    _exportBusy = true;
+    _clearError();
+    notifyListeners();
+
+    try {
+      _exportRecord = await apiClient.getAccountExport(current.exportId);
+      return _exportRecord;
+    } on DeviceRevokedException catch (e) {
+      _handleDeviceRevoked(e.message);
+      return null;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return null;
+    } on Object catch (e) {
+      _errorCode = 'EXPORT_FAILED';
+      _errorDetail = e.toString();
+      return null;
+    } finally {
+      _exportBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Permanently deletes the cloud account (`DELETE /api/v1/account`) while
+  /// preserving all local SQLite notes/bookmarks/highlights on this device.
+  /// Returns [AccountDeleteOutcome.reauthRequired] when the server responds
+  /// with `403 REAUTH_REQUIRED` (JWT older than 5 minutes).
+  Future<AccountDeleteOutcome> deleteAccount() async {
+    if (!isAuthenticated || _deviceRevoked) {
+      return AccountDeleteOutcome.failed;
+    }
+    _deleteBusy = true;
+    _clearError();
+    notifyListeners();
+
+    try {
+      await apiClient.deleteAccount();
+      _completeAccountDeletion(fromRemoteError: false);
+      return AccountDeleteOutcome.deleted;
+    } on ReauthRequiredException {
+      _deleteReauthRequired = true;
+      _deleteReauthOtpSent = false;
+      return AccountDeleteOutcome.reauthRequired;
+    } on DeviceRevokedException catch (e) {
+      _handleDeviceRevoked(e.message);
+      return AccountDeleteOutcome.failed;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return AccountDeleteOutcome.deleted;
+    } on Object catch (e) {
+      _errorCode = 'ACCOUNT_DELETE_FAILED';
+      _errorDetail = e.toString();
+      return AccountDeleteOutcome.failed;
+    } finally {
+      _deleteBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Sends a fresh verification code to the signed-in email so the user can
+  /// satisfy the 5-minute re-authentication window for account deletion.
+  Future<bool> requestDeleteReauthCode({String locale = 'ur'}) async {
+    final email = _signedInEmail?.trim().toLowerCase();
+    if (!isAuthenticated || email == null || email.isEmpty) return false;
+
+    _deleteBusy = true;
+    _clearError();
+    notifyListeners();
+
+    try {
+      await apiClient.requestOtp(email: email, locale: locale);
+      _deleteReauthOtpSent = true;
+      return true;
+    } on RateLimitedException catch (e) {
+      _errorCode = 'RATE_LIMITED';
+      _errorDetail = e.message;
+      return false;
+    } on Object catch (e) {
+      _errorCode = 'OTP_REQUEST_FAILED';
+      _errorDetail = e.toString();
+      return false;
+    } finally {
+      _deleteBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Verifies the fresh 6-digit code to obtain a recent access token and
+  /// immediately completes `DELETE /api/v1/account`.
+  Future<AccountDeleteOutcome> verifyDeleteReauthAndDelete({
+    required String code,
+    required LocalUserDatabase activeDb,
+    String deviceName = 'Mobile',
+    String platform = 'android',
+  }) async {
+    final email = _signedInEmail?.trim().toLowerCase();
+    final trimmedCode = code.trim();
+    if (!isAuthenticated || email == null || email.isEmpty) {
+      return AccountDeleteOutcome.failed;
+    }
+    if (trimmedCode.length != 6) {
+      _errorCode = 'INVALID_OTP';
+      notifyListeners();
+      return AccountDeleteOutcome.failed;
+    }
+
+    _deleteBusy = true;
+    _clearError();
+    notifyListeners();
+
+    try {
+      final effectiveDeviceId = (_deviceId != null && _deviceId!.isNotEmpty)
+          ? _deviceId!
+          : activeDb.getOrCreateDeviceId();
+      await apiClient.verifyOtp(
+        email: email,
+        code: trimmedCode,
+        deviceId: effectiveDeviceId,
+        deviceName: deviceName,
+        platform: platform,
+      );
+      await apiClient.deleteAccount();
+      _completeAccountDeletion(fromRemoteError: false);
+      return AccountDeleteOutcome.deleted;
+    } on ReauthRequiredException {
+      _deleteReauthRequired = true;
+      return AccountDeleteOutcome.reauthRequired;
+    } on DeviceRevokedException catch (e) {
+      _handleDeviceRevoked(e.message);
+      return AccountDeleteOutcome.failed;
+    } on AccountDeletedException catch (e) {
+      _completeAccountDeletion(fromRemoteError: true, detail: e.message);
+      return AccountDeleteOutcome.deleted;
+    } on AuthUnauthorizedException catch (e) {
+      _errorCode = e.code;
+      _errorDetail = e.message;
+      return AccountDeleteOutcome.failed;
+    } on Object catch (e) {
+      _errorCode = 'ACCOUNT_DELETE_FAILED';
+      _errorDetail = e.toString();
+      return AccountDeleteOutcome.failed;
+    } finally {
+      _deleteBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Cancels the inline 5-minute re-authentication step for account deletion.
+  void cancelDeleteReauth() {
+    _deleteReauthRequired = false;
+    _deleteReauthOtpSent = false;
+    _clearError();
+    notifyListeners();
   }
 
   /// Signs out cleanly, clearing tokens and returning to Guest mode without
@@ -568,12 +808,42 @@ class AccountSyncController extends ChangeNotifier {
       _pendingEmail = null;
       _deviceRevoked = false;
       _devices = const [];
+      _exportRecord = null;
+      _deleteReauthRequired = false;
+      _deleteReauthOtpSent = false;
       _syncPhase = SyncStatusPhase.idle;
       _hasUnmigratedGuestData = false;
       _hasInterruptedMigrationRun = false;
       _migrationDeferredByUser = false;
       _isBusy = false;
       notifyListeners();
+    }
+  }
+
+  void _completeAccountDeletion({
+    required bool fromRemoteError,
+    String? detail,
+  }) {
+    _mode = AccountSyncMode.guest;
+    _userId = null;
+    _signedInEmail = null;
+    _otpRequested = false;
+    _pendingEmail = null;
+    _deviceRevoked = false;
+    _devices = const [];
+    _exportRecord = null;
+    _deleteReauthRequired = false;
+    _deleteReauthOtpSent = false;
+    _syncPhase = SyncStatusPhase.idle;
+    _hasUnmigratedGuestData = false;
+    _hasInterruptedMigrationRun = false;
+    _migrationDeferredByUser = false;
+    _accountDeleted = true;
+    if (fromRemoteError) {
+      _errorCode = 'ACCOUNT_DELETED';
+      _errorDetail = detail;
+    } else {
+      _clearError();
     }
   }
 
