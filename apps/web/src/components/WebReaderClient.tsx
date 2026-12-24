@@ -14,6 +14,7 @@ import {
   FileText,
   Link2,
   List,
+  Search,
   ShieldCheck,
 } from 'lucide-react';
 import {
@@ -289,6 +290,25 @@ export function WebReaderClient({
           >
             <ArrowRight size={15} />
             <span>کتب خانہ</span>
+          </Link>
+          <Link
+            href="/search"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 10px',
+              borderRadius: 8,
+              backgroundColor: 'var(--mk-footnote-bg)',
+              color: 'var(--mk-accent)',
+              textDecoration: 'none',
+              fontFamily: 'var(--mk-font-arabic-ui)',
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            <Search size={14} />
+            <span>تلاش</span>
           </Link>
           <div>
             <h1
