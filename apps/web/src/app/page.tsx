@@ -1,12 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Check, Copy, Search, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, Copy, Search, ShieldCheck, User } from 'lucide-react';
 import { getApiHealth, getBookDetail, getVerifiedCatalogManifest } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
+import { WebAuthSyncClient } from '../lib/webAuthSyncClient';
+import {
+  WebAccountSyncController,
+  type WebAccountStateSnapshot,
+} from '../lib/webAccountState';
+import { getWebUiStrings, type WebUiLang } from '../lib/webUiStrings';
+import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
 
 const BOOK_PREVIEWS: Record<
   string,
@@ -34,6 +41,30 @@ export default function HomePage() {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('sample-ar-001');
   const [copied, setCopied] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [uiLang, setUiLang] = useState<WebUiLang>('ur');
+
+  const accountController = useMemo(() => {
+    let ctrlRef: WebAccountSyncController | null = null;
+    const client = new WebAuthSyncClient({
+      onDeviceRevoked: () => {
+        ctrlRef?.handleDeviceRevoked();
+      },
+    });
+    const ctrl = new WebAccountSyncController(client);
+    ctrlRef = ctrl;
+    return ctrl;
+  }, []);
+
+  const [accountState, setAccountState] = useState<WebAccountStateSnapshot>(() =>
+    accountController.getState(),
+  );
+
+  useEffect(() => {
+    return accountController.subscribe(setAccountState);
+  }, [accountController]);
+
+  const uiStrings = getWebUiStrings(uiLang);
 
   const health = useQuery({
     queryKey: ['web-api-health'],
@@ -108,28 +139,68 @@ export default function HomePage() {
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const accountButtonLabel =
+    accountState.status === 'signed_in'
+      ? uiStrings.accountButtonSignedIn
+      : accountState.status === 'revoked'
+        ? uiStrings.accountButtonRevoked
+        : uiStrings.accountButtonGuest;
+
   return (
     <div style={{ height: '100vh', overflowY: 'auto' }}>
       <main dir="rtl" style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <BookOpen size={24} color="var(--mk-accent)" />
             <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
           </div>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '6px 12px',
-              borderRadius: 8,
-              backgroundColor: 'var(--mk-footnote-bg)',
-              fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 13,
-            }}
-          >
-            <ShieldCheck size={16} color="var(--mk-accent)" />
-            <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 12px',
+                borderRadius: 8,
+                border:
+                  accountState.status === 'revoked'
+                    ? '1px solid #c62828'
+                    : '1px solid var(--mk-accent)',
+                backgroundColor:
+                  accountState.status === 'signed_in'
+                    ? 'var(--mk-accent)'
+                    : 'var(--mk-footnote-bg)',
+                color:
+                  accountState.status === 'signed_in'
+                    ? '#FFFFFF'
+                    : accountState.status === 'revoked'
+                      ? '#c62828'
+                      : 'var(--mk-text-primary)',
+                cursor: 'pointer',
+                fontFamily: uiStrings.uiFont,
+                fontSize: 13,
+              }}
+            >
+              <User size={15} />
+              <span>{accountButtonLabel}</span>
+            </button>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 12px',
+                borderRadius: 8,
+                backgroundColor: 'var(--mk-footnote-bg)',
+                fontFamily: 'var(--mk-font-arabic-ui)',
+                fontSize: 13,
+              }}
+            >
+              <ShieldCheck size={16} color="var(--mk-accent)" />
+              <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
+            </div>
           </div>
         </header>
 
@@ -273,6 +344,15 @@ export default function HomePage() {
           </p>
         </section>
       </main>
+
+      <WebAccountSyncPanel
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        controller={accountController}
+        state={accountState}
+        lang={uiLang}
+        onChangeLang={setUiLang}
+      />
     </div>
   );
 }
