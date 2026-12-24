@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DockviewReact,
+  type DockviewApi,
   type DockviewReadyEvent,
   type IDockviewPanelProps,
 } from 'dockview-react';
@@ -10,6 +11,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  Globe,
   Library,
   PenLine,
   RefreshCw,
@@ -26,6 +28,14 @@ import {
 import { evaluateAmd02PrintVerification } from './lib/amd02';
 import { desktopLocalRepo } from './lib/localPersistence';
 import { configureLocalPdfWorker } from './lib/pdfWorker';
+import {
+  getUiStrings,
+  isUiLocale,
+  loadUiLocale,
+  saveUiLocale,
+  UI_LOCALES,
+  type UiLocale,
+} from './lib/uiLocale';
 import { CatalogTable } from './components/CatalogTable';
 import { NotesPanel } from './components/NotesPanel';
 
@@ -87,6 +97,7 @@ interface RestoredTabRef {
 
 interface WorkspaceContextValue {
   theme: ThemePaletteName;
+  uiLocale: UiLocale;
   selectedBook: BookRow | null;
   restoredTab: RestoredTabRef | null;
   manifestSignatureVerified: boolean;
@@ -98,6 +109,7 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue>({
   theme: 'light',
+  uiLocale: 'ur',
   selectedBook: null,
   restoredTab: null,
   manifestSignatureVerified: false,
@@ -110,12 +122,14 @@ const WorkspaceContext = React.createContext<WorkspaceContextValue>({
 function LibraryPanel() {
   const {
     theme,
+    uiLocale,
     selectedBook,
     restoredTab,
     localRevision,
     onSelectBook,
     onManifestVerificationChange,
   } = React.useContext(WorkspaceContext);
+  const t = getUiStrings(uiLocale);
   const palette = themeTokens.palettes[theme];
   const [searchQuery, setSearchQuery] = useState('');
   const [ignoredKeys, setIgnoredKeys] = useState<Set<string>>(new Set());
@@ -189,7 +203,7 @@ function LibraryPanel() {
 
   return (
     <div
-      dir="rtl"
+      dir={t.dir}
       style={{
         height: '100%',
         overflow: 'auto',
@@ -213,10 +227,10 @@ function LibraryPanel() {
         <Search size={14} color={palette.textSecondary} />
         <input
           type="search"
-          dir="rtl"
-          lang="ur"
-          aria-label="کتابیں تلاش کریں"
-          placeholder="کتاب، مصنف یا زبان تلاش کریں…"
+          dir={t.dir}
+          lang={uiLocale}
+          aria-label={t.searchAriaLabel}
+          placeholder={t.searchPlaceholder}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={{
@@ -227,20 +241,20 @@ function LibraryPanel() {
             color: palette.textPrimary,
             fontFamily: 'var(--font-ui)',
             fontSize: 13,
-            textAlign: 'right',
+            textAlign: t.dir === 'rtl' ? 'right' : 'left',
             unicodeBidi: 'plaintext',
           }}
         />
       </div>
 
       {catalog.isLoading && (
-        <div style={{ fontSize: 12, opacity: 0.7, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
-          فہرست لوڈ ہو رہی ہے…
+        <div style={{ fontSize: 12, opacity: 0.7, fontFamily: 'var(--font-ui)' }}>
+          {t.catalogLoading}
         </div>
       )}
       {catalog.isError && (
-        <div style={{ fontSize: 12, color: palette.accent, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
-          فہرست دستیاب نہیں ہے۔
+        <div style={{ fontSize: 12, color: palette.accent, fontFamily: 'var(--font-ui)' }}>
+          {t.catalogUnavailable}
         </div>
       )}
       {filteredRows.length > 0 && (
@@ -252,14 +266,8 @@ function LibraryPanel() {
         />
       )}
       {!catalog.isLoading && !catalog.isError && filteredRows.length === 0 && (
-        <div
-          style={{
-            fontSize: 12,
-            color: palette.textSecondary,
-            fontFamily: '"Noto Sans Arabic", sans-serif',
-          }}
-        >
-          کوئی کتاب نہیں ملی۔
+        <div style={{ fontSize: 12, color: palette.textSecondary, fontFamily: 'var(--font-ui)' }}>
+          {t.catalogEmpty}
         </div>
       )}
     </div>
@@ -267,12 +275,15 @@ function LibraryPanel() {
 }
 
 function ReaderPanel() {
-  const { theme, selectedBook, manifestSignatureVerified, onLocalDataMutated } =
+  const { theme, uiLocale, selectedBook, manifestSignatureVerified, onLocalDataMutated } =
     React.useContext(WorkspaceContext);
+  const t = getUiStrings(uiLocale);
   const palette = themeTokens.palettes[theme];
   const [copied, setCopied] = useState(false);
   const [bookmarkSaved, setBookmarkSaved] = useState(false);
-  const [restoredProgressLabel, setRestoredProgressLabel] = useState<string | null>(null);
+  const [restoredProgressPage, setRestoredProgressPage] = useState<number | null | undefined>(
+    undefined,
+  );
 
   const meta =
     (selectedBook && BOOK_METADATA[selectedBook.bookId]) ?? BOOK_METADATA['sample-ar-001'];
@@ -314,6 +325,7 @@ function ReaderPanel() {
 
   const livePassages = (passageData.data?.passages ?? []) as PassageView[];
   const liveFootnotes = passageData.data?.footnotes ?? [];
+  // Book content language is strictly independent from uiLocale.
   const activeLanguage = bookData.data?.language ?? activeBook.language;
   const activeDir = activeLanguage === 'en' ? 'ltr' : 'rtl';
   const primaryPassage = livePassages[0] ?? null;
@@ -329,13 +341,7 @@ function ReaderPanel() {
       .getReadingProgress(activeBook.bookId, activeBook.editionId)
       .then((saved) => {
         if (!active) return;
-        if (saved) {
-          setRestoredProgressLabel(
-            saved.pdf_page_no ? `آخری مطالعہ: ص ${saved.pdf_page_no}` : 'آخری مطالعہ محفوظ',
-          );
-        } else {
-          setRestoredProgressLabel(null);
-        }
+        setRestoredProgressPage(saved ? (saved.pdf_page_no ?? null) : undefined);
       })
       .catch(() => {});
     return () => {
@@ -355,6 +361,13 @@ function ReaderPanel() {
       })
       .catch(() => {});
   }, [activeBook.bookId, activeBook.editionId, primaryPassage?.passage_id, activePdfPage]);
+
+  const restoredProgressLabel =
+    restoredProgressPage === undefined
+      ? null
+      : restoredProgressPage !== null
+        ? `${t.lastReadPagePrefix}${restoredProgressPage}`
+        : t.lastReadSaved;
 
   const handleCopyCitation = async () => {
     const hawala = formatHawala(attestation.verified, meta, bookData.data?.title);
@@ -386,7 +399,7 @@ function ReaderPanel() {
 
   return (
     <div
-      dir="rtl"
+      dir={t.dir}
       style={{
         height: '100%',
         overflow: 'auto',
@@ -440,7 +453,7 @@ function ReaderPanel() {
             }}
           >
             {bookmarkSaved ? <Check size={14} color={palette.accent} /> : <Bookmark size={14} />}
-            {bookmarkSaved ? 'بک مارک محفوظ' : 'بک مارک'}
+            {bookmarkSaved ? t.bookmarkSaved : t.bookmark}
           </button>
           <button
             type="button"
@@ -461,7 +474,7 @@ function ReaderPanel() {
             }}
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? 'حوالہ کاپی ہو گیا' : 'حوالہ کاپی کریں'}
+            {copied ? t.citationCopied : t.copyCitation}
           </button>
         </div>
       </div>
@@ -514,7 +527,7 @@ function ReaderPanel() {
             }}
           >
             <div className="reader-meta" style={{ fontWeight: 700, marginBottom: 8 }}>
-              حواشی
+              {t.footnotesHeading}
             </div>
             {liveFootnotes.map((fn) => (
               <div key={fn.footnote_id} style={{ marginBottom: 6 }}>
@@ -529,7 +542,7 @@ function ReaderPanel() {
 }
 
 function NotesDockPanel() {
-  const { theme, selectedBook, localRevision } = React.useContext(WorkspaceContext);
+  const { theme, uiLocale, selectedBook, localRevision } = React.useContext(WorkspaceContext);
   const palette = themeTokens.palettes[theme];
   const activeBookId = selectedBook?.bookId ?? 'sample-ar-001';
   const activeEditionId = selectedBook?.editionId ?? 'ed-synth-1';
@@ -542,6 +555,7 @@ function NotesDockPanel() {
       editionId={activeEditionId}
       bookTitle={activeTitle}
       revision={localRevision}
+      uiLocale={uiLocale}
       backgroundColor={palette.background}
       surfaceColor={palette.surface}
       textColor={palette.textPrimary}
@@ -559,11 +573,14 @@ const components: Record<string, React.FC<IDockviewPanelProps>> = {
 
 function WorkspaceShell() {
   const [theme, setTheme] = useState<ThemePaletteName>('light');
+  const [uiLocale, setUiLocale] = useState<UiLocale>(() => loadUiLocale());
   const [selectedBook, setSelectedBook] = useState<BookRow | null>(null);
   const [restoredTab, setRestoredTab] = useState<RestoredTabRef | null>(null);
   const [manifestSignatureVerified, setManifestSignatureVerified] = useState(false);
   const [localRevision, setLocalRevision] = useState(0);
+  const dockviewApiRef = useRef<DockviewApi | null>(null);
   const palette = themeTokens.palettes[theme];
+  const t = getUiStrings(uiLocale);
 
   useEffect(() => {
     configureLocalPdfWorker();
@@ -572,6 +589,20 @@ function WorkspaceShell() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    // Only update document-level UI locale/direction; book content stays independent via .reader-content[lang].
+    document.documentElement.lang = uiLocale;
+    document.documentElement.dir = t.dir;
+    saveUiLocale(uiLocale);
+
+    const api = dockviewApiRef.current;
+    if (api) {
+      api.getPanel('library')?.api.setTitle(t.tabLibrary);
+      api.getPanel('reader')?.api.setTitle(t.tabReader);
+      api.getPanel('notes')?.api.setTitle(t.tabNotes);
+    }
+  }, [uiLocale, t.dir, t.tabLibrary, t.tabReader, t.tabNotes]);
 
   useEffect(() => {
     let active = true;
@@ -611,21 +642,22 @@ function WorkspaceShell() {
   });
 
   const onReady = (event: DockviewReadyEvent) => {
+    dockviewApiRef.current = event.api;
     const libraryPanel = event.api.addPanel({
       id: 'library',
       component: 'library',
-      title: 'کتب خانہ',
+      title: t.tabLibrary,
     });
     const readerPanel = event.api.addPanel({
       id: 'reader',
       component: 'reader',
-      title: 'مطالعہ',
+      title: t.tabReader,
       position: { referencePanel: libraryPanel, direction: 'right' },
     });
     event.api.addPanel({
       id: 'notes',
       component: 'notes',
-      title: 'نوٹس',
+      title: t.tabNotes,
       position: { referencePanel: readerPanel, direction: 'right' },
     });
   };
@@ -634,6 +666,7 @@ function WorkspaceShell() {
     <WorkspaceContext.Provider
       value={{
         theme,
+        uiLocale,
         selectedBook,
         restoredTab,
         manifestSignatureVerified,
@@ -644,6 +677,7 @@ function WorkspaceShell() {
       }}
     >
       <div
+        dir={t.dir}
         style={{
           height: '100vh',
           display: 'flex',
@@ -664,19 +698,19 @@ function WorkspaceShell() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BookOpen size={18} color={palette.accent} />
-            <strong style={{ fontFamily: '"Noto Sans Arabic", sans-serif' }}>مکتبۃ الکبیر</strong>
+            <strong style={{ fontFamily: 'var(--font-ui)' }}>{t.appTitle}</strong>
             <span
               style={{
                 fontSize: 12,
                 color: palette.textSecondary,
-                fontFamily: '"Noto Sans Arabic", sans-serif',
+                fontFamily: 'var(--font-ui)',
               }}
             >
-              {health.isSuccess ? 'متصل' : 'آف لائن'}
+              {health.isSuccess ? t.statusOnline : t.statusOffline}
             </span>
             <button
               type="button"
-              aria-label="تازہ کریں"
+              aria-label={t.refreshLabel}
               onClick={() => {
                 void health.refetch();
                 void queryClient.invalidateQueries({ queryKey: ['verified-catalog'] });
@@ -699,8 +733,42 @@ function WorkspaceShell() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Library size={14} />
             <PenLine size={14} />
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                color: palette.textPrimary,
+                fontFamily: 'var(--font-ui)',
+                fontSize: 12,
+              }}
+            >
+              <Globe size={14} />
+              <select
+                aria-label={t.uiLanguageLabel}
+                value={uiLocale}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (isUiLocale(next)) setUiLocale(next);
+                }}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(128,128,128,0.3)',
+                  backgroundColor: palette.background,
+                  color: palette.textPrimary,
+                  fontFamily: 'var(--font-ui)',
+                }}
+              >
+                {UI_LOCALES.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <select
-              aria-label="تھیم"
+              aria-label={t.themeLabel}
               value={theme}
               onChange={(e) => setTheme(e.target.value as ThemePaletteName)}
               style={{
@@ -709,6 +777,7 @@ function WorkspaceShell() {
                 border: '1px solid rgba(128,128,128,0.3)',
                 backgroundColor: palette.background,
                 color: palette.textPrimary,
+                fontFamily: 'var(--font-ui)',
               }}
             >
               <option value="light">Light</option>
