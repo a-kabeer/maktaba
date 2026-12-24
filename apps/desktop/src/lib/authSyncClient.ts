@@ -98,9 +98,20 @@ export interface DeviceRecord {
   is_current?: boolean;
 }
 
+export type AccountExportStatus = 'queued' | 'ready' | 'failed' | 'expired';
+
+export interface AccountExportRecord {
+  export_id: string;
+  status: AccountExportStatus;
+  download_url: string | null;
+  expires_at: string | null;
+}
+
 export type AuthSyncErrorCode =
   | 'TOKEN_EXPIRED'
   | 'DEVICE_REVOKED'
+  | 'ACCOUNT_DELETED'
+  | 'REAUTH_REQUIRED'
   | 'RESYNC_REQUIRED'
   | 'UNAUTHORIZED'
   | 'INVALID_OTP'
@@ -207,8 +218,14 @@ function parseErrorCode(status: number, body: unknown): { code: AuthSyncErrorCod
   if (status === 410 || rawCode === 'RESYNC_REQUIRED') {
     return { code: 'RESYNC_REQUIRED', message: rawMessage };
   }
+  if (status === 403 && rawCode === 'REAUTH_REQUIRED') {
+    return { code: 'REAUTH_REQUIRED', message: rawMessage };
+  }
   if (status === 401 && rawCode === 'DEVICE_REVOKED') {
     return { code: 'DEVICE_REVOKED', message: rawMessage };
+  }
+  if (status === 401 && rawCode === 'ACCOUNT_DELETED') {
+    return { code: 'ACCOUNT_DELETED', message: rawMessage };
   }
   if (status === 401 && rawCode === 'TOKEN_EXPIRED') {
     return { code: 'TOKEN_EXPIRED', message: rawMessage };
@@ -223,6 +240,13 @@ function parseErrorCode(status: number, body: unknown): { code: AuthSyncErrorCod
     return { code: 'INVALID_OTP', message: rawMessage };
   }
   return { code: 'API_ERROR', message: rawMessage };
+}
+
+function parseExportStatus(raw: unknown): AccountExportStatus {
+  if (raw === 'ready' || raw === 'failed' || raw === 'expired') {
+    return raw;
+  }
+  return 'queued';
 }
 
 async function safeParseJson(res: { json(): Promise<unknown>; text?(): Promise<string> }): Promise<unknown> {
@@ -359,6 +383,10 @@ export class DesktopAuthSyncClient {
     if (code === 'DEVICE_REVOKED') {
       this.clearSession();
       throw new AuthSyncApiError(401, 'DEVICE_REVOKED', message);
+    }
+    if (code === 'ACCOUNT_DELETED') {
+      this.clearSession();
+      throw new AuthSyncApiError(401, 'ACCOUNT_DELETED', message);
     }
     if (code === 'TOKEN_EXPIRED' && init.auth && !init.retriedAfterRefresh) {
       await this.refreshToken();
@@ -620,5 +648,49 @@ export class DesktopAuthSyncClient {
       method: 'POST',
       auth: true,
     });
+  }
+
+  async createAccountExport(): Promise<AccountExportRecord> {
+    const { data } = await this.requestJson('/api/v1/account/export', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+    return this.parseExportRecord(data);
+  }
+
+  async getAccountExport(exportId: string): Promise<AccountExportRecord> {
+    const { data } = await this.requestJson(
+      `/api/v1/account/export/${encodeURIComponent(exportId)}`,
+      {
+        method: 'GET',
+        auth: true,
+      },
+    );
+    return this.parseExportRecord(data);
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.requestJson('/api/v1/account', {
+      method: 'DELETE',
+      auth: true,
+    });
+    this.clearSession();
+  }
+
+  private parseExportRecord(data: unknown): AccountExportRecord {
+    const rec = (data ?? {}) as Record<string, unknown>;
+    return {
+      export_id: String(rec.export_id ?? ''),
+      status: parseExportStatus(rec.status),
+      download_url:
+        typeof rec.download_url === 'string' && rec.download_url.trim()
+          ? rec.download_url.trim()
+          : null,
+      expires_at:
+        typeof rec.expires_at === 'string' && rec.expires_at.trim()
+          ? rec.expires_at.trim()
+          : null,
+    };
   }
 }
