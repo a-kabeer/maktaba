@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Bookmark, Save, Trash2 } from 'lucide-react';
 import { desktopLocalRepo } from '../lib/localPersistence';
+import {
+  getNoteLanguageLabel,
+  getNoteTypography,
+  loadNoteLanguageMap,
+  removeNoteLanguage,
+  saveNoteLanguage,
+  suggestNoteLanguage,
+  type NoteLanguage,
+} from '../lib/noteLanguage';
 import type { NativeBookmarkRecord, NativeNoteRecord } from '../lib/tauriBridge';
 
 export interface NotesPanelProps {
@@ -29,6 +38,10 @@ export function NotesPanel({
   const [notes, setNotes] = useState<NativeNoteRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<NativeBookmarkRecord[]>([]);
   const [draftBody, setDraftBody] = useState('');
+  const [draftLang, setDraftLang] = useState<NoteLanguage>('ur');
+  const [noteLanguages, setNoteLanguages] = useState<Record<string, NoteLanguage>>(() =>
+    loadNoteLanguageMap(),
+  );
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -40,6 +53,7 @@ export function NotesPanel({
       ]);
       setNotes(loadedNotes);
       setBookmarks(loadedBookmarks);
+      setNoteLanguages(loadNoteLanguageMap());
     } catch {
       setStatusMessage('محفوظ شدہ تفصیلات لوڈ نہ ہو سکیں۔');
     }
@@ -53,12 +67,16 @@ export function NotesPanel({
     const trimmed = draftBody.trim();
     if (!trimmed) return;
     try {
-      await desktopLocalRepo.saveNote({
+      const saved = await desktopLocalRepo.saveNote({
         id: editingNoteId ?? undefined,
         bookId,
         editionId,
         bodyMarkdown: trimmed,
       });
+      const targetId = saved?.id ?? editingNoteId;
+      if (targetId) {
+        setNoteLanguages(saveNoteLanguage(targetId, draftLang));
+      }
       setDraftBody('');
       setEditingNoteId(null);
       setStatusMessage('نوٹ محفوظ ہو گیا۔');
@@ -72,6 +90,7 @@ export function NotesPanel({
   const handleDeleteNote = async (id: string) => {
     try {
       await desktopLocalRepo.deleteNote(id);
+      setNoteLanguages(removeNoteLanguage(id));
       if (editingNoteId === id) {
         setEditingNoteId(null);
         setDraftBody('');
@@ -91,6 +110,10 @@ export function NotesPanel({
     }
   };
 
+  const composerTypography = getNoteTypography(draftLang);
+  const advisoryLang = suggestNoteLanguage(draftBody);
+  const showAdvisoryHint = advisoryLang !== null && advisoryLang !== draftLang;
+
   return (
     <div
       dir="rtl"
@@ -100,7 +123,7 @@ export function NotesPanel({
         padding: 14,
         backgroundColor,
         color: textColor,
-        fontFamily: '"Noto Sans Arabic", sans-serif',
+        fontFamily: 'var(--font-ui)',
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
@@ -108,7 +131,9 @@ export function NotesPanel({
     >
       <div>
         <div style={{ fontWeight: 700, fontSize: 15 }}>نوٹس اور بک مارکس</div>
-        <div style={{ fontSize: 12, color: secondaryTextColor }}>{bookTitle}</div>
+        <div style={{ fontSize: 12, color: secondaryTextColor }}>
+          <bdi>{bookTitle}</bdi>
+        </div>
       </div>
 
       <div
@@ -122,11 +147,54 @@ export function NotesPanel({
           gap: 8,
         }}
       >
+        <div
+          role="group"
+          aria-label="نوٹ کی زبان"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 12, color: secondaryTextColor }}>نوٹ کی زبان</span>
+          <div style={{ display: 'inline-flex', gap: 4 }}>
+            {(['ur', 'ar'] as const).map((lang) => {
+              const active = draftLang === lang;
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setDraftLang(lang)}
+                  style={{
+                    padding: '3px 10px',
+                    borderRadius: 6,
+                    border: `1px solid ${active ? accentColor : 'rgba(128,128,128,0.3)'}`,
+                    backgroundColor: active ? accentColor : 'transparent',
+                    color: active ? '#ffffff' : textColor,
+                    fontFamily: 'var(--font-ui)',
+                    fontSize: 12,
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {getNoteLanguageLabel(lang)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <textarea
-          dir="rtl"
-          lang="ur"
+          dir={composerTypography.dir}
+          lang={composerTypography.lang}
           aria-label="تحقیقی نوٹ لکھیں"
-          placeholder="اس کتاب کے بارے میں اپنا نوٹ لکھیں…"
+          placeholder={
+            draftLang === 'ar'
+              ? 'اكتب ملاحظتك حول هذا الكتاب…'
+              : 'اس کتاب کے بارے میں اپنا نوٹ لکھیں…'
+          }
           value={draftBody}
           onChange={(e) => setDraftBody(e.target.value)}
           rows={4}
@@ -138,14 +206,46 @@ export function NotesPanel({
             padding: 8,
             backgroundColor,
             color: textColor,
-            fontFamily: 'var(--font-ui)',
-            fontSize: 13.5,
-            lineHeight: 1.7,
-            textAlign: 'right',
-            unicodeBidi: 'plaintext',
+            fontFamily: composerTypography.fontFamily,
+            fontSize: composerTypography.fontSize,
+            lineHeight: composerTypography.lineHeight,
+            textAlign: composerTypography.textAlign,
+            unicodeBidi: composerTypography.unicodeBidi,
             boxSizing: 'border-box',
           }}
         />
+
+        {showAdvisoryHint && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              fontSize: 11.5,
+              color: secondaryTextColor,
+            }}
+          >
+            <span>اس متن میں اردو حروف شامل ہیں۔</span>
+            <button
+              type="button"
+              onClick={() => setDraftLang(advisoryLang)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                color: accentColor,
+                fontFamily: 'var(--font-ui)',
+                fontSize: 11.5,
+                cursor: 'pointer',
+                textDecoration: 'underline',
+              }}
+            >
+              {getNoteLanguageLabel(advisoryLang)} میں بدلیں
+            </button>
+          </div>
+        )}
+
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <button
             type="button"
@@ -159,8 +259,9 @@ export function NotesPanel({
               border: 'none',
               backgroundColor: accentColor,
               color: '#ffffff',
-              fontFamily: '"Noto Sans Arabic", sans-serif',
+              fontFamily: 'var(--font-ui)',
               fontSize: 12,
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
             }}
           >
@@ -178,62 +279,72 @@ export function NotesPanel({
         {notes.length === 0 ? (
           <div style={{ fontSize: 12, color: secondaryTextColor }}>ابھی کوئی نوٹ محفوظ نہیں ہے۔</div>
         ) : (
-          notes.map((note) => (
-            <div
-              key={note.id}
-              style={{
-                backgroundColor: surfaceColor,
-                border: '1px solid rgba(128,128,128,0.2)',
-                borderRadius: 6,
-                padding: 8,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 8,
-              }}
-            >
-              <button
-                type="button"
-                dir="rtl"
-                onClick={() => {
-                  setEditingNoteId(note.id);
-                  setDraftBody(note.body_markdown);
-                }}
+          notes.map((note) => {
+            const noteLang: NoteLanguage = noteLanguages[note.id] ?? 'ur';
+            const noteTypography = getNoteTypography(noteLang);
+            return (
+              <div
+                key={note.id}
                 style={{
-                  background: 'transparent',
-                  border: 'none',
-                  padding: 0,
-                  margin: 0,
-                  textAlign: 'right',
-                  unicodeBidi: 'plaintext',
-                  whiteSpace: 'pre-wrap',
-                  color: textColor,
-                  fontFamily: 'var(--font-ui)',
-                  fontSize: 13,
-                  lineHeight: 1.65,
-                  cursor: 'pointer',
-                  flex: 1,
+                  backgroundColor: surfaceColor,
+                  border: '1px solid rgba(128,128,128,0.2)',
+                  borderRadius: 6,
+                  padding: 8,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 8,
                 }}
               >
-                {note.body_markdown}
-              </button>
-              <button
-                type="button"
-                aria-label="نوٹ حذف کریں"
-                title="حذف کریں"
-                onClick={() => void handleDeleteNote(note.id)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: secondaryTextColor,
-                  cursor: 'pointer',
-                  padding: 4,
-                }}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ fontSize: 11, color: secondaryTextColor, fontFamily: 'var(--font-ui)' }}>
+                    {getNoteLanguageLabel(noteLang)}
+                  </div>
+                  <button
+                    type="button"
+                    dir={noteTypography.dir}
+                    lang={noteTypography.lang}
+                    onClick={() => {
+                      setEditingNoteId(note.id);
+                      setDraftBody(note.body_markdown);
+                      setDraftLang(noteLang);
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      margin: 0,
+                      textAlign: noteTypography.textAlign,
+                      unicodeBidi: noteTypography.unicodeBidi,
+                      whiteSpace: 'pre-wrap',
+                      color: textColor,
+                      fontFamily: noteTypography.fontFamily,
+                      fontSize: noteTypography.fontSize,
+                      lineHeight: noteTypography.lineHeight,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {note.body_markdown}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="نوٹ حذف کریں"
+                  title="حذف کریں"
+                  onClick={() => void handleDeleteNote(note.id)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: secondaryTextColor,
+                    cursor: 'pointer',
+                    padding: 4,
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            );
+          })
         )}
       </section>
 
@@ -260,8 +371,13 @@ export function NotesPanel({
               }}
             >
               <div style={{ fontSize: 13 }}>
-                {bm.label ?? 'محفوظ حوالہ'}
-                {bm.pdf_page_no ? ` · ص ${bm.pdf_page_no}` : ''}
+                <bdi>{bm.label ?? 'محفوظ حوالہ'}</bdi>
+                {bm.pdf_page_no ? (
+                  <>
+                    {' · '}
+                    <bdi>ص {bm.pdf_page_no}</bdi>
+                  </>
+                ) : null}
               </div>
               <button
                 type="button"
