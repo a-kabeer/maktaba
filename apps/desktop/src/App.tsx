@@ -213,6 +213,8 @@ function LibraryPanel() {
         <Search size={14} color={palette.textSecondary} />
         <input
           type="search"
+          dir="rtl"
+          lang="ur"
           aria-label="کتابیں تلاش کریں"
           placeholder="کتاب، مصنف یا زبان تلاش کریں…"
           value={searchQuery}
@@ -223,8 +225,10 @@ function LibraryPanel() {
             outline: 'none',
             background: 'transparent',
             color: palette.textPrimary,
-            fontFamily: '"Noto Sans Arabic", "Inter", sans-serif',
+            fontFamily: 'var(--font-ui)',
             fontSize: 13,
+            textAlign: 'right',
+            unicodeBidi: 'plaintext',
           }}
         />
       </div>
@@ -310,6 +314,8 @@ function ReaderPanel() {
 
   const livePassages = (passageData.data?.passages ?? []) as PassageView[];
   const liveFootnotes = passageData.data?.footnotes ?? [];
+  const activeLanguage = bookData.data?.language ?? activeBook.language;
+  const activeDir = activeLanguage === 'en' ? 'ltr' : 'rtl';
   const primaryPassage = livePassages[0] ?? null;
   const firstPageMapping = passageData.data?.page_mappings?.[0] ?? null;
   const activePdfPage =
@@ -401,30 +407,20 @@ function ReaderPanel() {
         }}
       >
         <div>
-          <div
-            style={{
-              fontFamily:
-                activeBook.language === 'ur'
-                  ? '"Mehr Nastaliq Web", "Noto Sans Arabic", sans-serif'
-                  : '"Amiri", serif',
-              fontSize: 22,
-              fontWeight: 600,
-            }}
-          >
+          <div className="reader-content" lang={activeLanguage} dir={activeDir} style={{ fontSize: 22, fontWeight: 600 }}>
             {bookData.data?.title ?? meta.title}
           </div>
-          <div
-            style={{
-              fontSize: 12,
-              color: palette.textSecondary,
-              fontFamily: '"Noto Sans Arabic", sans-serif',
-            }}
-          >
-            {meta.author} · {attestation.badgeLabelUr}
-            {restoredProgressLabel ? ` · ${restoredProgressLabel}` : ''}
+          <div className="reader-ui reader-meta" style={{ color: palette.textSecondary }}>
+            <bdi>{meta.author}</bdi> · {attestation.badgeLabelUr}
+            {restoredProgressLabel ? (
+              <>
+                {' · '}
+                <bdi>{restoredProgressLabel}</bdi>
+              </>
+            ) : null}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="reader-ui" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
             onClick={() => void handleSaveBookmark()}
@@ -437,8 +433,9 @@ function ReaderPanel() {
               border: '1px solid rgba(128,128,128,0.35)',
               backgroundColor: palette.surface,
               color: palette.textPrimary,
-              fontFamily: '"Noto Sans Arabic", sans-serif',
+              fontFamily: 'var(--font-ui)',
               fontSize: 12,
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
             }}
           >
@@ -457,8 +454,9 @@ function ReaderPanel() {
               border: 'none',
               backgroundColor: palette.accent,
               color: '#ffffff',
-              fontFamily: '"Noto Sans Arabic", sans-serif',
+              fontFamily: 'var(--font-ui)',
               fontSize: 12,
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
             }}
           >
@@ -468,79 +466,64 @@ function ReaderPanel() {
         </div>
       </div>
 
-      {livePassages.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {livePassages.map((p) => (
-            <article
-              key={p.passage_id}
-              style={{
-                backgroundColor: palette.surface,
-                borderRadius: 8,
-                padding: 16,
-                border: '1px solid rgba(128,128,128,0.18)',
-                fontFamily:
-                  activeBook.language === 'ur'
-                    ? '"Mehr Nastaliq Web", "Noto Sans Arabic", sans-serif'
-                    : '"Amiri", serif',
-                fontSize: 20,
-                lineHeight: activeBook.language === 'ur' ? 2.05 : 1.75,
-              }}
-            >
-              <div>{p.body_display}</div>
-              {(p.volume_no || p.printed_page_no) && (
-                <div
-                  style={{
-                    marginTop: 8,
-                    fontSize: 12,
-                    color: palette.textSecondary,
-                    fontFamily: '"Noto Sans Arabic", sans-serif',
-                  }}
-                >
-                  {p.volume_no ? `ج ${p.volume_no} ` : ''}
-                  {p.printed_page_no ? `ص ${p.printed_page_no}` : ''}
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      ) : (
-        <article
-          style={{
-            backgroundColor: palette.surface,
-            borderRadius: 8,
-            padding: 16,
-            border: '1px solid rgba(128,128,128,0.18)',
-            fontFamily:
-              activeBook.language === 'ur'
-                ? '"Mehr Nastaliq Web", "Noto Sans Arabic", sans-serif'
-                : '"Amiri", serif',
-            fontSize: 20,
-            lineHeight: activeBook.language === 'ur' ? 2.05 : 1.75,
-          }}
-        >
-          {meta.excerpt}
-        </article>
-      )}
+      <div className="reader-content" lang={activeLanguage} dir={activeDir}>
+        {livePassages.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {livePassages.map((p) => (
+              <article
+                key={p.passage_id}
+                style={{
+                  backgroundColor: palette.surface,
+                  borderRadius: 8,
+                  padding: 16,
+                  border: '1px solid rgba(128,128,128,0.18)',
+                }}
+              >
+                <div>{p.body_display}</div>
+                {(p.volume_no || p.printed_page_no) && (
+                  <div className="reader-meta" style={{ marginTop: 8, color: palette.textSecondary }}>
+                    <bdi>
+                      {p.volume_no ? `ج ${p.volume_no} ` : ''}
+                      {p.printed_page_no ? `ص ${p.printed_page_no}` : ''}
+                    </bdi>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <article
+            style={{
+              backgroundColor: palette.surface,
+              borderRadius: 8,
+              padding: 16,
+              border: '1px solid rgba(128,128,128,0.18)',
+            }}
+          >
+            {meta.excerpt}
+          </article>
+        )}
 
-      {liveFootnotes.length > 0 && (
-        <aside
-          style={{
-            marginTop: 18,
-            padding: 14,
-            borderRadius: 8,
-            backgroundColor: palette.footnoteBg,
-            fontFamily: '"Noto Sans Arabic", sans-serif',
-            fontSize: 13,
-          }}
-        >
-          <div style={{ fontWeight: 700, marginBottom: 8 }}>حواشی</div>
-          {liveFootnotes.map((fn) => (
-            <div key={fn.footnote_id} style={{ marginBottom: 6 }}>
-              ({fn.marker_index}) {fn.body_display}
+        {liveFootnotes.length > 0 && (
+          <aside
+            style={{
+              marginTop: 18,
+              padding: 14,
+              borderRadius: 8,
+              backgroundColor: palette.footnoteBg,
+            }}
+          >
+            <div className="reader-meta" style={{ fontWeight: 700, marginBottom: 8 }}>
+              حواشی
             </div>
-          ))}
-        </aside>
-      )}
+            {liveFootnotes.map((fn) => (
+              <div key={fn.footnote_id} style={{ marginBottom: 6 }}>
+                <bdi>({fn.marker_index})</bdi> {fn.body_display}
+              </div>
+            ))}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
