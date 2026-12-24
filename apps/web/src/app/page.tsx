@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Check, Copy, Search, ShieldCheck } from 'lucide-react';
 import { getApiHealth, getBookDetail, getVerifiedCatalogManifest } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
+import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 
 const BOOK_PREVIEWS: Record<
   string,
@@ -27,19 +29,6 @@ const BOOK_PREVIEWS: Record<
     excerpt: 'گھر میں علم اور کتاب کی روشنی ہر ہفتہ بڑھتی ہے۔',
   },
 };
-
-function formatBookType(fmt: string): string {
-  switch (fmt) {
-    case 'unicode':
-      return 'متن';
-    case 'pdf_only':
-      return 'PDF';
-    case 'hybrid_pdf_unicode':
-      return 'متن + PDF';
-    default:
-      return fmt;
-  }
-}
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
@@ -98,6 +87,14 @@ export default function HomePage() {
   });
 
   const activeVerified = activeAttestation.verified;
+  const activeReaderHref = activeBook
+    ? buildBookDeepLink(
+        activeBook.book_id,
+        activeMeta.vol,
+        activeMeta.page,
+        activeBook.edition_id,
+      )
+    : buildBookDeepLink('sample-ar-001', 1, 3);
 
   const copyHawala = async () => {
     const title = activeBookDetail.data?.title ?? activeMeta.title;
@@ -112,128 +109,170 @@ export default function HomePage() {
   };
 
   return (
-    <main dir="rtl" style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
-      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <BookOpen size={24} color="var(--mk-accent)" />
-          <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
-        </div>
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '6px 12px',
-            borderRadius: 8,
-            backgroundColor: 'var(--mk-footnote-bg)',
-            fontFamily: 'var(--mk-font-arabic-ui)',
-            fontSize: 13,
-          }}
-        >
-          <ShieldCheck size={16} color="var(--mk-accent)" />
-          <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
-        </div>
-      </header>
-
-      <section style={{ marginBottom: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--mk-surface)' }}>
-          <Search size={16} />
-          <input
-            type="search"
-            placeholder="کتاب، مصنف یا زبان تلاش کریں…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              backgroundColor: 'transparent',
-              fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 14,
-            }}
-          />
-        </div>
-
-        {catalog.isLoading && (
-          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>فہرست لوڈ ہو رہی ہے…</p>
-        )}
-        {catalog.isError && (
-          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13, color: '#ef5350' }}>
-            فہرست لوڈ نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔
-          </p>
-        )}
-        {!catalog.isLoading && !catalog.isError && books.length === 0 && (
-          <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>کوئی کتاب نہیں ملی۔</p>
-        )}
-
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-          {books.map((b) => {
-            const meta = BOOK_PREVIEWS[b.book_id];
-            const selected = b.book_id === activeBook?.book_id;
-            const verified = selected && activeVerified;
-            return (
-              <li
-                key={b.book_id}
-                onClick={() => setSelectedId(b.book_id)}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--mk-surface)',
-                  outline: selected ? '2px solid var(--mk-accent)' : 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                }}
-              >
-                <span style={{ fontFamily: meta?.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
-                  {meta?.title ?? b.book_id}
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
-                  <span>{formatBookType(b.book_format)}</span>
-                  <span>{verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <section style={{ padding: 20, backgroundColor: 'var(--mk-surface)', borderRadius: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div>
-            <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20, display: 'block' }}>
-              {activeBookDetail.data?.title ?? activeMeta.title}
-            </strong>
-            <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, opacity: 0.8 }}>
-              {activeMeta.author} · {activeAttestation.badgeLabelUr}
-            </span>
+    <div style={{ height: '100vh', overflowY: 'auto' }}>
+      <main dir="rtl" style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <BookOpen size={24} color="var(--mk-accent)" />
+            <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
           </div>
-          <button
-            type="button"
-            onClick={copyHawala}
+          <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 8,
               padding: '6px 12px',
-              borderRadius: 6,
-              border: '1px solid var(--mk-accent)',
+              borderRadius: 8,
               backgroundColor: 'var(--mk-footnote-bg)',
-              cursor: 'pointer',
               fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 12,
+              fontSize: 13,
             }}
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
-          </button>
-        </div>
-        <p style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 22, lineHeight: activeMeta.lang === 'ur' ? 2.1 : 1.8 }}>
-          {activeMeta.excerpt}
-        </p>
-      </section>
-    </main>
+            <ShieldCheck size={16} color="var(--mk-accent)" />
+            <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
+          </div>
+        </header>
+
+        <section style={{ marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--mk-surface)' }}>
+            <Search size={16} />
+            <input
+              type="search"
+              placeholder="کتاب، مصنف یا زبان تلاش کریں…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{
+                flex: 1,
+                border: 'none',
+                outline: 'none',
+                backgroundColor: 'transparent',
+                fontFamily: 'var(--mk-font-arabic-ui)',
+                fontSize: 14,
+              }}
+            />
+          </div>
+
+          {catalog.isLoading && (
+            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>فہرست لوڈ ہو رہی ہے…</p>
+          )}
+          {catalog.isError && (
+            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13, color: '#ef5350' }}>
+              فہرست لوڈ نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔
+            </p>
+          )}
+          {!catalog.isLoading && !catalog.isError && books.length === 0 && (
+            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>کوئی کتاب نہیں ملی۔</p>
+          )}
+
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
+            {books.map((b) => {
+              const meta = BOOK_PREVIEWS[b.book_id];
+              const selected = b.book_id === activeBook?.book_id;
+              const verified = selected && activeVerified;
+              const bookHref = buildBookDeepLink(
+                b.book_id,
+                meta?.vol ?? 1,
+                meta?.page ?? 1,
+                b.edition_id,
+              );
+              return (
+                <li
+                  key={b.book_id}
+                  onClick={() => setSelectedId(b.book_id)}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    backgroundColor: 'var(--mk-surface)',
+                    outline: selected ? '2px solid var(--mk-accent)' : 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <span style={{ fontFamily: meta?.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
+                    {meta?.title ?? b.book_id}
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
+                    <span>{formatBookTypeLabel(b.book_format)}</span>
+                    <span>{verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}</span>
+                    <Link
+                      href={bookHref}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 6,
+                        backgroundColor: 'var(--mk-footnote-bg)',
+                        color: 'var(--mk-accent)',
+                        textDecoration: 'none',
+                        fontWeight: 600,
+                      }}
+                    >
+                      مطالعہ
+                    </Link>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section style={{ padding: 20, backgroundColor: 'var(--mk-surface)', borderRadius: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+            <div>
+              <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20, display: 'block' }}>
+                {activeBookDetail.data?.title ?? activeMeta.title}
+              </strong>
+              <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, opacity: 0.8 }}>
+                {activeMeta.author} · {activeAttestation.badgeLabelUr}
+              </span>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Link
+                href={activeReaderHref}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  backgroundColor: 'var(--mk-accent)',
+                  color: '#FFFFFF',
+                  textDecoration: 'none',
+                  fontFamily: 'var(--mk-font-arabic-ui)',
+                  fontSize: 12,
+                }}
+              >
+                <BookOpen size={14} />
+                <span>مطالعہ کھولیں</span>
+              </Link>
+              <button
+                type="button"
+                onClick={copyHawala}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  border: '1px solid var(--mk-accent)',
+                  backgroundColor: 'var(--mk-footnote-bg)',
+                  cursor: 'pointer',
+                  fontFamily: 'var(--mk-font-arabic-ui)',
+                  fontSize: 12,
+                }}
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
+              </button>
+            </div>
+          </div>
+          <p style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 22, lineHeight: activeMeta.lang === 'ur' ? 2.1 : 1.8 }}>
+            {activeMeta.excerpt}
+          </p>
+        </section>
+      </main>
+    </div>
   );
 }

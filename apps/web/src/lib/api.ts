@@ -114,6 +114,58 @@ export const WebBookDetailSchema = z.object({
 
 export type WebBookDetail = z.infer<typeof WebBookDetailSchema>;
 
+export const WebPassageItemSchema = z.object({
+  passage_id: z.string(),
+  seq_no: z.number(),
+  toc_node_id: z.string().nullable(),
+  volume_no: z.number().nullable().optional(),
+  printed_page_no: z.number().nullable().optional(),
+  pdf_page_no: z.number().nullable(),
+  body_display: z.string(),
+  content_json: z.unknown(),
+});
+
+export type WebPassageItem = z.infer<typeof WebPassageItemSchema>;
+
+export const WebFootnoteItemSchema = z.object({
+  footnote_id: z.string(),
+  passage_id: z.string(),
+  marker_index: z.number(),
+  body_display: z.string(),
+  content_json: z.unknown(),
+});
+
+export type WebFootnoteItem = z.infer<typeof WebFootnoteItemSchema>;
+
+export const WebPageMappingItemSchema = z.object({
+  pdf_edition_id: z.string(),
+  passage_id: z.string().nullable(),
+  volume_no: z.number().nullable(),
+  printed_page_no: z.number().nullable(),
+  pdf_page_no: z.number(),
+});
+
+export type WebPageMappingItem = z.infer<typeof WebPageMappingItemSchema>;
+
+export const WebBookPassagesSchema = z.object({
+  book_id: z.string(),
+  edition_id: z.string(),
+  is_print_verified: z.boolean(),
+  passages: z.array(WebPassageItemSchema),
+  footnotes: z.array(WebFootnoteItemSchema),
+  page_mappings: z.array(WebPageMappingItemSchema),
+});
+
+export type WebBookPassages = z.infer<typeof WebBookPassagesSchema>;
+
+export interface WebBookPassagesQuery {
+  passageId?: string;
+  volumeNo?: number;
+  printedPageNo?: number;
+  pdfPageNo?: number;
+  limit?: number;
+}
+
 export async function getSignedCatalogManifest(): Promise<WebSignedCatalogManifest> {
   const res = await fetch(`${WEB_API_BASE_URL}/api/v1/catalog/manifest`, {
     headers: { Accept: 'application/json' },
@@ -169,6 +221,30 @@ export async function getBookDetail(bookId: string, editionId: string): Promise<
     throw new Error(`Book API returned HTTP ${res.status}`);
   }
   return WebBookDetailSchema.parse(await res.json());
+}
+
+export async function getBookPassages(
+  bookId: string,
+  editionId: string,
+  query: WebBookPassagesQuery = {},
+): Promise<WebBookPassages> {
+  const params = new URLSearchParams();
+  if (query.passageId) params.set('passage_id', query.passageId);
+  if (query.volumeNo !== undefined) params.set('volume_no', String(query.volumeNo));
+  if (query.printedPageNo !== undefined) params.set('printed_page_no', String(query.printedPageNo));
+  if (query.pdfPageNo !== undefined) params.set('pdf_page_no', String(query.pdfPageNo));
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+
+  const qs = params.toString();
+  const base = `${WEB_API_BASE_URL}/api/v1/books/${encodeURIComponent(bookId)}/${encodeURIComponent(editionId)}/passages`;
+  const url = qs ? `${base}?${qs}` : base;
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(`Passages API returned HTTP ${res.status}`);
+  }
+  return WebBookPassagesSchema.parse(await res.json());
 }
 
 export async function getApiHealth(): Promise<HealthStatus> {
