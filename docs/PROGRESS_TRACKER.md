@@ -47,6 +47,7 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | :--- | :--- | :--- |
 | **GitHub Actions CI (PR #2)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51478599333`, HEAD `21cb7c5`, squash-merged to `main` as `26b57fe`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)` with `flutter analyze --no-pub` 0 issues + `flutter test --no-pub` **41/41 tests PASS** including `M-02` zero-jargon locale tests, `Desktop (Vite + React)`, `API / OpenAPI Contract Conformance`, `Rust Workspace`) |
 | **GitHub Actions CI (PR #23)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51483019142`, HEAD `4a28cdc`, squash-merged to `main` as `5badeea`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)`, `Desktop (Vite + React)` with `D-04` Ed25519 JCS + 6-condition AMD-02 verification, `API / OpenAPI Contract Conformance`, `Rust Workspace`; `W-03` Web build PASS) |
+| **GitHub Actions CI (PR #24)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51513624682`, HEAD `6d2dacc`, squash-merged to `main` as `b055116`) | **8/8 jobs PASS** (`Go API` `go vet` + `go test` including `auth_sync_handlers_test.go` for `TB-1` OTP/JWT/refresh/logout, sync push/pull/410/snapshot & device revoke, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `PostgreSQL DDL Conformance`, `Desktop (Vite + React)`, `Web (Next.js)`, `Mobile (Flutter)`, `Rust Workspace`) |
 
 ---
 
@@ -78,8 +79,8 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | ID | Task | Status | Commit / Note |
 | :--- | :--- | :---: | :--- |
 | B-01 | Local Docker PostgreSQL 16 (`:5433 -> 5432`) & Go API (`:8082`) | ✅ Unit-Verified | `/health`, `/api/v1/catalog`, `/api/v1/catalog/manifest`, `/books/...` |
-| B-02 | Hardened OTP auth & rotating opaque refresh tokens (`internal/auth`) | ✅ Unit-Verified | Unit tests passing; HTTP wiring pending `TB-1` |
-| B-03 | Per-user revision sync engine (`internal/sync`) | ✅ Unit-Verified | Conflict copies, tombstones, `410 RESYNC_REQUIRED`; HTTP wiring pending `TB-1` |
+| B-02 | Hardened OTP auth & rotating opaque refresh tokens (`internal/auth`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/auth/otp/request`, `/otp/verify`, `/token/refresh`, `/logout`, `/account/devices*`) with Ed25519 JWTs, web `HttpOnly` cookies & `httptest` suite (PR #24 merged `b055116`); PostgreSQL persistence cutover pending |
+| B-03 | Per-user revision sync engine (`internal/sync`) | ✅ Unit-Verified | Wired into Go HTTP routes (`/api/v1/sync/push`, `/pull`, `/snapshot/init`, `/snapshot/page`) with conflict copies, `410 RESYNC_REQUIRED`, device revocation & `httptest` suite (PR #24 merged `b055116`); PostgreSQL persistence cutover pending |
 | B-04 | Go `/api/v1/search` → Rust Tantivy executable | ✅ Unit-Verified | Removed SQLite passage scan; exact `total_hits`; requires matching `TANTIVY_SEARCH_BIN` and `TANTIVY_INDEX_DIR`; verified-only filter is fail-closed pending AMD-02 verification |
 | B-05 | Edition-scoped book detail and passage APIs | 🏗️ Scaffolded | OpenAPI-aligned routes, edition/version lookup, rights fail-closed, structured TOC/passages/footnotes/page mappings; live HTTP smoke passes with isolated synthetic public fixture; SQLite CLI is packaged in the API image and configurable via `SQLITE3_BIN` for local runs |
 
