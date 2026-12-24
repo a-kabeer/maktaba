@@ -181,6 +181,18 @@ export async function listBookmarksNative(
   );
 }
 
+export async function softDeleteBookmarkNative(
+  id: string,
+  deletedAt: string,
+  win?: TauriWindowLike,
+): Promise<boolean> {
+  return invokeDesktopCommand<boolean>(
+    'soft_delete_bookmark',
+    { id, deletedAt },
+    win,
+  );
+}
+
 export async function upsertNoteNative(
   record: NativeNoteRecord,
   win?: TauriWindowLike,
@@ -196,6 +208,18 @@ export async function listNotesNative(
   return invokeDesktopCommand<NativeNoteRecord[]>(
     'list_notes',
     { bookId, includeDeleted },
+    win,
+  );
+}
+
+export async function softDeleteNoteNative(
+  id: string,
+  deletedAt: string,
+  win?: TauriWindowLike,
+): Promise<boolean> {
+  return invokeDesktopCommand<boolean>(
+    'soft_delete_note',
+    { id, deletedAt },
     win,
   );
 }
