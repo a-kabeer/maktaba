@@ -1,3 +1,4 @@
+mod ingest;
 mod manifest;
 mod packer;
 mod parser;
@@ -5,6 +6,7 @@ mod vertical_slice;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Parser)]
 #[command(
@@ -28,6 +30,52 @@ enum Commands {
         #[arg(long)]
         out_dir: PathBuf,
     },
+    /// Ingest an authorized unencrypted JSON book export into edition-scoped .db.zst,
+    /// Tantivy index, and signed catalog manifest (Step 4 / C-05).
+    Ingest {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        book_id: String,
+        #[arg(long)]
+        edition_id: String,
+        #[arg(long, default_value_t = 1)]
+        version: u32,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        signing_key_file: Option<PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long, default_value_t = 90)]
+        valid_days: u64,
+        #[arg(long, default_value_t = 19)]
+        zstd_level: i32,
+    },
+    /// Generate an offline Ed25519 manifest signing keypair for production trust bundles (O-06).
+    Keygen {
+        #[arg(long)]
+        key_id: String,
+        #[arg(long)]
+        out_dir: PathBuf,
+        #[arg(long)]
+        seed_hex: Option<String>,
+    },
+    /// Verify a signed catalog manifest against a trust-bundle public key before promotion (O-06).
+    VerifyManifest {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        signature: PathBuf,
+        #[arg(long)]
+        pubkey_file: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        min_version: u64,
+        #[arg(long = "revoked-key-id")]
+        revoked_key_ids: Vec<String>,
+        #[arg(long)]
+        now_unix: Option<i64>,
+    },
 }
 
 fn main() {
@@ -43,6 +91,100 @@ fn main() {
             if let Err(e) = vertical_slice::run_vertical_slice(&out_dir) {
                 eprintln!("Vertical slice failed: {e}");
                 std::process::exit(1);
+            }
+        }
+        Commands::Ingest {
+            input,
+            book_id,
+            edition_id,
+            version,
+            output,
+            signing_key_file,
+            key_id,
+            valid_days,
+            zstd_level,
+        } => {
+            let opts = ingest::IngestOptions {
+                input_path: input,
+                book_id,
+                edition_id,
+                version,
+                output_dir: output,
+                signing_key_file,
+                key_id,
+                valid_days,
+                zstd_level,
+            };
+            match ingest::ingest_authorized_export(&opts) {
+                Ok(summary) => {
+                    println!(
+                        "OK: ingested {}/{} v{} ({} passages, {} footnotes, print_verified={}, manifest_v{}, signed={})",
+                        summary.book_id,
+                        summary.edition_id,
+                        summary.version,
+                        summary.passages_indexed,
+                        summary.footnotes_stored,
+                        summary.is_print_verified,
+                        summary.manifest_version,
+                        summary.manifest_signed
+                    );
+                    println!("  zst: {}", summary.zst_path.display());
+                    println!("  db_sha256:  {}", summary.db_sha256);
+                    println!("  zst_sha256: {}", summary.zst_sha256);
+                }
+                Err(e) => {
+                    eprintln!("Ingest failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Keygen {
+            key_id,
+            out_dir,
+            seed_hex,
+        } => match ingest::generate_offline_keypair(&key_id, &out_dir, seed_hex.as_deref()) {
+            Ok(kp) => {
+                println!("OK: generated offline Ed25519 keypair '{}'", kp.key_id);
+                println!("  private: {}", kp.private_key_path.display());
+                println!("  public:  {}", kp.public_key_path.display());
+            }
+            Err(e) => {
+                eprintln!("Keygen failed: {e}");
+                std::process::exit(1);
+            }
+        },
+        Commands::VerifyManifest {
+            manifest,
+            signature,
+            pubkey_file,
+            min_version,
+            revoked_key_ids,
+            now_unix,
+        } => {
+            let now = now_unix.unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0)
+            });
+            match ingest::verify_signed_manifest_files(
+                &manifest,
+                &signature,
+                &pubkey_file,
+                now,
+                min_version,
+                &revoked_key_ids,
+            ) {
+                Ok(summary) => {
+                    println!(
+                        "OK: manifest v{} verified (key_id={}, books={})",
+                        summary.manifest_version, summary.key_id, summary.book_count
+                    );
+                }
+                Err(e) => {
+                    eprintln!("Manifest verification failed: {e}");
+                    std::process::exit(1);
+                }
             }
         }
     }
