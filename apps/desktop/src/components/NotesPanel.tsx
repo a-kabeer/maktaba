@@ -10,6 +10,7 @@ import {
   suggestNoteLanguage,
   type NoteLanguage,
 } from '../lib/noteLanguage';
+import { getUiStrings, type UiLocale } from '../lib/uiLocale';
 import type { NativeBookmarkRecord, NativeNoteRecord } from '../lib/tauriBridge';
 
 export interface NotesPanelProps {
@@ -17,6 +18,7 @@ export interface NotesPanelProps {
   editionId: string;
   bookTitle: string;
   revision: number;
+  uiLocale?: UiLocale;
   backgroundColor: string;
   surfaceColor: string;
   textColor: string;
@@ -29,12 +31,14 @@ export function NotesPanel({
   editionId,
   bookTitle,
   revision,
+  uiLocale = 'ur',
   backgroundColor,
   surfaceColor,
   textColor,
   secondaryTextColor,
   accentColor,
 }: NotesPanelProps) {
+  const t = getUiStrings(uiLocale);
   const [notes, setNotes] = useState<NativeNoteRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<NativeBookmarkRecord[]>([]);
   const [draftBody, setDraftBody] = useState('');
@@ -55,7 +59,7 @@ export function NotesPanel({
       setBookmarks(loadedBookmarks);
       setNoteLanguages(loadNoteLanguageMap());
     } catch {
-      setStatusMessage('محفوظ شدہ تفصیلات لوڈ نہ ہو سکیں۔');
+      setStatusMessage(t.noteLoadError);
     }
   };
 
@@ -79,11 +83,11 @@ export function NotesPanel({
       }
       setDraftBody('');
       setEditingNoteId(null);
-      setStatusMessage('نوٹ محفوظ ہو گیا۔');
+      setStatusMessage(t.noteSavedToast);
       await loadData();
       setTimeout(() => setStatusMessage(null), 2000);
     } catch {
-      setStatusMessage('نوٹ محفوظ نہ ہو سکا۔');
+      setStatusMessage(t.noteSaveError);
     }
   };
 
@@ -97,7 +101,7 @@ export function NotesPanel({
       }
       await loadData();
     } catch {
-      setStatusMessage('نوٹ حذف نہ ہو سکا۔');
+      setStatusMessage(t.noteDeleteError);
     }
   };
 
@@ -106,7 +110,7 @@ export function NotesPanel({
       await desktopLocalRepo.deleteBookmark(id);
       await loadData();
     } catch {
-      setStatusMessage('بک مارک حذف نہ ہو سکا۔');
+      setStatusMessage(t.bookmarkDeleteError);
     }
   };
 
@@ -116,7 +120,7 @@ export function NotesPanel({
 
   return (
     <div
-      dir="rtl"
+      dir={t.dir}
       style={{
         height: '100%',
         overflow: 'auto',
@@ -130,7 +134,7 @@ export function NotesPanel({
       }}
     >
       <div>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>نوٹس اور بک مارکس</div>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>{t.notesHeading}</div>
         <div style={{ fontSize: 12, color: secondaryTextColor }}>
           <bdi>{bookTitle}</bdi>
         </div>
@@ -149,7 +153,7 @@ export function NotesPanel({
       >
         <div
           role="group"
-          aria-label="نوٹ کی زبان"
+          aria-label={t.noteLanguageLabel}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -157,7 +161,7 @@ export function NotesPanel({
             gap: 8,
           }}
         >
-          <span style={{ fontSize: 12, color: secondaryTextColor }}>نوٹ کی زبان</span>
+          <span style={{ fontSize: 12, color: secondaryTextColor }}>{t.noteLanguageLabel}</span>
           <div style={{ display: 'inline-flex', gap: 4 }}>
             {(['ur', 'ar'] as const).map((lang) => {
               const active = draftLang === lang;
@@ -189,7 +193,7 @@ export function NotesPanel({
         <textarea
           dir={composerTypography.dir}
           lang={composerTypography.lang}
-          aria-label="تحقیقی نوٹ لکھیں"
+          aria-label={t.noteSave}
           placeholder={
             draftLang === 'ar'
               ? 'اكتب ملاحظتك حول هذا الكتاب…'
@@ -226,7 +230,7 @@ export function NotesPanel({
               color: secondaryTextColor,
             }}
           >
-            <span>اس متن میں اردو حروف شامل ہیں۔</span>
+            <span>{t.advisoryUrduHint}</span>
             <button
               type="button"
               onClick={() => setDraftLang(advisoryLang)}
@@ -241,7 +245,8 @@ export function NotesPanel({
                 textDecoration: 'underline',
               }}
             >
-              {getNoteLanguageLabel(advisoryLang)} میں بدلیں
+              {t.switchToLabelPrefix}
+              {getNoteLanguageLabel(advisoryLang)}
             </button>
           </div>
         )}
@@ -266,7 +271,7 @@ export function NotesPanel({
             }}
           >
             <Save size={13} />
-            {editingNoteId ? 'تبدیلی محفوظ کریں' : 'نوٹ محفوظ کریں'}
+            {editingNoteId ? t.noteSaveChanges : t.noteSave}
           </button>
           {statusMessage && (
             <span style={{ fontSize: 12, color: secondaryTextColor }}>{statusMessage}</span>
@@ -275,9 +280,11 @@ export function NotesPanel({
       </div>
 
       <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ fontSize: 13, fontWeight: 600 }}>محفوظ نوٹس ({notes.length})</div>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>
+          {t.savedNotesHeading} (<bdi>{notes.length}</bdi>)
+        </div>
         {notes.length === 0 ? (
-          <div style={{ fontSize: 12, color: secondaryTextColor }}>ابھی کوئی نوٹ محفوظ نہیں ہے۔</div>
+          <div style={{ fontSize: 12, color: secondaryTextColor }}>{t.noSavedNotes}</div>
         ) : (
           notes.map((note) => {
             const noteLang: NoteLanguage = noteLanguages[note.id] ?? 'ur';
@@ -329,8 +336,8 @@ export function NotesPanel({
                 </div>
                 <button
                   type="button"
-                  aria-label="نوٹ حذف کریں"
-                  title="حذف کریں"
+                  aria-label={t.deleteNoteAria}
+                  title={t.deleteLabel}
                   onClick={() => void handleDeleteNote(note.id)}
                   style={{
                     background: 'transparent',
@@ -351,10 +358,10 @@ export function NotesPanel({
       <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
           <Bookmark size={14} color={accentColor} />
-          بک مارکس ({bookmarks.length})
+          {t.bookmarksHeading} (<bdi>{bookmarks.length}</bdi>)
         </div>
         {bookmarks.length === 0 ? (
-          <div style={{ fontSize: 12, color: secondaryTextColor }}>ابھی کوئی بک مارک نہیں ہے۔</div>
+          <div style={{ fontSize: 12, color: secondaryTextColor }}>{t.noBookmarks}</div>
         ) : (
           bookmarks.map((bm) => (
             <div
@@ -371,7 +378,7 @@ export function NotesPanel({
               }}
             >
               <div style={{ fontSize: 13 }}>
-                <bdi>{bm.label ?? 'محفوظ حوالہ'}</bdi>
+                <bdi>{bm.label ?? t.savedReferenceFallback}</bdi>
                 {bm.pdf_page_no ? (
                   <>
                     {' · '}
@@ -381,8 +388,8 @@ export function NotesPanel({
               </div>
               <button
                 type="button"
-                aria-label="بک مارک حذف کریں"
-                title="حذف کریں"
+                aria-label={t.deleteBookmarkAria}
+                title={t.deleteLabel}
                 onClick={() => void handleDeleteBookmark(bm.id)}
                 style={{
                   background: 'transparent',
