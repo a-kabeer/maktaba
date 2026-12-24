@@ -6,7 +6,7 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/reader.test.mjs",
+    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/reader.test.mjs tests/wave2AuthSync.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
