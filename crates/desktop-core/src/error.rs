@@ -6,7 +6,7 @@ pub enum DesktopCoreError {
     Database(#[from] rusqlite::Error),
 
     #[error("search engine error: {0}")]
-    Search(#[from] tantivy_index::SearchError),
+    Search(String),
 
     #[error("search engines have not been initialized")]
     SearchNotInitialized,

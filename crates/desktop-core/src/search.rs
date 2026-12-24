@@ -39,8 +39,10 @@ pub struct DesktopSearchEngines {
 
 impl DesktopSearchEngines {
     pub fn open_or_create(passage_dir: &Path, dict_dir: &Path) -> Result<Self, DesktopCoreError> {
-        let passages = PassageSearchIndex::open_or_create(passage_dir)?;
-        let dictionary = DictionaryIndex::open_or_create(dict_dir)?;
+        let passages = PassageSearchIndex::open_or_create(passage_dir)
+            .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
+        let dictionary = DictionaryIndex::open_or_create(dict_dir)
+            .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
         Ok(Self {
             passages,
             dictionary,
@@ -48,7 +50,9 @@ impl DesktopSearchEngines {
     }
 
     pub fn index_passages(&self, docs: &[PassageDoc]) -> Result<(), DesktopCoreError> {
-        self.passages.index_passages(docs)?;
+        self.passages
+            .index_passages(docs)
+            .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
         Ok(())
     }
 
@@ -61,13 +65,16 @@ impl DesktopSearchEngines {
         } else {
             SearchMode::Exact
         };
-        let results = self.passages.search_with_total(&SearchQueryRequest {
-            query: req.query.clone(),
-            mode,
-            book_ids_filter: req.book_ids_filter.clone(),
-            print_verified_only: req.print_verified_only,
-            limit: req.limit.clamp(1, 100),
-        })?;
+        let results = self
+            .passages
+            .search_with_total(&SearchQueryRequest {
+                query: req.query.clone(),
+                mode,
+                book_ids_filter: req.book_ids_filter.clone(),
+                print_verified_only: req.print_verified_only,
+                limit: req.limit.clamp(1, 100),
+            })
+            .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
         Ok(results)
     }
 
@@ -82,7 +89,8 @@ impl DesktopSearchEngines {
         };
         let hits = self
             .dictionary
-            .lookup(&req.headword, mode, req.limit.clamp(1, 100))?;
+            .lookup(&req.headword, mode, req.limit.clamp(1, 100))
+            .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
         Ok(hits)
     }
 }
