@@ -277,13 +277,227 @@ test('Wave 2 Web fails closed on 401 DEVICE_REVOKED and updates privacy preferen
   assert.equal(client.getAccessToken(), null);
 });
 
-test('Wave 2 Web UI strings keep Urdu/Arabic/English zero-jargon and avoid forbidden fonts', () => {
-  const forbiddenTerms = ['JWT', 'SQLite', '410', '401', 'tombstone', 'Noto Nastaliq Urdu', 'Jameel Noori'];
+test('Web Account Export queues export (202) and polls status to ready with download_url', async () => {
+  const calls = [];
+
+  const mockFetch = async (url, init = {}) => {
+    calls.push({ url, method: init.method ?? 'GET', credentials: init.credentials });
+    if (url.endsWith('/api/v1/auth/otp/request')) {
+      return jsonResponse({ challenge_id: 'ch-exp' });
+    }
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      return jsonResponse({
+        user: { id: 'u-exp', email: 'export@example.org' },
+        device: { id: 'dev-exp', device_name: 'Web Browser' },
+        access_token: 'tok-exp',
+      });
+    }
+    if (url.includes('/api/v1/sync/pull')) {
+      return jsonResponse({ changes: [], next_cursor: 1, has_more: false });
+    }
+    if (url.endsWith('/api/v1/account/preferences')) {
+      return jsonResponse({ sync_annotations_enabled: true, sync_history_enabled: true, remember_downloads_enabled: true });
+    }
+    if (url.endsWith('/api/v1/account/devices')) {
+      return jsonResponse({ devices: [] });
+    }
+    if (url.endsWith('/api/v1/account/export') && init.method === 'POST') {
+      return jsonResponse(
+        {
+          export_id: 'exp-101',
+          status: 'queued',
+          download_url: null,
+          expires_at: null,
+        },
+        202,
+      );
+    }
+    if (url.endsWith('/api/v1/account/export/exp-101') && init.method === 'GET') {
+      return jsonResponse({
+        export_id: 'exp-101',
+        status: 'ready',
+        download_url: 'https://downloads.example.test/exports/exp-101.zip',
+        expires_at: '2026-12-25T12:00:00Z',
+      });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const client = new WebAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchImpl: mockFetch,
+  });
+  const controller = new WebAccountSyncController(client);
+
+  await controller.requestEmailOtp('export@example.org');
+  await controller.verifyEmailOtp('123456');
+
+  const queued = await controller.requestDataExport();
+  assert.equal(queued?.export_id, 'exp-101');
+  assert.equal(queued?.status, 'queued');
+  assert.equal(controller.getState().exportRecord?.status, 'queued');
+
+  const ready = await controller.refreshDataExportStatus();
+  assert.equal(ready?.status, 'ready');
+  assert.equal(ready?.download_url, 'https://downloads.example.test/exports/exp-101.zip');
+  assert.equal(controller.getState().exportRecord?.expires_at, '2026-12-25T12:00:00Z');
+  assert.ok(calls.every((c) => c.credentials === 'include'));
+});
+
+test('Web Account Deletion handles 403 REAUTH_REQUIRED -> fresh OTP -> 204 No Content and clears all state', async () => {
+  let deleteAttempts = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    if (url.endsWith('/api/v1/auth/otp/request')) {
+      return jsonResponse({ challenge_id: deleteAttempts > 0 ? 'ch-reauth' : 'ch-init' });
+    }
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.platform, 'web');
+      return jsonResponse({
+        user: { id: 'u-del', email: 'delete@example.org' },
+        device: { id: 'dev-del', device_name: 'Web Browser' },
+        access_token: body.challenge_id === 'ch-reauth' ? 'tok-fresh' : 'tok-stale',
+      });
+    }
+    if (url.includes('/api/v1/sync/pull')) {
+      return jsonResponse({
+        changes: [
+          {
+            revision: 1,
+            change_id: 'chg-1',
+            entity_type: 'library_item',
+            entity_id: 'sample-ar-001',
+            operation: 'upsert',
+            payload: { book_id: 'sample-ar-001', edition_id: 'ed-1', preferred_format: 'unicode' },
+          },
+        ],
+        next_cursor: 1,
+        has_more: false,
+      });
+    }
+    if (url.endsWith('/api/v1/account/preferences')) {
+      return jsonResponse({ sync_annotations_enabled: true });
+    }
+    if (url.endsWith('/api/v1/account/devices')) {
+      return jsonResponse({
+        devices: [{ device_id: 'dev-del', device_name: 'Web Browser', platform: 'web', device_class: 'web', is_current: true }],
+      });
+    }
+    if (url.endsWith('/api/v1/account') && init.method === 'DELETE') {
+      deleteAttempts += 1;
+      if (deleteAttempts === 1) {
+        return jsonResponse(
+          { code: 'REAUTH_REQUIRED', message: 'recent re-authentication required before deleting account' },
+          403,
+        );
+      }
+      assert.equal(init.headers.Authorization, 'Bearer tok-fresh');
+      return new Response(null, { status: 204 });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const client = new WebAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchImpl: mockFetch,
+  });
+  const controller = new WebAccountSyncController(client);
+
+  await controller.requestEmailOtp('delete@example.org');
+  await controller.verifyEmailOtp('111111');
+  assert.equal(controller.getState().cloudShelf.length, 1);
+
+  const firstAttempt = await controller.deleteAccount();
+  assert.equal(firstAttempt, 'reauth_required');
+  assert.equal(controller.getState().deleteReauthRequired, true);
+  assert.equal(controller.getState().status, 'signed_in');
+
+  const codeSent = await controller.requestDeleteReauthCode();
+  assert.equal(codeSent, true);
+  assert.equal(controller.getState().deleteReauthChallengeId, 'ch-reauth');
+
+  const deleted = await controller.verifyDeleteReauthAndDelete('999888');
+  assert.equal(deleted, true);
+
+  const finalState = controller.getState();
+  assert.equal(finalState.status, 'deleted');
+  assert.equal(finalState.session, null);
+  assert.equal(finalState.cloudShelf.length, 0);
+  assert.equal(finalState.devices.length, 0);
+  assert.equal(finalState.deleteReauthRequired, false);
+  assert.equal(client.getAccessToken(), null);
+});
+
+test('Web client fails closed on 401 ACCOUNT_DELETED and clears in-memory state', async () => {
+  let deletedOnServer = false;
+
+  const mockFetch = async (url) => {
+    if (url.endsWith('/api/v1/auth/otp/request')) {
+      return jsonResponse({ challenge_id: 'ch-gone' });
+    }
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      return jsonResponse({
+        user: { id: 'u-gone', email: 'gone@example.org' },
+        device: { id: 'dev-gone', device_name: 'Web Browser' },
+        access_token: 'tok-gone',
+      });
+    }
+    if (url.includes('/api/v1/sync/pull')) {
+      if (deletedOnServer) {
+        return jsonResponse({ code: 'ACCOUNT_DELETED', message: 'account has been deleted' }, 401);
+      }
+      return jsonResponse({ changes: [], next_cursor: 1, has_more: false });
+    }
+    if (url.endsWith('/api/v1/account/preferences')) {
+      return jsonResponse({ sync_annotations_enabled: true });
+    }
+    if (url.endsWith('/api/v1/account/devices')) {
+      return jsonResponse({ devices: [] });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  let controller;
+  const client = new WebAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchImpl: mockFetch,
+    onAccountDeleted: () => controller.handleAccountDeleted(),
+  });
+  controller = new WebAccountSyncController(client);
+
+  await controller.requestEmailOtp('gone@example.org');
+  await controller.verifyEmailOtp('222333');
+
+  deletedOnServer = true;
+  const syncOk = await controller.syncNow();
+  assert.equal(syncOk, false);
+  assert.equal(controller.getState().status, 'deleted');
+  assert.equal(controller.getState().session, null);
+  assert.equal(client.getAccessToken(), null);
+});
+
+test('Wave 2 Web UI strings keep Urdu/Arabic/English zero-jargon, include 24h/30-day disclosure, and avoid forbidden fonts', () => {
+  const forbiddenTerms = [
+    'JWT',
+    'SQLite',
+    '410',
+    '401',
+    '403',
+    'HMAC',
+    'API',
+    'HTTP',
+    'tombstone',
+    'Noto Nastaliq Urdu',
+    'Jameel Noori',
+  ];
   for (const lang of ['ur', 'ar', 'en']) {
     const strings = getWebUiStrings(lang);
     const joined = Object.values(strings).join(' ');
     for (const term of forbiddenTerms) {
       assert.equal(joined.includes(term), false, `Found forbidden term "${term}" in ${lang} UI strings`);
     }
+    assert.ok(strings.deleteDisclosureBody.includes('24'), `Missing 24h disclosure in ${lang}`);
+    assert.ok(strings.deleteDisclosureBody.includes('30'), `Missing 30-day disclosure in ${lang}`);
   }
 });

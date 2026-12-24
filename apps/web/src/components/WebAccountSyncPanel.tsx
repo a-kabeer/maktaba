@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   BookMarked,
   Bookmark,
+  CheckCircle2,
+  Download,
   Globe,
   KeyRound,
   Lock,
@@ -14,6 +16,7 @@ import {
   RefreshCw,
   Shield,
   Smartphone,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -45,6 +48,8 @@ export function WebAccountSyncPanel({
   const [emailInput, setEmailInput] = useState(state.pendingEmail);
   const [codeInput, setCodeInput] = useState('');
   const [activeTab, setActiveTab] = useState<ActiveTab>('shelf');
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deleteCodeInput, setDeleteCodeInput] = useState('');
 
   if (!open) {
     return null;
@@ -65,12 +70,46 @@ export function WebAccountSyncPanel({
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (!deleteConfirmed) {
+      return;
+    }
+    const result = await controller.deleteAccount();
+    if (result === 'deleted') {
+      setDeleteConfirmed(false);
+      setDeleteCodeInput('');
+    }
+  };
+
+  const handleVerifyDeleteReauth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await controller.verifyDeleteReauthAndDelete(deleteCodeInput);
+    if (ok) {
+      setDeleteConfirmed(false);
+      setDeleteCodeInput('');
+    }
+  };
+
   const errorText =
     state.lastErrorCode === 'INVALID_EMAIL'
       ? t.errorInvalidEmail
-      : state.lastErrorCode && state.lastErrorCode !== 'DEVICE_REVOKED'
+      : state.lastErrorCode &&
+          state.lastErrorCode !== 'DEVICE_REVOKED' &&
+          state.lastErrorCode !== 'ACCOUNT_DELETED' &&
+          state.lastErrorCode !== 'REAUTH_REQUIRED'
         ? t.errorGeneric
         : null;
+
+  const exportStatusText =
+    state.exportRecord?.status === 'ready'
+      ? t.exportStatusReady
+      : state.exportRecord?.status === 'failed'
+        ? t.exportStatusFailed
+        : state.exportRecord?.status === 'expired'
+          ? t.exportStatusExpired
+          : state.exportRecord
+            ? t.exportStatusQueued
+            : null;
 
   return (
     <div
@@ -225,6 +264,43 @@ export function WebAccountSyncPanel({
               }}
             >
               {t.signInAgainButton}
+            </button>
+          </section>
+        )}
+
+        {state.status === 'deleted' && (
+          <section
+            style={{
+              padding: 16,
+              borderRadius: 10,
+              backgroundColor: 'var(--mk-footnote-bg)',
+              display: 'grid',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--mk-accent)' }}>
+              <CheckCircle2 size={18} />
+              <strong>{t.deletedTitle}</strong>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--mk-text-secondary)', lineHeight: 1.7 }}>
+              {t.deletedBody}
+            </p>
+            <button
+              type="button"
+              onClick={() => controller.resetDeletedToGuest()}
+              style={{
+                padding: '10px 14px',
+                borderRadius: 8,
+                border: 'none',
+                backgroundColor: 'var(--mk-accent)',
+                color: '#FFFFFF',
+                cursor: 'pointer',
+                fontFamily: t.uiFont,
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              {t.deletedBackToGuestButton}
             </button>
           </section>
         )}
@@ -541,7 +617,7 @@ export function WebAccountSyncPanel({
             )}
 
             {activeTab === 'privacy' && (
-              <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'grid', gap: 12 }}>
                 {(
                   [
                     {
@@ -595,6 +671,281 @@ export function WebAccountSyncPanel({
                     />
                   </label>
                 ))}
+
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 8,
+                    backgroundColor: 'var(--mk-bg)',
+                    border: '1px solid var(--mk-footnote-bg)',
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                    <Download size={14} color="var(--mk-accent)" />
+                    <span>{t.exportSectionTitle}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--mk-text-secondary)', lineHeight: 1.6 }}>
+                    {t.exportSectionDesc}
+                  </p>
+
+                  {exportStatusText && (
+                    <div
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 6,
+                        backgroundColor: 'var(--mk-footnote-bg)',
+                        fontSize: 12,
+                        display: 'grid',
+                        gap: 4,
+                      }}
+                    >
+                      <span>{exportStatusText}</span>
+                      {state.exportRecord?.expires_at && (
+                        <span style={{ fontSize: 11, color: 'var(--mk-text-secondary)' }}>
+                          {t.exportExpiresPrefix} {new Date(state.exportRecord.expires_at).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      disabled={state.exportBusy}
+                      onClick={() => void controller.requestDataExport()}
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: 6,
+                        border: 'none',
+                        backgroundColor: 'var(--mk-accent)',
+                        color: '#FFFFFF',
+                        cursor: state.exportBusy ? 'wait' : 'pointer',
+                        fontFamily: t.uiFont,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        opacity: state.exportBusy ? 0.7 : 1,
+                      }}
+                    >
+                      {t.exportRequestButton}
+                    </button>
+
+                    {state.exportRecord && state.exportRecord.status === 'queued' && (
+                      <button
+                        type="button"
+                        disabled={state.exportBusy}
+                        onClick={() => void controller.refreshDataExportStatus()}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: 6,
+                          border: '1px solid var(--mk-accent)',
+                          backgroundColor: 'transparent',
+                          color: 'var(--mk-accent)',
+                          cursor: state.exportBusy ? 'wait' : 'pointer',
+                          fontFamily: t.uiFont,
+                          fontSize: 12,
+                        }}
+                      >
+                        {t.exportRefreshButton}
+                      </button>
+                    )}
+
+                    {state.exportRecord?.status === 'ready' && state.exportRecord.download_url && (
+                      <a
+                        href={state.exportRecord.download_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '7px 12px',
+                          borderRadius: 6,
+                          backgroundColor: 'var(--mk-footnote-bg)',
+                          color: 'var(--mk-accent)',
+                          textDecoration: 'none',
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Download size={13} />
+                        <span>{t.exportDownloadButton}</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 8,
+                    backgroundColor: 'rgba(239, 83, 80, 0.06)',
+                    border: '1px solid rgba(198, 40, 40, 0.35)',
+                    display: 'grid',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: '#c62828' }}>
+                    <Trash2 size={14} />
+                    <span>{t.deleteSectionTitle}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--mk-text-secondary)', lineHeight: 1.7 }}>
+                    {t.deleteDisclosureBody}
+                  </p>
+
+                  {!state.deleteReauthRequired ? (
+                    <>
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                          fontSize: 12,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={deleteConfirmed}
+                          disabled={state.deleteBusy}
+                          onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                        />
+                        <span>{t.deleteConfirmCheckbox}</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!deleteConfirmed || state.deleteBusy}
+                        onClick={() => void handleDeleteAccount()}
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 6,
+                          border: 'none',
+                          backgroundColor: '#c62828',
+                          color: '#FFFFFF',
+                          cursor: !deleteConfirmed || state.deleteBusy ? 'not-allowed' : 'pointer',
+                          opacity: !deleteConfirmed || state.deleteBusy ? 0.55 : 1,
+                          fontFamily: t.uiFont,
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {t.deleteAccountButton}
+                      </button>
+                    </>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      <p style={{ margin: 0, fontSize: 12, color: '#c62828', lineHeight: 1.6 }}>
+                        {t.deleteReauthNotice}
+                      </p>
+
+                      {!state.deleteReauthChallengeId ? (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            disabled={state.deleteBusy}
+                            onClick={() => void controller.requestDeleteReauthCode()}
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: 6,
+                              border: 'none',
+                              backgroundColor: '#c62828',
+                              color: '#FFFFFF',
+                              cursor: state.deleteBusy ? 'wait' : 'pointer',
+                              fontFamily: t.uiFont,
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          >
+                            {t.deleteSendCodeButton}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={state.deleteBusy}
+                            onClick={() => controller.cancelDeleteReauth()}
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: 6,
+                              border: '1px solid var(--mk-footnote-bg)',
+                              backgroundColor: 'transparent',
+                              color: 'var(--mk-text-secondary)',
+                              cursor: 'pointer',
+                              fontFamily: t.uiFont,
+                              fontSize: 12,
+                            }}
+                          >
+                            {t.deleteCancelButton}
+                          </button>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleVerifyDeleteReauth} style={{ display: 'grid', gap: 8 }}>
+                          <label style={{ fontSize: 12, display: 'grid', gap: 4 }}>
+                            <span>{t.deleteCodeLabel}</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              required
+                              dir="ltr"
+                              placeholder={t.codePlaceholder}
+                              value={deleteCodeInput}
+                              onChange={(e) => setDeleteCodeInput(e.target.value)}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: 6,
+                                border: '1px solid rgba(198, 40, 40, 0.4)',
+                                backgroundColor: 'var(--mk-surface)',
+                                color: 'var(--mk-text-primary)',
+                                fontFamily: 'var(--mk-font-english)',
+                                fontSize: 15,
+                                letterSpacing: 4,
+                              }}
+                            />
+                          </label>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="submit"
+                              disabled={state.deleteBusy}
+                              style={{
+                                padding: '8px 12px',
+                                borderRadius: 6,
+                                border: 'none',
+                                backgroundColor: '#c62828',
+                                color: '#FFFFFF',
+                                cursor: state.deleteBusy ? 'wait' : 'pointer',
+                                fontFamily: t.uiFont,
+                                fontSize: 12,
+                                fontWeight: 600,
+                              }}
+                            >
+                              {t.deleteConfirmWithCodeButton}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={state.deleteBusy}
+                              onClick={() => {
+                                setDeleteCodeInput('');
+                                controller.cancelDeleteReauth();
+                              }}
+                              style={{
+                                padding: '8px 12px',
+                                borderRadius: 6,
+                                border: '1px solid var(--mk-footnote-bg)',
+                                backgroundColor: 'transparent',
+                                color: 'var(--mk-text-secondary)',
+                                cursor: 'pointer',
+                                fontFamily: t.uiFont,
+                                fontSize: 12,
+                              }}
+                            >
+                              {t.deleteCancelButton}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

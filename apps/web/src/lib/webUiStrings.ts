@@ -6,6 +6,7 @@ export interface WebUiStrings {
   readonly accountButtonGuest: string;
   readonly accountButtonSignedIn: string;
   readonly accountButtonRevoked: string;
+  readonly accountButtonDeleted: string;
   readonly drawerTitle: string;
   readonly closeLabel: string;
   readonly onlineOnlyNotice: string;
@@ -21,6 +22,9 @@ export interface WebUiStrings {
   readonly revokedTitle: string;
   readonly revokedBody: string;
   readonly signInAgainButton: string;
+  readonly deletedTitle: string;
+  readonly deletedBody: string;
+  readonly deletedBackToGuestButton: string;
   readonly tabShelf: string;
   readonly tabPrivacy: string;
   readonly tabDevices: string;
@@ -38,6 +42,25 @@ export interface WebUiStrings {
   readonly privacyHistoryDesc: string;
   readonly privacyDownloadsTitle: string;
   readonly privacyDownloadsDesc: string;
+  readonly exportSectionTitle: string;
+  readonly exportSectionDesc: string;
+  readonly exportRequestButton: string;
+  readonly exportRefreshButton: string;
+  readonly exportDownloadButton: string;
+  readonly exportStatusQueued: string;
+  readonly exportStatusReady: string;
+  readonly exportStatusFailed: string;
+  readonly exportStatusExpired: string;
+  readonly exportExpiresPrefix: string;
+  readonly deleteSectionTitle: string;
+  readonly deleteDisclosureBody: string;
+  readonly deleteConfirmCheckbox: string;
+  readonly deleteAccountButton: string;
+  readonly deleteReauthNotice: string;
+  readonly deleteSendCodeButton: string;
+  readonly deleteCodeLabel: string;
+  readonly deleteConfirmWithCodeButton: string;
+  readonly deleteCancelButton: string;
   readonly devicesHeading: string;
   readonly devicesEmpty: string;
   readonly currentDeviceBadge: string;
@@ -54,6 +77,7 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     accountButtonGuest: 'اکاؤنٹ',
     accountButtonSignedIn: 'میرا اکاؤنٹ',
     accountButtonRevoked: 'دوبارہ لاگ ان کریں',
+    accountButtonDeleted: 'اکاؤنٹ حذف ہوگیا',
     drawerTitle: 'اکاؤنٹ اور ہم آہنگی',
     closeLabel: 'بند کریں',
     onlineOnlyNotice: 'ویب ورژن صرف آن لائن مطالعے کے لیے ہے۔',
@@ -69,6 +93,10 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     revokedTitle: 'اس براؤزر کا سیشن ختم کر دیا گیا ہے',
     revokedBody: 'سیکیورٹی کے لیے آپ کا سیشن دوسرے آلے سے بند کر دیا گیا ہے۔ جاری رکھنے کے لیے دوبارہ لاگ ان کریں۔',
     signInAgainButton: 'دوبارہ لاگ ان کریں',
+    deletedTitle: 'آپ کا اکاؤنٹ مستقل طور پر حذف کر دیا گیا ہے',
+    deletedBody:
+      'آپ کا تمام کلاؤڈ ڈیٹا 24 گھنٹوں کے اندر ختم ہو جائے گا اور محفوظ بیک اپ 30 دن کے اندر خودکار طور پر مٹ جائیں گے۔ آپ بطور مہمان مطالعہ جاری رکھ سکتے ہیں۔',
+    deletedBackToGuestButton: 'بطور مہمان جاری رکھیں',
     tabShelf: 'میری الماری',
     tabPrivacy: 'رازداری',
     tabDevices: 'آلات',
@@ -87,6 +115,28 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     privacyHistoryDesc: 'آخری پڑھا ہوا صفحہ دوسرے آلات پر خودکار طور پر کھلے۔',
     privacyDownloadsTitle: 'ڈاؤن لوڈ فہرست یاد رکھیں',
     privacyDownloadsDesc: 'نئے آلے پر پرانی کتابیں آسانی سے بحال کرنے کے لیے فہرست محفوظ رہے۔',
+    exportSectionTitle: 'اپنا ڈیٹا ڈاؤن لوڈ کریں',
+    exportSectionDesc:
+      'اپنے بُک مارکس، نوٹس، ہائی لائٹس اور محفوظ الماری کی فہرست کی نقل حاصل کریں۔',
+    exportRequestButton: 'ڈیٹا کی نقل تیار کریں',
+    exportRefreshButton: 'حالت تازہ کریں',
+    exportDownloadButton: 'فائل ڈاؤن لوڈ کریں',
+    exportStatusQueued: 'آپ کے ڈیٹا کی نقل تیار کی جا رہی ہے…',
+    exportStatusReady: 'آپ کے ڈیٹا کی فائل ڈاؤن لوڈ کے لیے تیار ہے۔',
+    exportStatusFailed: 'ڈیٹا کی نقل تیار نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔',
+    exportStatusExpired: 'یہ ڈاؤن لوڈ لنک ختم ہو چکا ہے۔ نئی درخواست بھیجیں۔',
+    exportExpiresPrefix: 'میعاد ختم ہونے کا وقت:',
+    deleteSectionTitle: 'اکاؤنٹ مستقل طور پر حذف کریں',
+    deleteDisclosureBody:
+      'اکاؤنٹ حذف کرنے کا عمل ناقابلِ واپسی ہے۔ آپ کا تمام کلاؤڈ ڈیٹا 24 گھنٹوں کے اندر حذف کر دیا جائے گا، جبکہ محفوظ بیک اپ 30 دن کے اندر خودکار طور پر ختم ہو جائیں گے۔',
+    deleteConfirmCheckbox: 'میں سمجھتا/سمجھتی ہوں کہ یہ عمل مستقل ہے اور واپس نہیں ہو سکتا۔',
+    deleteAccountButton: 'میرا اکاؤنٹ حذف کریں',
+    deleteReauthNotice:
+      'سیکیورٹی کے لیے گزشتہ 5 منٹ میں تازہ تصدیق ضروری ہے۔ اکاؤنٹ حذف کرنے کے لیے اپنی ای میل پر نیا تصدیقی کوڈ حاصل کریں۔',
+    deleteSendCodeButton: 'تصدیقی کوڈ بھیجیں',
+    deleteCodeLabel: '6 ہندسوں کا تصدیقی کوڈ درج کریں',
+    deleteConfirmWithCodeButton: 'تصدیق کریں اور اکاؤنٹ حذف کریں',
+    deleteCancelButton: 'منسوخ کریں',
     devicesHeading: 'منسلک آلات',
     devicesEmpty: 'کوئی منسلک آلہ نہیں ملا۔',
     currentDeviceBadge: 'یہ براؤزر',
@@ -101,6 +151,7 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     accountButtonGuest: 'الحساب',
     accountButtonSignedIn: 'حسابي',
     accountButtonRevoked: 'أعد تسجيل الدخول',
+    accountButtonDeleted: 'تم حذف الحساب',
     drawerTitle: 'الحساب والمزامنة',
     closeLabel: 'إغلاق',
     onlineOnlyNotice: 'نسخة الويب مخصصة للقراءة عبر الإنترنت فقط.',
@@ -116,6 +167,10 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     revokedTitle: 'تم إنهاء جلسة هذا المتصفح',
     revokedBody: 'تم تسجيل خروج هذا المتصفح من جهاز آخر حفاظاً على أمان حسابك. يرجى تسجيل الدخول مجدداً.',
     signInAgainButton: 'تسجيل الدخول مجدداً',
+    deletedTitle: 'تم حذف حسابك نهائياً',
+    deletedBody:
+      'ستُزال جميع بياناتك السحابية خلال 24 ساعة، وتنتهي النسخ الاحتياطية المشفّرة تلقائياً خلال 30 يوماً. يمكنك متابعة القراءة كضيف.',
+    deletedBackToGuestButton: 'المتابعة كضيف',
     tabShelf: 'مكتبتي',
     tabPrivacy: 'الخصوصية',
     tabDevices: 'الأجهزة',
@@ -134,6 +189,28 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     privacyHistoryDesc: 'متابعة القراءة من آخر صفحة توقفت عندها.',
     privacyDownloadsTitle: 'تذكّر قائمة التنزيلات',
     privacyDownloadsDesc: 'الاحتفاظ بقائمة الكتب لتسهيل الاستعادة على جهاز جديد.',
+    exportSectionTitle: 'تصدير بياناتك',
+    exportSectionDesc:
+      'اطلب نسخة من إشاراتك وملاحظاتك وتظليلاتك وقائمة مكتبتك المحفوظة.',
+    exportRequestButton: 'طلب نسخة البيانات',
+    exportRefreshButton: 'تحديث الحالة',
+    exportDownloadButton: 'تنزيل الملف',
+    exportStatusQueued: 'جارٍ تجهيز نسخة بياناتك…',
+    exportStatusReady: 'ملف بياناتك جاهز للتنزيل.',
+    exportStatusFailed: 'تعذر تجهيز ملف البيانات. يرجى المحاولة مجدداً.',
+    exportStatusExpired: 'انتهت صلاحية رابط التنزيل. يرجى تقديم طلب جديد.',
+    exportExpiresPrefix: 'تنتهي الصلاحية في:',
+    deleteSectionTitle: 'حذف الحساب نهائياً',
+    deleteDisclosureBody:
+      'حذف الحساب إجراء دائم لا يمكن التراجع عنه. تُزال جميع بياناتك السحابية خلال 24 ساعة، وتنتهي النسخ الاحتياطية المشفّرة تلقائياً خلال 30 يوماً.',
+    deleteConfirmCheckbox: 'أدرك أن هذا الإجراء دائم ولا يمكن التراجع عنه.',
+    deleteAccountButton: 'حذف حسابي',
+    deleteReauthNotice:
+      'لأمان حسابك، يلزم تحقق حديث خلال آخر 5 دقائق. أرسل رمز تحقق جديداً إلى بريدك الإلكتروني لإتمام الحذف.',
+    deleteSendCodeButton: 'إرسال رمز التحقق',
+    deleteCodeLabel: 'أدخل رمز التحقق المكوّن من 6 أرقام',
+    deleteConfirmWithCodeButton: 'تحقق واحذف الحساب نهائياً',
+    deleteCancelButton: 'إلغاء',
     devicesHeading: 'الأجهزة المتصلة',
     devicesEmpty: 'لم يتم العثور على أجهزة متصلة.',
     currentDeviceBadge: 'هذا المتصفح',
@@ -148,6 +225,7 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     accountButtonGuest: 'Account',
     accountButtonSignedIn: 'My Account',
     accountButtonRevoked: 'Sign in again',
+    accountButtonDeleted: 'Account deleted',
     drawerTitle: 'Account & Sync',
     closeLabel: 'Close',
     onlineOnlyNotice: 'Web edition is online-only.',
@@ -163,6 +241,10 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     revokedTitle: 'This browser session was ended',
     revokedBody: 'This browser was signed out from another device. Please sign in again to continue.',
     signInAgainButton: 'Sign in again',
+    deletedTitle: 'Your account has been permanently deleted',
+    deletedBody:
+      'Your live cloud data is removed within 24 hours, and encrypted rolling backups expire automatically within 30 days. You can continue reading as a guest.',
+    deletedBackToGuestButton: 'Continue as guest',
     tabShelf: 'My Shelf',
     tabPrivacy: 'Privacy',
     tabDevices: 'Devices',
@@ -181,6 +263,28 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
     privacyHistoryDesc: 'Continue from your last read page on any device.',
     privacyDownloadsTitle: 'Remember download list',
     privacyDownloadsDesc: 'Keep your downloaded book list to make restoring on a new device easier.',
+    exportSectionTitle: 'Export your data',
+    exportSectionDesc:
+      'Download a copy of your bookmarks, notes, highlights, and saved shelf list.',
+    exportRequestButton: 'Request data export',
+    exportRefreshButton: 'Refresh status',
+    exportDownloadButton: 'Download file',
+    exportStatusQueued: 'Preparing your data export…',
+    exportStatusReady: 'Your data export is ready to download.',
+    exportStatusFailed: 'Could not prepare your export. Please try again.',
+    exportStatusExpired: 'This download link has expired. Request a new export.',
+    exportExpiresPrefix: 'Expires at:',
+    deleteSectionTitle: 'Delete account permanently',
+    deleteDisclosureBody:
+      'Account deletion is permanent and cannot be undone. Your live cloud data is removed within 24 hours, and encrypted rolling backups expire within 30 days.',
+    deleteConfirmCheckbox: 'I understand this action is permanent and cannot be undone.',
+    deleteAccountButton: 'Delete my account',
+    deleteReauthNotice:
+      'For your security, a fresh verification within the last 5 minutes is required before deleting your account. Send a new code to your email to confirm.',
+    deleteSendCodeButton: 'Send verification code',
+    deleteCodeLabel: 'Enter 6-digit verification code',
+    deleteConfirmWithCodeButton: 'Verify & delete permanently',
+    deleteCancelButton: 'Cancel',
     devicesHeading: 'Connected devices',
     devicesEmpty: 'No connected devices found.',
     currentDeviceBadge: 'This browser',

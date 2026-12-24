@@ -1,4 +1,5 @@
 import type {
+  WebAccountExportRecord,
   WebAccountPreferences,
   WebAuthSession,
   WebAuthSyncClient,
@@ -7,7 +8,7 @@ import type {
   WebSyncEntityType,
 } from './webAuthSyncClient';
 
-export type WebAuthStatus = 'guest' | 'signed_in' | 'revoked';
+export type WebAuthStatus = 'guest' | 'signed_in' | 'revoked' | 'deleted';
 
 export interface WebCloudShelfItem {
   readonly bookId: string;
@@ -41,6 +42,11 @@ export interface WebAccountStateSnapshot {
   readonly syncedAnnotations: readonly WebSyncedAnnotationItem[];
   readonly preferences: WebAccountPreferences;
   readonly devices: readonly WebDeviceRecord[];
+  readonly exportRecord: WebAccountExportRecord | null;
+  readonly exportBusy: boolean;
+  readonly deleteReauthRequired: boolean;
+  readonly deleteReauthChallengeId: string | null;
+  readonly deleteBusy: boolean;
   readonly lastErrorCode: string | null;
 }
 
@@ -107,7 +113,9 @@ function extractApiError(err: unknown): { status: number; code: string } {
  * - No local SQLite database and no Gate 1 guest SQLite migration on Web.
  * - Cloud Shelf (`میری الماری`) is strictly read-only (`cloudShelfReadOnly = true`;
  *   zero add/remove/restore/download mutation methods exist on this controller).
- * - Fail-closed on `401 DEVICE_REVOKED`: clears in-memory session & user data immediately.
+ * - Fail-closed on `401 DEVICE_REVOKED` and `401 ACCOUNT_DELETED`: clears in-memory session & user data immediately.
+ * - Supports Account Data Export (`POST`/`GET /api/v1/account/export`) and Account Deletion
+ *   (`DELETE /api/v1/account`) with inline 5-minute fresh verification (`403 REAUTH_REQUIRED`).
  * - Handles `410 RESYNC_REQUIRED` via pinned `snapshot/init` -> `snapshot/page` -> incremental `pull`.
  */
 export class WebAccountSyncController {
@@ -127,6 +135,11 @@ export class WebAccountSyncController {
   private resyncRecoveredCount = 0;
   private preferences: WebAccountPreferences = { ...DEFAULT_PREFERENCES };
   private devices: WebDeviceRecord[] = [];
+  private exportRecord: WebAccountExportRecord | null = null;
+  private exportBusy = false;
+  private deleteReauthRequired = false;
+  private deleteReauthChallengeId: string | null = null;
+  private deleteBusy = false;
   private lastErrorCode: string | null = null;
 
   private readonly shelfMap = new Map<string, WebCloudShelfItem>();
@@ -160,27 +173,40 @@ export class WebAccountSyncController {
       syncedAnnotations: Array.from(this.annotationMap.values()),
       preferences: { ...this.preferences },
       devices: this.devices.map((d) => ({ ...d })),
+      exportRecord: this.exportRecord ? { ...this.exportRecord } : null,
+      exportBusy: this.exportBusy,
+      deleteReauthRequired: this.deleteReauthRequired,
+      deleteReauthChallengeId: this.deleteReauthChallengeId,
+      deleteBusy: this.deleteBusy,
       lastErrorCode: this.lastErrorCode,
     };
   }
 
   handleDeviceRevoked(): void {
-    this.client.clearMemorySession();
-    this.session = null;
-    this.pendingChallengeId = null;
-    this.shelfMap.clear();
-    this.annotationMap.clear();
-    this.devices = [];
-    this.lastPulledRevision = 0;
-    this.syncInProgress = false;
-    this.busy = false;
+    this.clearUserMemoryState();
     this.status = 'revoked';
     this.lastErrorCode = 'DEVICE_REVOKED';
     this.emit();
   }
 
+  handleAccountDeleted(): void {
+    this.clearUserMemoryState();
+    this.pendingEmail = '';
+    this.status = 'deleted';
+    this.lastErrorCode = 'ACCOUNT_DELETED';
+    this.emit();
+  }
+
   resetRevokedToGuest(): void {
-    if (this.status === 'revoked') {
+    if (this.status === 'revoked' || this.status === 'deleted') {
+      this.status = 'guest';
+      this.lastErrorCode = null;
+      this.emit();
+    }
+  }
+
+  resetDeletedToGuest(): void {
+    if (this.status === 'deleted') {
       this.status = 'guest';
       this.lastErrorCode = null;
       this.emit();
@@ -326,6 +352,130 @@ export class WebAccountSyncController {
     }
   }
 
+  async requestDataExport(): Promise<WebAccountExportRecord | null> {
+    if (this.status !== 'signed_in') {
+      return null;
+    }
+    this.exportBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      const record = await this.client.createAccountExport();
+      this.exportRecord = record;
+      this.exportBusy = false;
+      this.emit();
+      return record;
+    } catch (err) {
+      this.handleError(err);
+      return null;
+    }
+  }
+
+  async refreshDataExportStatus(): Promise<WebAccountExportRecord | null> {
+    if (this.status !== 'signed_in' || !this.exportRecord?.export_id) {
+      return null;
+    }
+    this.exportBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      const record = await this.client.getAccountExport(this.exportRecord.export_id);
+      this.exportRecord = record;
+      this.exportBusy = false;
+      this.emit();
+      return record;
+    } catch (err) {
+      this.handleError(err);
+      return null;
+    }
+  }
+
+  async deleteAccount(): Promise<'deleted' | 'reauth_required' | 'failed'> {
+    if (this.status !== 'signed_in') {
+      return 'failed';
+    }
+    this.deleteBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      await this.client.deleteAccount();
+      this.completeAccountDeletion();
+      return 'deleted';
+    } catch (err) {
+      const { status, code } = extractApiError(err);
+      if (status === 403 && code === 'REAUTH_REQUIRED') {
+        this.deleteBusy = false;
+        this.deleteReauthRequired = true;
+        this.deleteReauthChallengeId = null;
+        this.lastErrorCode = 'REAUTH_REQUIRED';
+        this.emit();
+        return 'reauth_required';
+      }
+      this.handleError(err);
+      return 'failed';
+    }
+  }
+
+  async requestDeleteReauthCode(): Promise<boolean> {
+    if (this.status !== 'signed_in' || !this.session?.email) {
+      return false;
+    }
+    this.deleteBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      const res = await this.client.requestOtp(this.session.email);
+      this.deleteReauthRequired = true;
+      this.deleteReauthChallengeId = res.challengeId;
+      this.deleteBusy = false;
+      this.emit();
+      return true;
+    } catch (err) {
+      this.handleError(err);
+      return false;
+    }
+  }
+
+  async verifyDeleteReauthAndDelete(code: string): Promise<boolean> {
+    if (
+      this.status !== 'signed_in' ||
+      !this.session?.email ||
+      !this.deleteReauthChallengeId
+    ) {
+      this.lastErrorCode = 'MISSING_CHALLENGE';
+      this.emit();
+      return false;
+    }
+    this.deleteBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      const freshSession = await this.client.verifyOtp({
+        challengeId: this.deleteReauthChallengeId,
+        email: this.session.email,
+        code: code.trim(),
+        deviceName: this.session.deviceName || 'Web Browser',
+      });
+      this.session = freshSession;
+      await this.client.deleteAccount();
+      this.completeAccountDeletion();
+      return true;
+    } catch (err) {
+      this.handleError(err);
+      return false;
+    }
+  }
+
+  cancelDeleteReauth(): void {
+    this.deleteReauthRequired = false;
+    this.deleteReauthChallengeId = null;
+    this.deleteBusy = false;
+    if (this.lastErrorCode === 'REAUTH_REQUIRED') {
+      this.lastErrorCode = null;
+    }
+    this.emit();
+  }
+
   async signOut(): Promise<void> {
     this.busy = true;
     this.emit();
@@ -334,21 +484,41 @@ export class WebAccountSyncController {
     } catch {
       // Clear local web memory state even if the remote session already expired.
     } finally {
-      this.session = null;
-      this.pendingChallengeId = null;
+      this.clearUserMemoryState();
       this.pendingEmail = '';
-      this.shelfMap.clear();
-      this.annotationMap.clear();
-      this.devices = [];
       this.preferences = { ...DEFAULT_PREFERENCES };
-      this.lastPulledRevision = 0;
       this.lastSyncedAt = null;
       this.status = 'guest';
-      this.busy = false;
-      this.syncInProgress = false;
       this.lastErrorCode = null;
       this.emit();
     }
+  }
+
+  private completeAccountDeletion(): void {
+    this.clearUserMemoryState();
+    this.pendingEmail = '';
+    this.preferences = { ...DEFAULT_PREFERENCES };
+    this.lastSyncedAt = null;
+    this.status = 'deleted';
+    this.lastErrorCode = null;
+    this.emit();
+  }
+
+  private clearUserMemoryState(): void {
+    this.client.clearMemorySession();
+    this.session = null;
+    this.pendingChallengeId = null;
+    this.shelfMap.clear();
+    this.annotationMap.clear();
+    this.devices = [];
+    this.exportRecord = null;
+    this.exportBusy = false;
+    this.deleteReauthRequired = false;
+    this.deleteReauthChallengeId = null;
+    this.deleteBusy = false;
+    this.lastPulledRevision = 0;
+    this.syncInProgress = false;
+    this.busy = false;
   }
 
   private async pullIncrementalLoop(startCursor: number): Promise<void> {
@@ -471,8 +641,14 @@ export class WebAccountSyncController {
     const { status, code } = extractApiError(err);
     this.busy = false;
     this.syncInProgress = false;
+    this.exportBusy = false;
+    this.deleteBusy = false;
     if (status === 401 && code === 'DEVICE_REVOKED') {
       this.handleDeviceRevoked();
+      return;
+    }
+    if (status === 401 && code === 'ACCOUNT_DELETED') {
+      this.handleAccountDeleted();
       return;
     }
     this.lastErrorCode = code;
