@@ -1,5 +1,6 @@
 pub mod error;
 pub mod manifest;
+pub mod migration;
 pub mod search;
 pub mod user_store;
 
