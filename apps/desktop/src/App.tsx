@@ -598,9 +598,8 @@ function WorkspaceShell() {
       onLocalDataApplied: () => setLocalRevision((r) => r + 1),
     });
   }
-  const [accountState, setAccountState] = useState<AccountSyncState>(() =>
-    syncEngineRef.current!.getState(),
-  );
+  const syncEngine = syncEngineRef.current;
+  const [accountState, setAccountState] = useState<AccountSyncState>(() => syncEngine.getState());
   const palette = themeTokens.palettes[theme];
   const t = getUiStrings(uiLocale);
 
@@ -609,11 +608,10 @@ function WorkspaceShell() {
   }, []);
 
   useEffect(() => {
-    const engine = syncEngineRef.current!;
-    const unsubscribe = engine.subscribe(setAccountState);
-    void engine.initialize();
+    const unsubscribe = syncEngine.subscribe(setAccountState);
+    void syncEngine.initialize();
     return unsubscribe;
-  }, []);
+  }, [syncEngine]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -864,7 +862,7 @@ function WorkspaceShell() {
         <AccountSyncPanel
           open={accountOpen}
           onClose={() => setAccountOpen(false)}
-          engine={syncEngineRef.current}
+          engine={syncEngine}
           state={accountState}
           uiLocale={uiLocale}
           backgroundColor={palette.background}

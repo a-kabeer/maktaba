@@ -181,8 +181,8 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     syncPhaseRecovering: 'مکمل فہرست تازہ کی جا رہی ہے…',
     syncPhaseSynced: 'تمام مواد تازہ اور محفوظ ہے',
     syncPhaseError: 'ہم آہنگی مکمل نہ ہو سکی',
-    syncConflictNoticePrefix: '',
-    syncConflictNoticeSuffix: ' نوٹس کی الگ نقل محفوظ کر دی گئی ہے تاکہ کوئی تحریر ضائع نہ ہو۔',
+    syncConflictNoticePrefix: 'محفوظ شدہ الگ نقول: ',
+    syncConflictNoticeSuffix: ' نوٹس محفوظ رکھے گئے ہیں تاکہ کوئی تحریر ضائع نہ ہو۔',
     deviceRevokedTitle: 'اس آلے تک رسائی ختم کر دی گئی ہے',
     deviceRevokedBody:
       'آپ کے مقامی نوٹس اور بک مارکس اس کمپیوٹر پر محفوظ ہیں۔ ہم آہنگی دوبارہ شروع کرنے کے لیے دوبارہ داخل ہوں۔',
