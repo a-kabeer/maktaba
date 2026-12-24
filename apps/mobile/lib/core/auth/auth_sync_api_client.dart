@@ -16,7 +16,7 @@ class HttpJsonResponse {
 }
 
 /// Injectable HTTP transport so unit and widget tests can exercise all
-/// `TB-1` status codes (`200`, `202`, `204`, `401`, `410`, `429`) without sockets.
+/// `TB-1` status codes (`200`, `202`, `204`, `401`, `403`, `410`, `429`) without sockets.
 abstract interface class HttpJsonTransport {
   Future<HttpJsonResponse> send({
     required String method,
@@ -64,6 +64,29 @@ class DeviceRevokedException implements Exception {
 
   @override
   String toString() => 'DeviceRevokedException: $message';
+}
+
+/// Thrown when the server returns `401 ACCOUNT_DELETED`.
+class AccountDeletedException implements Exception {
+  const AccountDeletedException([this.message = 'Account has been deleted']);
+
+  final String message;
+
+  @override
+  String toString() => 'AccountDeletedException: $message';
+}
+
+/// Thrown when `DELETE /api/v1/account` returns `403 REAUTH_REQUIRED` because
+/// the active access token is older than the 5-minute re-authentication window.
+class ReauthRequiredException implements Exception {
+  const ReauthRequiredException([
+    this.message = 'Recent re-authentication required',
+  ]);
+
+  final String message;
+
+  @override
+  String toString() => 'ReauthRequiredException: $message';
 }
 
 /// Thrown when the server returns `401 UNAUTHORIZED` or `401 TOKEN_EXPIRED`.
@@ -216,6 +239,22 @@ class DeviceSummary {
   bool get isRevoked => revokedAt != null && revokedAt!.isNotEmpty;
 }
 
+/// Export job status returned by `POST /api/v1/account/export` and
+/// `GET /api/v1/account/export/{exportId}`.
+class AccountExportRecord {
+  const AccountExportRecord({
+    required this.exportId,
+    required this.status,
+    this.downloadUrl,
+    this.expiresAt,
+  });
+
+  final String exportId;
+  final String status;
+  final String? downloadUrl;
+  final String? expiresAt;
+}
+
 /// Normalizes local SQLite table names (plural) to canonical OpenAPI 3.1
 /// `SyncEntityType` names (singular) expected by Go API `POST /api/v1/sync/push`.
 String normalizeSyncEntityType(String raw) {
@@ -235,7 +274,8 @@ String normalizeSyncEntityType(String raw) {
 }
 
 /// Production HTTP client for `TB-1` Auth, Sync (`push`, `pull`, `410` snapshot
-/// recovery), and Account Device management (`list`, `revoke`, `401 DEVICE_REVOKED`).
+/// recovery), Account Devices (`list`, `revoke`, `401 DEVICE_REVOKED`),
+/// Account Data Export, and Permanent Account Deletion.
 class HttpAuthSyncClient implements SyncTransport {
   HttpAuthSyncClient({
     required this.baseUrl,
@@ -280,7 +320,14 @@ class HttpAuthSyncClient implements SyncTransport {
         await tokenStore.clearTokens();
         throw DeviceRevokedException(message);
       }
+      if (code == 'ACCOUNT_DELETED') {
+        await tokenStore.clearTokens();
+        throw AccountDeletedException(message);
+      }
       throw AuthUnauthorizedException(code: code, message: message);
+    }
+    if (response.statusCode == 403 && code == 'REAUTH_REQUIRED') {
+      throw ReauthRequiredException(message);
     }
     if (response.statusCode == 410 && code == 'RESYNC_REQUIRED') {
       final minRev = details is Map<String, dynamic>
@@ -460,6 +507,8 @@ class HttpAuthSyncClient implements SyncTransport {
       // Already expired/unauthorized on server; local clear still completes.
     } on DeviceRevokedException {
       // Already revoked on server; local clear still completes.
+    } on AccountDeletedException {
+      // Already deleted on server; local clear still completes.
     } finally {
       await tokenStore.clearTokens();
     }
@@ -723,5 +772,43 @@ class HttpAuthSyncClient implements SyncTransport {
       method: 'POST',
       uri: _buildUri('/api/v1/account/devices/$deviceId/revoke'),
     );
+  }
+
+  AccountExportRecord _parseExportRecord(Map<String, dynamic> data) {
+    return AccountExportRecord(
+      exportId: data['export_id'] as String? ?? '',
+      status: data['status'] as String? ?? 'queued',
+      downloadUrl: data['download_url'] as String?,
+      expiresAt: data['expires_at'] as String?,
+    );
+  }
+
+  /// `POST /api/v1/account/export` -> `202 Accepted`.
+  Future<AccountExportRecord> createAccountExport() async {
+    final response = await _sendAuthorized(
+      method: 'POST',
+      uri: _buildUri('/api/v1/account/export'),
+    );
+    return _parseExportRecord(_decodeObject(response.body));
+  }
+
+  /// `GET /api/v1/account/export/{exportId}` -> `200 OK`.
+  Future<AccountExportRecord> getAccountExport(String exportId) async {
+    final encodedId = Uri.encodeComponent(exportId);
+    final response = await _sendAuthorized(
+      method: 'GET',
+      uri: _buildUri('/api/v1/account/export/$encodedId'),
+    );
+    return _parseExportRecord(_decodeObject(response.body));
+  }
+
+  /// `DELETE /api/v1/account` -> `204 No Content` (or throws
+  /// [ReauthRequiredException] on `403 REAUTH_REQUIRED`).
+  Future<void> deleteAccount() async {
+    await _sendAuthorized(
+      method: 'DELETE',
+      uri: _buildUri('/api/v1/account'),
+    );
+    await tokenStore.clearTokens();
   }
 }
