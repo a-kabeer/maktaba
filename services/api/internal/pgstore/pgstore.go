@@ -734,6 +734,7 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 			res.Accepted = append(res.Accepted, syncengine.AcceptedChange{
 				ChangeID: ch.ChangeID,
 				Revision: existingRev,
+				Replayed: true,
 			})
 			continue
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -747,9 +748,11 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 				return syncengine.PushResult{}, err
 			}
 			if found && !deleted && ch.BaseRevision < curRev {
-				res.Conflicts = append(res.Conflicts, syncengine.ConflictItem{
+				res.Conflicts = append(res.Conflicts, syncengine.ConflictRecord{
 					ChangeID:       ch.ChangeID,
 					ConflictType:   "REVISION_MISMATCH",
+					EntityType:     ch.EntityType,
+					EntityID:       ch.EntityID,
 					ServerRevision: curRev,
 					ServerPayload:  serverJSON,
 				})
@@ -777,9 +780,11 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 				return syncengine.PushResult{}, err
 			}
 			if !parentActive {
-				res.Conflicts = append(res.Conflicts, syncengine.ConflictItem{
+				res.Conflicts = append(res.Conflicts, syncengine.ConflictRecord{
 					ChangeID:       ch.ChangeID,
 					ConflictType:   "PARENT_DELETED",
+					EntityType:     ch.EntityType,
+					EntityID:       ch.EntityID,
 					ServerRevision: currentRev,
 				})
 				continue
