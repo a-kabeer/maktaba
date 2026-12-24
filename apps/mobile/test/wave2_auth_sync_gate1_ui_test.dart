@@ -622,12 +622,12 @@ void main() {
       final localDb = manager.openGuestDatabase();
       addTearDown(localDb.close);
 
-      localDb.upsertNote(
-        const NoteRow(
-          id: 'note-local-safe',
+      localDb.addBookmark(
+        const BookmarkRow(
+          id: 'bm-local-safe',
           bookId: 'b-bukhari',
-          bodyMarkdown: 'مقامی نوٹ محفوظ رہنا چاہیے',
-          updatedAt: '2026-12-24T12:00:00Z',
+          volume: 1,
+          page: 12,
         ),
       );
       // Mark guest DB already migrated so login enters authenticatedSynced directly.
@@ -748,8 +748,8 @@ void main() {
       expect(ctrl.accountDeleted, isTrue);
       expect(await tokenStore.readTokens(), isNull);
 
-      // Offline-first invariant: local SQLite note remains untouched.
-      expect(localDb.listNotes().single.id, 'note-local-safe');
+      // Offline-first invariant: local SQLite bookmark remains untouched.
+      expect(localDb.listBookmarks().single.id, 'bm-local-safe');
     },
   );
 
