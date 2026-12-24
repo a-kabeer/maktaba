@@ -17,27 +17,34 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"maktabatulkabeer.example.org/api/internal/auth"
 	syncengine "maktabatulkabeer.example.org/api/internal/sync"
 )
 
 var (
-	ErrDeviceRevoked  = errors.New("device revoked")
-	ErrAccountDeleted = errors.New("account deleted")
-	ErrDeviceNotFound = errors.New("device not found")
-	ErrDeviceMismatch = errors.New("device mismatch")
-	ErrExportNotFound = errors.New("export not found")
-	ErrInvalidInput   = errors.New("invalid input")
+	ErrResendCooldown   = errors.New("otp resend cooldown active")
+	ErrRateLimitReached = errors.New("otp rate limit reached")
+	ErrInvalidOTP       = errors.New("invalid otp code")
+	ErrOTPExpired       = errors.New("otp expired")
+	ErrOTPMaxAttempts   = errors.New("otp max attempts reached")
+	ErrTokenUnknown     = errors.New("refresh token unknown")
+	ErrTokenExpired     = errors.New("refresh token expired")
+	ErrReplayDetected   = errors.New("refresh token replay detected")
+	ErrDeviceRevoked    = errors.New("device revoked")
+	ErrAccountDeleted   = errors.New("account deleted")
+	ErrDeviceNotFound   = errors.New("device not found")
+	ErrDeviceMismatch   = errors.New("device mismatch")
+	ErrExportNotFound   = errors.New("export not found")
+	ErrInvalidInput     = errors.New("invalid input")
 )
 
 const (
-	otpTTL              = 10 * time.Minute
-	otpResendCooldown   = 60 * time.Second
-	otpMaxAttempts      = 5
-	otpMaxPer15Min      = 3
-	otpMaxPer24Hours    = 10
-	clampPastWindow     = 365 * 24 * time.Hour
-	clampFutureSkew     = 60 * time.Second
+	otpTTL            = 10 * time.Minute
+	otpResendCooldown = 60 * time.Second
+	otpMaxAttempts    = 5
+	otpMaxPer15Min    = 3
+	otpMaxPer24Hours  = 10
+	clampPastWindow   = 365 * 24 * time.Hour
+	clampFutureSkew   = 60 * time.Second
 )
 
 // DeviceSummary matches OpenAPI DeviceSummary.
@@ -187,7 +194,6 @@ func (s *Store) IssueOTP(ctx context.Context, email, code string) (string, error
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Serialize concurrent OTP requests per email via transaction-scoped advisory lock.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "otp:"+normEmail); err != nil {
 		return "", err
 	}
@@ -199,7 +205,7 @@ func (s *Store) IssueOTP(ctx context.Context, email, code string) (string, error
 	).Scan(&lastCreated)
 	if err == nil {
 		if now.Sub(lastCreated) < otpResendCooldown {
-			return "", auth.ErrResendCooldown
+			return "", ErrResendCooldown
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
@@ -217,7 +223,7 @@ func (s *Store) IssueOTP(ctx context.Context, email, code string) (string, error
 		return "", err
 	}
 	if count15m >= otpMaxPer15Min || count24h >= otpMaxPer24Hours {
-		return "", auth.ErrRateLimitReached
+		return "", ErrRateLimitReached
 	}
 
 	if _, err := tx.Exec(ctx,
@@ -282,17 +288,17 @@ func (s *Store) VerifyOTPAndRegisterDevice(
 		normEmail,
 	).Scan(&challengeID, &storedHMAC, &attemptCount, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", auth.ErrInvalidCode
+		return "", "", "", ErrInvalidOTP
 	}
 	if err != nil {
 		return "", "", "", err
 	}
 
 	if now.After(expiresAt) {
-		return "", "", "", auth.ErrExpired
+		return "", "", "", ErrOTPExpired
 	}
 	if attemptCount >= otpMaxAttempts {
-		return "", "", "", auth.ErrMaxAttempts
+		return "", "", "", ErrOTPMaxAttempts
 	}
 
 	expectedHMAC := s.computeOTPHMAC(normEmail, code)
@@ -307,9 +313,9 @@ func (s *Store) VerifyOTPAndRegisterDevice(
 			return "", "", "", cerr
 		}
 		if attemptCount+1 >= otpMaxAttempts {
-			return "", "", "", auth.ErrMaxAttempts
+			return "", "", "", ErrOTPMaxAttempts
 		}
-		return "", "", "", auth.ErrInvalidCode
+		return "", "", "", ErrInvalidOTP
 	}
 
 	if _, err := tx.Exec(ctx,
@@ -438,7 +444,7 @@ func (s *Store) RotateRefreshToken(
 		digest,
 	).Scan(&tokenID, &userID, &deviceID, &familyID, &rotatedAt, &revokedAt, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", "", "", auth.ErrTokenUnknown
+		return "", "", "", "", "", ErrTokenUnknown
 	}
 	if err != nil {
 		return "", "", "", "", "", err
@@ -458,11 +464,11 @@ func (s *Store) RotateRefreshToken(
 		if cerr := tx.Commit(ctx); cerr != nil {
 			return "", "", "", "", "", cerr
 		}
-		return "", "", "", "", "", auth.ErrReplayDetected
+		return "", "", "", "", "", ErrReplayDetected
 	}
 
 	if now.After(expiresAt) {
-		return "", "", "", "", "", auth.ErrTokenExpired
+		return "", "", "", "", "", ErrTokenExpired
 	}
 
 	if expectedDeviceID != "" && expectedDeviceID != deviceID {
@@ -546,7 +552,6 @@ func (s *Store) CheckDeviceActive(ctx context.Context, userID, deviceID string) 
 		deviceID, userID,
 	).Scan(&revokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Check whether user was deleted from DB.
 		var exists bool
 		if uerr := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1::uuid)`, userID).Scan(&exists); uerr == nil && !exists {
 			return ErrAccountDeleted
@@ -695,14 +700,14 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var currentRev, minAvailRev int64
+	var currentRev int64
 	err = tx.QueryRow(ctx,
-		`SELECT current_revision, min_available_revision
+		`SELECT current_revision
 		 FROM user_sync_state
 		 WHERE user_id = $1::uuid
 		 FOR UPDATE`,
 		userID,
-	).Scan(&currentRev, &minAvailRev)
+	).Scan(&currentRev)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, ierr := tx.Exec(ctx,
 			`INSERT INTO user_sync_state (user_id, current_revision, min_available_revision, updated_at)
@@ -711,7 +716,7 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 		); ierr != nil {
 			return syncengine.PushResult{}, ierr
 		}
-		currentRev, minAvailRev = 0, 0
+		currentRev = 0
 	} else if err != nil {
 		return syncengine.PushResult{}, err
 	}
@@ -744,8 +749,6 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 			if found && !deleted && ch.BaseRevision < curRev {
 				res.Conflicts = append(res.Conflicts, syncengine.ConflictItem{
 					ChangeID:       ch.ChangeID,
-					EntityType:     ch.EntityType,
-					EntityID:       ch.EntityID,
 					ConflictType:   "REVISION_MISMATCH",
 					ServerRevision: curRev,
 					ServerPayload:  serverJSON,
@@ -776,8 +779,6 @@ func (s *Store) Push(ctx context.Context, userID, deviceID string, batch []synce
 			if !parentActive {
 				res.Conflicts = append(res.Conflicts, syncengine.ConflictItem{
 					ChangeID:       ch.ChangeID,
-					EntityType:     ch.EntityType,
-					EntityID:       ch.EntityID,
 					ConflictType:   "PARENT_DELETED",
 					ServerRevision: currentRev,
 				})

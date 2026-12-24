@@ -484,7 +484,7 @@ func (h *AuthSyncHandler) handleOTPRequest(w http.ResponseWriter, r *http.Reques
 
 	if h.pg != nil {
 		if _, err := h.pg.IssueOTP(r.Context(), email, code); err != nil {
-			if errors.Is(err, auth.ErrResendCooldown) || errors.Is(err, auth.ErrRateLimitReached) {
+			if errors.Is(err, pgstore.ErrResendCooldown) || errors.Is(err, pgstore.ErrRateLimitReached) {
 				writeAPIError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many verification requests", nil)
 				return
 			}
@@ -558,8 +558,8 @@ func (h *AuthSyncHandler) handleOTPVerify(w http.ResponseWriter, r *http.Request
 				writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
 				return
 			}
-			if errors.Is(err, auth.ErrInvalidCode) || errors.Is(err, auth.ErrExpired) ||
-				errors.Is(err, auth.ErrMaxAttempts) || errors.Is(err, pgstore.ErrDeviceMismatch) {
+			if errors.Is(err, pgstore.ErrInvalidOTP) || errors.Is(err, pgstore.ErrOTPExpired) ||
+				errors.Is(err, pgstore.ErrOTPMaxAttempts) || errors.Is(err, pgstore.ErrDeviceMismatch) {
 				writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
 				return
 			}

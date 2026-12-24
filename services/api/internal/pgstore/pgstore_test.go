@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"maktabatulkabeer.example.org/api/internal/auth"
 	syncengine "maktabatulkabeer.example.org/api/internal/sync"
 )
 
@@ -56,7 +55,7 @@ func TestPGStoreAuthSyncSnapshotPreferencesExportAndDelete(t *testing.T) {
 	if _, err := st.IssueOTP(ctx, "pg-user@example.org", "123456"); err != nil {
 		t.Fatalf("IssueOTP failed: %v", err)
 	}
-	if _, err := st.IssueOTP(ctx, "pg-user@example.org", "654321"); !errors.Is(err, auth.ErrResendCooldown) {
+	if _, err := st.IssueOTP(ctx, "pg-user@example.org", "654321"); !errors.Is(err, ErrResendCooldown) {
 		t.Fatalf("expected ErrResendCooldown, got %v", err)
 	}
 
@@ -74,10 +73,10 @@ func TestPGStoreAuthSyncSnapshotPreferencesExportAndDelete(t *testing.T) {
 	if err != nil || refresh2 == "" || refresh2 == refresh1 {
 		t.Fatalf("RotateRefreshToken failed: err=%v", err)
 	}
-	if _, _, _, _, _, err := st.RotateRefreshToken(ctx, refresh1, devA, 30*24*time.Hour); !errors.Is(err, auth.ErrReplayDetected) {
+	if _, _, _, _, _, err := st.RotateRefreshToken(ctx, refresh1, devA, 30*24*time.Hour); !errors.Is(err, ErrReplayDetected) {
 		t.Fatalf("expected ErrReplayDetected on replay, got %v", err)
 	}
-	if _, _, _, _, _, err := st.RotateRefreshToken(ctx, refresh2, devA, 30*24*time.Hour); !errors.Is(err, auth.ErrReplayDetected) {
+	if _, _, _, _, _, err := st.RotateRefreshToken(ctx, refresh2, devA, 30*24*time.Hour); !errors.Is(err, ErrReplayDetected) {
 		t.Fatalf("expected family revocation on refresh2, got %v", err)
 	}
 
