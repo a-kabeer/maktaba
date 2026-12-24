@@ -561,8 +561,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Starts in Guest mode (Urdu).
+      // Starts in Guest mode (Urdu) with collapsed sign-in form.
       expect(find.text('مہمان'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('auth_open_sign_in_button')));
+      await tester.pumpAndSettle();
 
       // Step 1: Enter email and request OTP.
       await tester.enterText(
@@ -591,10 +593,16 @@ void main() {
       expect(find.text('ہم آہنگ'), findsOneWidget);
 
       // Step 4: Refresh devices & revoke old device.
+      await tester.ensureVisible(
+        find.byKey(const Key('refresh_devices_button')),
+      );
       await tester.tap(find.byKey(const Key('refresh_devices_button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('device_tile_dev-old')), findsOneWidget);
 
+      await tester.ensureVisible(
+        find.byKey(const Key('revoke_device_dev-old')),
+      );
       await tester.tap(find.byKey(const Key('revoke_device_dev-old')));
       await tester.pumpAndSettle();
       expect(find.text('منسوخ شدہ'), findsOneWidget);

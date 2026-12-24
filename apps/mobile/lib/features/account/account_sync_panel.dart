@@ -25,12 +25,21 @@ class AccountSyncPanel extends ConsumerStatefulWidget {
 class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
+  bool _showSignInForm = false;
 
   @override
   void dispose() {
     _emailController.dispose();
     _otpController.dispose();
     super.dispose();
+  }
+
+  String _signInActionLabel(AppLocalizations l10n) {
+    return switch (l10n.localeCode) {
+      'ur' => 'ای میل سے داخل ہوں',
+      'ar' => 'تسجيل الدخول بالبريد الإلكتروني',
+      _ => 'Sign in with email',
+    };
   }
 
   String _syncStatusText(
@@ -163,6 +172,7 @@ class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
     AppLocalizations l10n,
     ThemePaletteTokens palette,
   ) {
+    final formVisible = _showSignInForm || ctrl.otpRequested;
     return Card(
       color: palette.surface,
       elevation: 0,
@@ -180,77 +190,106 @@ class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
               style: TextStyle(color: palette.textSecondary),
             ),
             const SizedBox(height: 10),
-            TextField(
-              key: const Key('auth_email_field'),
-              controller: _emailController,
-              enabled: !ctrl.isBusy && !ctrl.otpRequested,
-              keyboardType: TextInputType.emailAddress,
-              decoration: InputDecoration(
-                labelText: l10n.emailLabel,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-            ),
-            if (ctrl.otpRequested) ...[
-              const SizedBox(height: 10),
+            if (!formVisible)
+              OutlinedButton(
+                key: const Key('auth_open_sign_in_button'),
+                onPressed: ctrl.isBusy
+                    ? null
+                    : () => setState(() => _showSignInForm = true),
+                child: Text(_signInActionLabel(l10n)),
+              )
+            else ...[
               TextField(
-                key: const Key('auth_otp_field'),
-                controller: _otpController,
-                enabled: !ctrl.isBusy,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
+                key: const Key('auth_email_field'),
+                controller: _emailController,
+                enabled: !ctrl.isBusy && !ctrl.otpRequested,
+                keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
-                  labelText: l10n.otpCodeLabel,
+                  labelText: l10n.emailLabel,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton(
-                    key: const Key('auth_verify_otp_button'),
-                    onPressed: ctrl.isBusy
-                        ? null
-                        : () async {
-                            await ctrl.verifyOtp(
-                              email: ctrl.pendingEmail ?? _emailController.text,
-                              code: _otpController.text,
-                              guestDb: widget.database,
-                            );
-                          },
-                    child: Text(l10n.verifyCodeLabel),
+              if (ctrl.otpRequested) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('auth_otp_field'),
+                  controller: _otpController,
+                  enabled: !ctrl.isBusy,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: InputDecoration(
+                    labelText: l10n.otpCodeLabel,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
-                  TextButton(
-                    key: const Key('auth_cancel_otp_button'),
-                    onPressed: ctrl.isBusy
-                        ? null
-                        : () {
-                            _otpController.clear();
-                            ctrl.cancelOtpEntry();
-                          },
-                    child: Text(l10n.cancelLabel),
-                  ),
-                ],
-              ),
-            ] else ...[
-              const SizedBox(height: 10),
-              FilledButton(
-                key: const Key('auth_send_otp_button'),
-                onPressed: ctrl.isBusy
-                    ? null
-                    : () async {
-                        await ctrl.requestOtp(
-                          email: _emailController.text,
-                          locale: l10n.localeCode,
-                        );
-                      },
-                child: Text(l10n.sendVerificationCodeLabel),
-              ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      key: const Key('auth_verify_otp_button'),
+                      onPressed: ctrl.isBusy
+                          ? null
+                          : () async {
+                              final ok = await ctrl.verifyOtp(
+                                email:
+                                    ctrl.pendingEmail ?? _emailController.text,
+                                code: _otpController.text,
+                                guestDb: widget.database,
+                              );
+                              if (ok && mounted) {
+                                _otpController.clear();
+                                setState(() => _showSignInForm = false);
+                              }
+                            },
+                      child: Text(l10n.verifyCodeLabel),
+                    ),
+                    TextButton(
+                      key: const Key('auth_cancel_otp_button'),
+                      onPressed: ctrl.isBusy
+                          ? null
+                          : () {
+                              _otpController.clear();
+                              ctrl.cancelOtpEntry();
+                              setState(() => _showSignInForm = false);
+                            },
+                      child: Text(l10n.cancelLabel),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      key: const Key('auth_send_otp_button'),
+                      onPressed: ctrl.isBusy
+                          ? null
+                          : () async {
+                              await ctrl.requestOtp(
+                                email: _emailController.text,
+                                locale: l10n.localeCode,
+                              );
+                            },
+                      child: Text(l10n.sendVerificationCodeLabel),
+                    ),
+                    TextButton(
+                      key: const Key('auth_collapse_sign_in_button'),
+                      onPressed: ctrl.isBusy
+                          ? null
+                          : () => setState(() => _showSignInForm = false),
+                      child: Text(l10n.cancelLabel),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),
