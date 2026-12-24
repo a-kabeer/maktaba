@@ -128,6 +128,15 @@ export interface WebDeviceRecord {
   is_current?: boolean;
 }
 
+export type WebAccountExportStatus = 'queued' | 'ready' | 'failed' | 'expired';
+
+export interface WebAccountExportRecord {
+  export_id: string;
+  status: WebAccountExportStatus;
+  download_url: string | null;
+  expires_at: string | null;
+}
+
 export type WebFetchLike = (
   input: string,
   init?: RequestInit,
@@ -137,6 +146,7 @@ export interface WebAuthSyncClientOptions {
   baseUrl?: string;
   fetchImpl?: WebFetchLike;
   onDeviceRevoked?: () => void;
+  onAccountDeleted?: () => void;
 }
 
 function defaultBaseUrl(): string {
@@ -165,6 +175,13 @@ function asBoolean(value: unknown, fallback = false): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function parseExportStatus(raw: unknown): WebAccountExportStatus {
+  if (raw === 'ready' || raw === 'failed' || raw === 'expired') {
+    return raw;
+  }
+  return 'queued';
+}
+
 /**
  * Online-only Web Auth & Sync HTTP client.
  * Uses `credentials: 'include'` for Go-managed `HttpOnly; Secure; SameSite=Lax` cookies,
@@ -174,12 +191,14 @@ export class WebAuthSyncClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: WebFetchLike;
   private readonly onDeviceRevoked?: () => void;
+  private readonly onAccountDeleted?: () => void;
   private inMemoryAccessToken: string | null = null;
 
   constructor(options: WebAuthSyncClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? defaultBaseUrl()).replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.onDeviceRevoked = options.onDeviceRevoked;
+    this.onAccountDeleted = options.onAccountDeleted;
   }
 
   getAccessToken(): string | null {
@@ -262,6 +281,10 @@ export class WebAuthSyncClient {
       if (res.status === 401 && code === 'DEVICE_REVOKED') {
         this.handleDeviceRevoked();
         throw new WebApiError(401, 'DEVICE_REVOKED', this.extractErrorMessage(body, 'Device revoked'));
+      }
+      if (res.status === 401 && code === 'ACCOUNT_DELETED') {
+        this.handleAccountDeleted();
+        throw new WebApiError(401, 'ACCOUNT_DELETED', this.extractErrorMessage(body, 'Account deleted'));
       }
       return false;
     }
@@ -415,6 +438,45 @@ export class WebAuthSyncClient {
     );
   }
 
+  async createAccountExport(): Promise<WebAccountExportRecord> {
+    const data = await this.authorizedJsonRequest('/api/v1/account/export', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return this.parseExportRecord(data);
+  }
+
+  async getAccountExport(exportId: string): Promise<WebAccountExportRecord> {
+    const data = await this.authorizedJsonRequest(
+      `/api/v1/account/export/${encodeURIComponent(exportId)}`,
+      { method: 'GET' },
+    );
+    return this.parseExportRecord(data);
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.authorizedJsonRequest('/api/v1/account', {
+      method: 'DELETE',
+    });
+    this.clearMemorySession();
+  }
+
+  private parseExportRecord(data: unknown): WebAccountExportRecord {
+    const rec = asRecord(data);
+    return {
+      export_id: asString(rec.export_id),
+      status: parseExportStatus(rec.status),
+      download_url:
+        typeof rec.download_url === 'string' && rec.download_url.trim()
+          ? rec.download_url.trim()
+          : null,
+      expires_at:
+        typeof rec.expires_at === 'string' && rec.expires_at.trim()
+          ? rec.expires_at.trim()
+          : null,
+    };
+  }
+
   private parsePreferences(data: unknown): WebAccountPreferences {
     const rec = asRecord(data);
     const fmt = rec.preferred_restore_format;
@@ -489,6 +551,11 @@ export class WebAuthSyncClient {
       throw new WebApiError(401, 'DEVICE_REVOKED', message);
     }
 
+    if (res.status === 401 && code === 'ACCOUNT_DELETED') {
+      this.handleAccountDeleted();
+      throw new WebApiError(401, 'ACCOUNT_DELETED', message);
+    }
+
     if (res.status === 401 && code === 'TOKEN_EXPIRED' && !hasRetried) {
       const refreshed = await this.refreshToken();
       if (refreshed) {
@@ -502,6 +569,11 @@ export class WebAuthSyncClient {
   private handleDeviceRevoked(): void {
     this.clearMemorySession();
     this.onDeviceRevoked?.();
+  }
+
+  private handleAccountDeleted(): void {
+    this.clearMemorySession();
+    this.onAccountDeleted?.();
   }
 
   private async safeParseJson(res: Response): Promise<unknown> {
