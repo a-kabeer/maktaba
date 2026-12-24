@@ -4,5 +4,9 @@ members = [
     "crates/crypto-jcs",
     "crates/tantivy-index",
     "crates/native_bridge",
+    "crates/desktop-core",
     "tools/maktaba-ingest",
+]
+exclude = [
+    "apps/desktop/src-tauri",
 ]
