@@ -11,6 +11,7 @@ import 'package:maktabatul_kabeer/core/storage/local_user_database_provider.dart
 import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/theme/theme_tokens.g.dart';
 import 'package:maktabatul_kabeer/core/verification/print_verification.dart';
+import 'package:maktabatul_kabeer/features/account/account_sync_panel.dart';
 import 'package:maktabatul_kabeer/features/reader/reader_models.dart';
 import 'package:maktabatul_kabeer/features/reader/reader_view.dart';
 
@@ -852,7 +853,9 @@ class _NotesSettingsTab extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           Text(lastCitation, textAlign: TextAlign.start),
+          const Divider(),
         ],
+        AccountSyncPanel(database: database),
       ],
     );
   }

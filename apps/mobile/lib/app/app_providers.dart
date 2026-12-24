@@ -1,12 +1,40 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maktabatul_kabeer/config/app_config.dart';
+import 'package:maktabatul_kabeer/core/auth/auth_sync_api_client.dart';
+import 'package:maktabatul_kabeer/core/auth/secure_token_store.dart';
 import 'package:maktabatul_kabeer/core/i18n/app_localizations.dart';
 import 'package:maktabatul_kabeer/core/search/frb_search_engine_bridge.dart';
 import 'package:maktabatul_kabeer/core/search/search_engine_bridge.dart';
 import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/verification/print_verification.dart';
+import 'package:maktabatul_kabeer/features/account/account_sync_controller.dart';
 import 'package:maktabatul_kabeer/features/reader/page_mapping_sync.dart';
 import 'package:maktabatul_kabeer/features/reader/reader_models.dart';
 import 'package:maktabatul_kabeer/features/search/search_controller.dart';
+
+final appConfigProvider = Provider<AppConfig>((ref) {
+  return AppConfig.fromEnvironment();
+});
+
+final secureTokenStoreProvider = Provider<SecureTokenStore>((ref) {
+  return InMemorySecureTokenStore();
+});
+
+final authSyncApiClientProvider = Provider<HttpAuthSyncClient>((ref) {
+  final cfg = ref.watch(appConfigProvider);
+  final tokenStore = ref.watch(secureTokenStoreProvider);
+  return HttpAuthSyncClient(
+    baseUrl: cfg.apiBaseUrl,
+    tokenStore: tokenStore,
+  );
+});
+
+final accountSyncControllerProvider = Provider<AccountSyncController>((ref) {
+  final apiClient = ref.watch(authSyncApiClientProvider);
+  final ctrl = AccountSyncController(apiClient: apiClient);
+  ref.onDispose(ctrl.dispose);
+  return ctrl;
+});
 
 final themeModeProvider = StateProvider<ReaderThemeMode>(
   (ref) => ReaderThemeMode.light,
