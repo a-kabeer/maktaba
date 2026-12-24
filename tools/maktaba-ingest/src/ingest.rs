@@ -1,0 +1,1060 @@
+use crate::manifest::{
+    build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
+};
+use crate::packer::pack_book_db;
+use crate::parser::parse_content_markup;
+use crypto_jcs::{sha256_hex, verify_manifest, SignatureEnvelope};
+use ed25519_dalek::{SigningKey, VerifyingKey};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tantivy_index::dictionary::{DictionaryEntryDoc, DictionaryIndex};
+use tantivy_index::{PassageDoc, PassageSearchIndex};
+
+/// Authorized unencrypted book export JSON schema for offline `C-05` ingestion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedBookExport {
+    pub title: String,
+    pub language: String,
+    #[serde(default)]
+    pub rtl_script: Option<String>,
+    pub author_id: String,
+    pub category_id: String,
+    #[serde(default)]
+    pub century_hijri: i64,
+    #[serde(default)]
+    pub book_format: Option<String>,
+    #[serde(default)]
+    pub is_dictionary: bool,
+    pub rights_status: String,
+    #[serde(default)]
+    pub claimed_print_verified: bool,
+    #[serde(default)]
+    pub edition_label: Option<String>,
+    #[serde(default)]
+    pub publisher_id: Option<String>,
+    #[serde(default)]
+    pub publisher_name: Option<String>,
+    #[serde(default)]
+    pub source_library: Option<String>,
+    #[serde(default)]
+    pub source_record_id: Option<String>,
+    #[serde(default)]
+    pub source_hash: Option<String>,
+    #[serde(default)]
+    pub toc_nodes: Vec<ExportTocNode>,
+    pub passages: Vec<ExportPassage>,
+    #[serde(default)]
+    pub dictionary_entries: Vec<ExportDictionaryEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportTocNode {
+    pub node_id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub start_passage_id: Option<String>,
+    #[serde(default)]
+    pub pdf_page_no: Option<i64>,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportPassage {
+    pub passage_id: String,
+    pub seq_no: i64,
+    #[serde(default)]
+    pub toc_node_id: Option<String>,
+    #[serde(default)]
+    pub volume_no: Option<i64>,
+    #[serde(default)]
+    pub printed_page_no: Option<i64>,
+    #[serde(default)]
+    pub pdf_page_no: Option<i64>,
+    pub raw_markup: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportDictionaryEntry {
+    pub entry_id: String,
+    pub headword_display: String,
+    #[serde(default)]
+    pub root_ar: Option<String>,
+    pub passage_id: String,
+    #[serde(default)]
+    pub printed_page_no: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct IngestOptions {
+    pub input_path: PathBuf,
+    pub book_id: String,
+    pub edition_id: String,
+    pub version: u32,
+    pub output_dir: PathBuf,
+    pub signing_key_file: Option<PathBuf>,
+    pub key_id: Option<String>,
+    pub valid_days: u64,
+    pub zstd_level: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct IngestSummary {
+    pub book_id: String,
+    pub edition_id: String,
+    pub version: u32,
+    pub db_path: PathBuf,
+    pub zst_path: PathBuf,
+    pub db_sha256: String,
+    pub zst_sha256: String,
+    pub passages_indexed: usize,
+    pub footnotes_stored: usize,
+    pub dictionary_entries_indexed: usize,
+    pub is_print_verified: bool,
+    pub manifest_version: u64,
+    pub manifest_signed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicKeyTrustEntry {
+    pub key_id: String,
+    pub algorithm: String,
+    pub public_key_hex: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct GeneratedKeypair {
+    pub key_id: String,
+    pub private_key_path: PathBuf,
+    pub public_key_path: PathBuf,
+    pub public_key_hex: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedManifestSummary {
+    pub key_id: String,
+    pub manifest_version: u64,
+    pub book_count: usize,
+}
+
+/// Fail-closed identifier validation preventing path traversal in artifact keys.
+pub fn validate_identifier(label: &str, value: &str) -> Result<(), String> {
+    if value.is_empty() || value.len() > 128 {
+        return Err(format!("{label} must be 1..=128 ASCII characters"));
+    }
+    if !value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!(
+            "{label} '{value}' contains invalid characters (allowed: A-Z, a-z, 0-9, '-', '_')"
+        ));
+    }
+    Ok(())
+}
+
+/// Fail-closed rights check matching `services/api/cmd/api/main.go`.
+pub fn is_public_rights_status(status: &str) -> bool {
+    matches!(
+        status,
+        "public_domain" | "authorized_partner" | "open_license"
+    )
+}
+
+/// Strict AMD-02 fail-closed print verification check matching `schemas/sqlite/001_catalog.sql`.
+pub fn resolve_amd02_print_verified(
+    claimed_verified: bool,
+    edition_label: Option<&str>,
+    publisher_id: Option<&str>,
+    source_hash: Option<&str>,
+) -> bool {
+    let non_empty = |opt: Option<&str>| opt.is_some_and(|s| !s.trim().is_empty());
+    claimed_verified
+        && non_empty(edition_label)
+        && non_empty(publisher_id)
+        && non_empty(source_hash)
+}
+
+fn default_rtl_script(language: &str) -> &'static str {
+    match language {
+        "ur" => "arab-ur",
+        "ar" => "arab",
+        _ => "latn",
+    }
+}
+
+fn current_unix_seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn create_canonical_book_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        r#"
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE book_meta (
+          singleton_id      INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          book_id           TEXT NOT NULL,
+          edition_id        TEXT NOT NULL,
+          version           INTEGER NOT NULL,
+          title             TEXT NOT NULL,
+          language          TEXT NOT NULL,
+          rtl_script        TEXT NOT NULL,
+          book_format       TEXT NOT NULL,
+          is_print_verified INTEGER NOT NULL DEFAULT 0,
+          is_dictionary     INTEGER NOT NULL DEFAULT 0,
+          edition_label     TEXT NULL,
+          publisher_id      TEXT NULL,
+          publisher_name    TEXT NULL,
+          schema_version    INTEGER NOT NULL,
+          source_library    TEXT NOT NULL,
+          source_record_id  TEXT NOT NULL,
+          rights_status     TEXT NOT NULL,
+          source_hash       TEXT NOT NULL
+        );
+        CREATE TABLE toc_nodes (
+          node_id          TEXT PRIMARY KEY,
+          parent_id        TEXT NULL,
+          title            TEXT NOT NULL,
+          start_passage_id TEXT NULL,
+          pdf_page_no      INTEGER NULL,
+          sort_order       INTEGER NOT NULL
+        );
+        CREATE TABLE passages (
+          passage_id      TEXT PRIMARY KEY,
+          seq_no          INTEGER NOT NULL UNIQUE,
+          toc_node_id     TEXT NULL,
+          volume_no       INTEGER NULL,
+          printed_page_no INTEGER NULL,
+          pdf_page_no     INTEGER NULL,
+          content_json    TEXT NOT NULL,
+          body_display    TEXT NOT NULL
+        );
+        CREATE TABLE footnotes (
+          footnote_id   TEXT PRIMARY KEY,
+          passage_id    TEXT NOT NULL REFERENCES passages(passage_id),
+          marker_index  INTEGER NOT NULL,
+          content_json  TEXT NOT NULL,
+          body_display  TEXT NOT NULL
+        );
+        CREATE TABLE page_mappings (
+          id              INTEGER PRIMARY KEY,
+          pdf_edition_id  TEXT NOT NULL,
+          passage_id      TEXT NULL,
+          volume_no       INTEGER NULL,
+          printed_page_no INTEGER NULL,
+          pdf_page_no     INTEGER NOT NULL CHECK (pdf_page_no >= 1),
+          char_start      INTEGER NULL,
+          char_end        INTEGER NULL,
+          bbox_norm_json  TEXT NULL
+        );
+        CREATE TABLE dictionary_entries (
+          entry_id         TEXT PRIMARY KEY,
+          headword_display TEXT NOT NULL,
+          headword_exact   TEXT NOT NULL,
+          headword_broad   TEXT NOT NULL,
+          root_ar          TEXT NULL,
+          passage_id       TEXT NOT NULL,
+          printed_page_no  INTEGER NULL
+        );
+        CREATE TABLE passage_anchors (
+          anchor_id   TEXT PRIMARY KEY,
+          ref_uri     TEXT NOT NULL,
+          passage_id  TEXT NOT NULL,
+          char_offset INTEGER NOT NULL DEFAULT 0
+        );
+        "#,
+    )
+}
+
+fn load_signing_key_from_hex_file(path: &Path) -> Result<SigningKey, Box<dyn std::error::Error>> {
+    let raw = fs::read_to_string(path)?;
+    let decoded = hex::decode(raw.trim())?;
+    if decoded.len() != 32 {
+        return Err(format!(
+            "Ed25519 private key in {} must be exactly 32 bytes (64 hex chars), got {} bytes",
+            path.display(),
+            decoded.len()
+        )
+        .into());
+    }
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&decoded);
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+/// Offline `O-06` Ed25519 keypair generator. Never requires network access.
+pub fn generate_offline_keypair(
+    key_id: &str,
+    out_dir: &Path,
+    seed_hex: Option<&str>,
+) -> Result<GeneratedKeypair, Box<dyn std::error::Error>> {
+    validate_identifier("key_id", key_id)?;
+
+    let seed: [u8; 32] = match seed_hex {
+        Some(raw) => {
+            let bytes = hex::decode(raw.trim())?;
+            if bytes.len() != 32 {
+                return Err("seed_hex must be exactly 64 hex characters (32 bytes)".into());
+            }
+            let mut arr = [0u8; 32];
+            arr.copy_from_slice(&bytes);
+            arr
+        }
+        None => read_os_random_32()?,
+    };
+
+    let signing_key = SigningKey::from_bytes(&seed);
+    let verifying_key = signing_key.verifying_key();
+    let public_key_hex = hex::encode(verifying_key.to_bytes());
+
+    fs::create_dir_all(out_dir)?;
+    let private_key_path = out_dir.join(format!("{key_id}.private.hex"));
+    let public_key_path = out_dir.join(format!("{key_id}.public.json"));
+
+    fs::write(&private_key_path, format!("{}\n", hex::encode(signing_key.to_bytes())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&private_key_path, fs::Permissions::from_mode(0o600))?;
+    }
+
+    let trust_entry = PublicKeyTrustEntry {
+        key_id: key_id.to_string(),
+        algorithm: "Ed25519".to_string(),
+        public_key_hex: public_key_hex.clone(),
+    };
+    fs::write(&public_key_path, serde_json::to_string_pretty(&trust_entry)?)?;
+
+    Ok(GeneratedKeypair {
+        key_id: key_id.to_string(),
+        private_key_path,
+        public_key_path,
+        public_key_hex,
+    })
+}
+
+#[cfg(unix)]
+fn read_os_random_32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    use std::io::Read;
+    let mut file = fs::File::open("/dev/urandom")?;
+    let mut buf = [0u8; 32];
+    file.read_exact(&mut buf)?;
+    Ok(buf)
+}
+
+#[cfg(not(unix))]
+fn read_os_random_32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    Err("On non-Unix hosts, pass --seed-hex (64 hex chars from OS CSPRNG) to keygen".into())
+}
+
+/// Ingest an authorized unencrypted JSON book export into edition-scoped `.db.zst`,
+/// update Tantivy search/dictionary indexes, and emit/sign `manifests/catalog-v1.json`.
+pub fn ingest_authorized_export(
+    opts: &IngestOptions,
+) -> Result<IngestSummary, Box<dyn std::error::Error>> {
+    validate_identifier("book_id", &opts.book_id)?;
+    validate_identifier("edition_id", &opts.edition_id)?;
+    if opts.version < 1 {
+        return Err("version must be >= 1".into());
+    }
+
+    let raw_input = fs::read_to_string(&opts.input_path)?;
+    let export: AuthorizedBookExport = serde_json::from_str(&raw_input)?;
+
+    if !matches!(export.language.as_str(), "ur" | "ar" | "en") {
+        return Err(format!(
+            "unsupported language '{}'; expected 'ur', 'ar', or 'en'",
+            export.language
+        )
+        .into());
+    }
+    if !is_public_rights_status(&export.rights_status) {
+        return Err(format!(
+            "fail-closed rights check rejected rights_status '{}'",
+            export.rights_status
+        )
+        .into());
+    }
+    if export.passages.is_empty() {
+        return Err("authorized export contains zero passages".into());
+    }
+
+    let book_format = export
+        .book_format
+        .as_deref()
+        .unwrap_or("unicode")
+        .to_string();
+    if !matches!(
+        book_format.as_str(),
+        "unicode" | "pdf_only" | "hybrid_pdf_unicode" | "pdf_with_toc_index"
+    ) {
+        return Err(format!("unsupported book_format '{book_format}'").into());
+    }
+
+    let rtl_script = export
+        .rtl_script
+        .as_deref()
+        .unwrap_or_else(|| default_rtl_script(&export.language))
+        .to_string();
+    let source_hash = export
+        .source_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let is_print_verified = resolve_amd02_print_verified(
+        export.claimed_print_verified,
+        export.edition_label.as_deref(),
+        export.publisher_id.as_deref(),
+        source_hash.as_deref(),
+    );
+    let stored_source_hash = source_hash.unwrap_or_else(|| sha256_hex(raw_input.as_bytes()));
+
+    let book_dir = opts
+        .output_dir
+        .join("books")
+        .join(&opts.book_id)
+        .join(&opts.edition_id)
+        .join(format!("v{}", opts.version));
+    fs::create_dir_all(&book_dir)?;
+
+    let db_path = book_dir.join("book.db");
+    let zst_path = book_dir.join("book.db.zst");
+    if db_path.exists() {
+        fs::remove_file(&db_path)?;
+    }
+
+    let conn = Connection::open(&db_path)?;
+    create_canonical_book_schema(&conn)?;
+
+    conn.execute(
+        "INSERT INTO book_meta (
+            singleton_id, book_id, edition_id, version, title, language, rtl_script,
+            book_format, is_print_verified, is_dictionary, edition_label, publisher_id,
+            publisher_name, schema_version, source_library, source_record_id, rights_status,
+            source_hash
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+        params![
+            opts.book_id,
+            opts.edition_id,
+            opts.version as i64,
+            export.title,
+            export.language,
+            rtl_script,
+            book_format,
+            if is_print_verified { 1 } else { 0 },
+            if export.is_dictionary { 1 } else { 0 },
+            export.edition_label,
+            export.publisher_id,
+            export.publisher_name,
+            export
+                .source_library
+                .as_deref()
+                .unwrap_or("authorized_export"),
+            export
+                .source_record_id
+                .as_deref()
+                .unwrap_or(&opts.book_id),
+            export.rights_status,
+            stored_source_hash,
+        ],
+    )?;
+
+    for node in &export.toc_nodes {
+        conn.execute(
+            "INSERT INTO toc_nodes (node_id, parent_id, title, start_passage_id, pdf_page_no, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![
+                node.node_id,
+                node.parent_id,
+                node.title,
+                node.start_passage_id,
+                node.pdf_page_no,
+                node.sort_order,
+            ],
+        )?;
+    }
+
+    let mut passage_docs = Vec::with_capacity(export.passages.len());
+    let mut footnotes_stored = 0usize;
+
+    for p in &export.passages {
+        let parsed = parse_content_markup(&p.raw_markup);
+        conn.execute(
+            "INSERT INTO passages (passage_id, seq_no, toc_node_id, volume_no, printed_page_no, pdf_page_no, content_json, body_display)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                p.passage_id,
+                p.seq_no,
+                p.toc_node_id,
+                p.volume_no,
+                p.printed_page_no,
+                p.pdf_page_no,
+                parsed.content_json,
+                parsed.body_display,
+            ],
+        )?;
+        for fn_item in &parsed.footnotes {
+            conn.execute(
+                "INSERT INTO footnotes (footnote_id, passage_id, marker_index, content_json, body_display)
+                 VALUES (?, ?, ?, ?, ?)",
+                params![
+                    format!("{}-fn-{}", p.passage_id, fn_item.marker_index),
+                    p.passage_id,
+                    fn_item.marker_index,
+                    fn_item.content_json,
+                    fn_item.body_display,
+                ],
+            )?;
+            footnotes_stored += 1;
+        }
+        passage_docs.push(PassageDoc {
+            book_id: opts.book_id.clone(),
+            edition_id: opts.edition_id.clone(),
+            passage_id: p.passage_id.clone(),
+            volume_no: p.volume_no,
+            printed_page_no: p.printed_page_no,
+            author_id: export.author_id.clone(),
+            category_id: export.category_id.clone(),
+            century_hijri: export.century_hijri,
+            book_format: book_format.clone(),
+            is_print_verified,
+            is_footnote: false,
+            body_display: parsed.body_display,
+        });
+    }
+
+    let mut dict_docs = Vec::with_capacity(export.dictionary_entries.len());
+    for entry in &export.dictionary_entries {
+        conn.execute(
+            "INSERT INTO dictionary_entries (entry_id, headword_display, headword_exact, headword_broad, root_ar, passage_id, printed_page_no)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![
+                entry.entry_id,
+                entry.headword_display,
+                entry.headword_display,
+                entry.headword_display,
+                entry.root_ar,
+                entry.passage_id,
+                entry.printed_page_no,
+            ],
+        )?;
+        dict_docs.push(DictionaryEntryDoc {
+            entry_id: entry.entry_id.clone(),
+            book_id: opts.book_id.clone(),
+            passage_id: entry.passage_id.clone(),
+            headword_display: entry.headword_display.clone(),
+            root_ar: entry.root_ar.clone(),
+        });
+    }
+    drop(conn);
+
+    // Pack to deterministic Zstd artifact and verify dual SHA-256 round-trip.
+    let packed = pack_book_db(&db_path, &zst_path, None, opts.zstd_level)?;
+    let zst_bytes = fs::read(&zst_path)?;
+    if sha256_hex(&zst_bytes) != packed.zst_sha256 {
+        return Err("zst_sha256 verification failed after pack".into());
+    }
+    let unpacked_bytes = zstd::stream::decode_all(zst_bytes.as_slice())?;
+    if sha256_hex(&unpacked_bytes) != packed.db_sha256 {
+        return Err("db_sha256 verification failed after zstd round-trip".into());
+    }
+
+    // Index passages & optional dictionary entries into Rust Tantivy (zero SQLite FTS5).
+    let idx_root = opts.output_dir.join("tantivy_index");
+    let passage_idx = PassageSearchIndex::open_or_create(&idx_root.join("passages"))?;
+    passage_idx.index_passages(&passage_docs)?;
+
+    if !dict_docs.is_empty() {
+        let dict_idx = DictionaryIndex::open_or_create(&idx_root.join("dict"))?;
+        dict_idx.index_entries(&dict_docs)?;
+    }
+
+    // Upsert catalog manifest entry and monotonically advance manifest_version.
+    let manifests_dir = opts.output_dir.join("manifests");
+    fs::create_dir_all(&manifests_dir)?;
+    let manifest_json_path = manifests_dir.join("catalog-v1.json");
+    let manifest_sig_path = manifests_dir.join("catalog-v1.sig");
+
+    let db_entry = DbArtifactEntry {
+        url: format!(
+            "books/{}/{}/v{}/book.db.zst",
+            opts.book_id, opts.edition_id, opts.version
+        ),
+        sha256_zst: packed.zst_sha256.clone(),
+        sha256_raw: packed.db_sha256.clone(),
+        compressed_bytes: packed.compressed_bytes,
+        uncompressed_bytes: packed.uncompressed_bytes,
+    };
+
+    let book_entry = BookManifestEntry {
+        book_id: opts.book_id.clone(),
+        edition_id: opts.edition_id.clone(),
+        version: opts.version,
+        book_format,
+        is_print_verified,
+        db_artifact: Some(db_entry.clone()),
+        pdf_artifact: None,
+    };
+
+    let mut payload = if manifest_json_path.exists() {
+        let existing_raw = fs::read_to_string(&manifest_json_path)?;
+        let mut existing: CatalogManifestPayload = serde_json::from_str(&existing_raw)?;
+        existing.manifest_version = existing.manifest_version.saturating_add(1);
+        existing
+            .books
+            .retain(|b| !(b.book_id == opts.book_id && b.edition_id == opts.edition_id));
+        existing.books.push(book_entry);
+        existing
+            .books
+            .sort_by(|a, b| (&a.book_id, &a.edition_id).cmp(&(&b.book_id, &b.edition_id)));
+        existing
+    } else {
+        CatalogManifestPayload {
+            manifest_version: 1,
+            catalog_db: db_entry,
+            books: vec![book_entry],
+        }
+    };
+
+    let manifest_signed = match (&opts.signing_key_file, &opts.key_id) {
+        (Some(key_file), Some(kid)) => {
+            validate_identifier("key_id", kid)?;
+            let sk = load_signing_key_from_hex_file(key_file)?;
+            let now = current_unix_seconds();
+            let valid_secs = (opts.valid_days.max(1) as i64) * 86_400;
+            let (canonical_json, env) =
+                build_and_sign_manifest(&sk, kid, now, now + valid_secs, &payload)?;
+            fs::write(&manifest_json_path, &canonical_json)?;
+            fs::write(&manifest_sig_path, serde_json::to_string_pretty(&env)?)?;
+
+            // Self-verify immediately after writing.
+            let mut trust = HashMap::new();
+            trust.insert(kid.clone(), sk.verifying_key());
+            let val: serde_json::Value = serde_json::from_str(&canonical_json)?;
+            verify_manifest(
+                &val,
+                &env,
+                &trust,
+                &HashSet::new(),
+                now,
+                payload.manifest_version.saturating_sub(1),
+            )?;
+            true
+        }
+        (None, None) => {
+            // Write unsigned draft payload deterministically when no offline signing key is supplied.
+            payload.books.sort_by(|a, b| {
+                (&a.book_id, &a.edition_id).cmp(&(&b.book_id, &b.edition_id))
+            });
+            fs::write(&manifest_json_path, serde_json::to_string_pretty(&payload)?)?;
+            false
+        }
+        _ => {
+            return Err(
+                "both --signing-key-file and --key-id must be provided together to sign the manifest"
+                    .into(),
+            );
+        }
+    };
+
+    Ok(IngestSummary {
+        book_id: opts.book_id.clone(),
+        edition_id: opts.edition_id.clone(),
+        version: opts.version,
+        db_path,
+        zst_path,
+        db_sha256: packed.db_sha256,
+        zst_sha256: packed.zst_sha256,
+        passages_indexed: passage_docs.len(),
+        footnotes_stored,
+        dictionary_entries_indexed: dict_docs.len(),
+        is_print_verified,
+        manifest_version: payload.manifest_version,
+        manifest_signed,
+    })
+}
+
+/// Verify a signed `catalog-v1.json` + `catalog-v1.sig` pair against a public-key trust file
+/// before promoting artifacts to R2 / production (`O-06`).
+pub fn verify_signed_manifest_files(
+    manifest_path: &Path,
+    sig_path: &Path,
+    pubkey_json_path: &Path,
+    now_unix: i64,
+    highest_verified_version: u64,
+    revoked_key_ids: &[String],
+) -> Result<VerifiedManifestSummary, Box<dyn std::error::Error>> {
+    let manifest_raw = fs::read_to_string(manifest_path)?;
+    let sig_raw = fs::read_to_string(sig_path)?;
+    let pubkey_raw = fs::read_to_string(pubkey_json_path)?;
+
+    let manifest_val: serde_json::Value = serde_json::from_str(&manifest_raw)?;
+    let payload: CatalogManifestPayload = serde_json::from_str(&manifest_raw)?;
+    let env: SignatureEnvelope = serde_json::from_str(&sig_raw)?;
+    let trust_entry: PublicKeyTrustEntry = serde_json::from_str(&pubkey_raw)?;
+
+    let pub_bytes = hex::decode(trust_entry.public_key_hex.trim())?;
+    if pub_bytes.len() != 32 {
+        return Err("public_key_hex must decode to 32 bytes".into());
+    }
+    let mut pk_arr = [0u8; 32];
+    pk_arr.copy_from_slice(&pub_bytes);
+    let vk = VerifyingKey::from_bytes(&pk_arr)?;
+
+    let mut trust = HashMap::new();
+    trust.insert(trust_entry.key_id, vk);
+    let revoked: HashSet<String> = revoked_key_ids.iter().cloned().collect();
+
+    verify_manifest(
+        &manifest_val,
+        &env,
+        &trust,
+        &revoked,
+        now_unix,
+        highest_verified_version,
+    )?;
+
+    Ok(VerifiedManifestSummary {
+        key_id: env.key_id,
+        manifest_version: env.manifest_version,
+        book_count: payload.books.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tantivy_index::normalizer::SearchMode;
+    use tantivy_index::SearchQueryRequest;
+
+    fn unique_temp_dir(prefix: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("mk_{prefix}_{}_{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn step4_c05_amd02_requires_all_provenance_fields() {
+        assert!(!resolve_amd02_print_verified(
+            false,
+            Some("Ed 1"),
+            Some("pub-1"),
+            Some("abc123")
+        ));
+        assert!(!resolve_amd02_print_verified(
+            true,
+            None,
+            Some("pub-1"),
+            Some("abc123")
+        ));
+        assert!(!resolve_amd02_print_verified(
+            true,
+            Some("Ed 1"),
+            Some("   "),
+            Some("abc123")
+        ));
+        assert!(!resolve_amd02_print_verified(
+            true,
+            Some("Ed 1"),
+            Some("pub-1"),
+            None
+        ));
+        assert!(resolve_amd02_print_verified(
+            true,
+            Some("دار الاشاعت ۱۴۰۴ھ"),
+            Some("pub-darul-ishaat"),
+            Some("deadbeef01234567")
+        ));
+    }
+
+    #[test]
+    fn step4_c05_ingest_builds_verified_db_zst_tantivy_and_signed_manifest() {
+        let root = unique_temp_dir("ingest_e2e");
+        let keys_dir = root.join("keys");
+        let out_dir = root.join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        let seed_hex = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
+        let kp = generate_offline_keypair("prod-2026-01", &keys_dir, Some(seed_hex)).unwrap();
+        assert!(kp.private_key_path.exists());
+        assert!(kp.public_key_path.exists());
+
+        let export_path = root.join("book_export.json");
+        let export = AuthorizedBookExport {
+            title: "تفسیر نمونہ اردو".to_string(),
+            language: "ur".to_string(),
+            rtl_script: Some("arab-ur".to_string()),
+            author_id: "auth-ur-1".to_string(),
+            category_id: "cat-tafsir".to_string(),
+            century_hijri: 14,
+            book_format: Some("unicode".to_string()),
+            is_dictionary: false,
+            rights_status: "authorized_partner".to_string(),
+            claimed_print_verified: true,
+            edition_label: Some("طبع اول ۱۴۴۶ھ".to_string()),
+            publisher_id: Some("pub-kabeer".to_string()),
+            publisher_name: Some("مکتبۃ الکبیر".to_string()),
+            source_library: Some("authorized_export".to_string()),
+            source_record_id: Some("rec-101".to_string()),
+            source_hash: Some(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+            ),
+            toc_nodes: vec![ExportTocNode {
+                node_id: "toc-1".to_string(),
+                parent_id: None,
+                title: "مقدمہ".to_string(),
+                start_passage_id: Some("p-1".to_string()),
+                pdf_page_no: None,
+                sort_order: 1,
+            }],
+            passages: vec![
+                ExportPassage {
+                    passage_id: "p-1".to_string(),
+                    seq_no: 1,
+                    toc_node_id: Some("toc-1".to_string()),
+                    volume_no: Some(1),
+                    printed_page_no: Some(15),
+                    pdf_page_no: None,
+                    raw_markup: "گھر میں علم کی روشنی <urref>حوالہ ص ۱۵</urref>".to_string(),
+                },
+                ExportPassage {
+                    passage_id: "p-2".to_string(),
+                    seq_no: 2,
+                    toc_node_id: Some("toc-1".to_string()),
+                    volume_no: Some(1),
+                    printed_page_no: Some(16),
+                    pdf_page_no: None,
+                    raw_markup: "گر اور گھر دونوں الگ الفاظ ہیں".to_string(),
+                },
+            ],
+            dictionary_entries: vec![],
+        };
+        fs::write(&export_path, serde_json::to_string_pretty(&export).unwrap()).unwrap();
+
+        let summary = ingest_authorized_export(&IngestOptions {
+            input_path: export_path,
+            book_id: "tafsir-ur-001".to_string(),
+            edition_id: "ed-print-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-2026-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+
+        assert!(summary.is_print_verified);
+        assert!(summary.manifest_signed);
+        assert_eq!(summary.manifest_version, 1);
+        assert_eq!(summary.passages_indexed, 2);
+        assert_eq!(summary.footnotes_stored, 1);
+        assert!(summary
+            .zst_path
+            .ends_with(Path::new("books/tafsir-ur-001/ed-print-1/v1/book.db.zst")));
+
+        // Verify Tantivy index honors Urdu ہ vs ھ distinction.
+        let idx = PassageSearchIndex::open_existing(&out_dir.join("tantivy_index/passages"))
+            .unwrap();
+        let broad_gar = idx
+            .search(&SearchQueryRequest {
+                query: "گر".to_string(),
+                mode: SearchMode::Broad,
+                book_ids_filter: vec![],
+                print_verified_only: true,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(broad_gar.len(), 1);
+        assert_eq!(broad_gar[0].passage_id, "p-2");
+
+        // Verify signed manifest via verify_signed_manifest_files.
+        let verified = verify_signed_manifest_files(
+            &out_dir.join("manifests/catalog-v1.json"),
+            &out_dir.join("manifests/catalog-v1.sig"),
+            &kp.public_key_path,
+            current_unix_seconds(),
+            0,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(verified.key_id, "prod-2026-01");
+        assert_eq!(verified.manifest_version, 1);
+        assert_eq!(verified.book_count, 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn step4_c05_ingest_rejects_restricted_rights_and_invalid_ids() {
+        let root = unique_temp_dir("ingest_reject");
+        fs::create_dir_all(&root).unwrap();
+        let export_path = root.join("restricted.json");
+        let export = AuthorizedBookExport {
+            title: "Restricted Book".to_string(),
+            language: "ur".to_string(),
+            rtl_script: None,
+            author_id: "a1".to_string(),
+            category_id: "c1".to_string(),
+            century_hijri: 14,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "restricted_hidden".to_string(),
+            claimed_print_verified: false,
+            edition_label: None,
+            publisher_id: None,
+            publisher_name: None,
+            source_library: None,
+            source_record_id: None,
+            source_hash: None,
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(1),
+                printed_page_no: Some(1),
+                pdf_page_no: None,
+                raw_markup: "متن".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&export_path, serde_json::to_string(&export).unwrap()).unwrap();
+
+        let err = ingest_authorized_export(&IngestOptions {
+            input_path: export_path.clone(),
+            book_id: "valid-book".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: root.join("out"),
+            signing_key_file: None,
+            key_id: None,
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("rights_status"));
+
+        let bad_id_err = ingest_authorized_export(&IngestOptions {
+            input_path: export_path,
+            book_id: "../escape".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: root.join("out"),
+            signing_key_file: None,
+            key_id: None,
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap_err();
+        assert!(bad_id_err.to_string().contains("invalid characters"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn step4_o06_verify_manifest_enforces_anti_rollback_and_revocation() {
+        let root = unique_temp_dir("verify_o06");
+        let keys_dir = root.join("keys");
+        let out_dir = root.join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        let seed_hex = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
+        let kp = generate_offline_keypair("prod-rot-01", &keys_dir, Some(seed_hex)).unwrap();
+
+        let export_path = root.join("book.json");
+        let export = AuthorizedBookExport {
+            title: "کتابِ علم".to_string(),
+            language: "ur".to_string(),
+            rtl_script: None,
+            author_id: "a1".to_string(),
+            category_id: "c1".to_string(),
+            century_hijri: 14,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "public_domain".to_string(),
+            claimed_print_verified: false,
+            edition_label: None,
+            publisher_id: None,
+            publisher_name: None,
+            source_library: None,
+            source_record_id: None,
+            source_hash: None,
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(1),
+                printed_page_no: Some(1),
+                pdf_page_no: None,
+                raw_markup: "علم نور ہے".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&export_path, serde_json::to_string(&export).unwrap()).unwrap();
+
+        ingest_authorized_export(&IngestOptions {
+            input_path: export_path,
+            book_id: "ilm-001".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path),
+            key_id: Some("prod-rot-01".to_string()),
+            valid_days: 7,
+            zstd_level: 3,
+        })
+        .unwrap();
+
+        let manifest_path = out_dir.join("manifests/catalog-v1.json");
+        let sig_path = out_dir.join("manifests/catalog-v1.sig");
+        let now = current_unix_seconds();
+
+        // Equal version must fail strict monotonic anti-rollback.
+        assert!(verify_signed_manifest_files(
+            &manifest_path,
+            &sig_path,
+            &kp.public_key_path,
+            now,
+            1,
+            &[],
+        )
+        .is_err());
+
+        // Revoked key_id must fail closed.
+        assert!(verify_signed_manifest_files(
+            &manifest_path,
+            &sig_path,
+            &kp.public_key_path,
+            now,
+            0,
+            &["prod-rot-01".to_string()],
+        )
+        .is_err());
+
+        // Expired timestamp (after 7 days) must fail closed.
+        assert!(verify_signed_manifest_files(
+            &manifest_path,
+            &sig_path,
+            &kp.public_key_path,
+            now + 8 * 86_400,
+            0,
+            &[],
+        )
+        .is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}
