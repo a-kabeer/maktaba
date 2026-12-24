@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.maktabatulkabeer.app",
   "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
   },
   "app": {
@@ -11,8 +14,13 @@
       {
         "title": "Maktabatul Kabeer",
         "width": 1280,
-        "height": 800
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640
       }
-    ]
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8082 http://127.0.0.1:8082; worker-src 'self' blob:"
+    }
   }
 }
