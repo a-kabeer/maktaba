@@ -90,6 +90,29 @@ export interface UiStrings {
   devicesEmpty: string;
   deviceCurrentBadge: string;
   deviceRevokeButton: string;
+  // Account Export & Permanent Deletion copy (ADR-001 v1.3, zero jargon)
+  accountDeletedTitle: string;
+  accountDeletedBody: string;
+  accountDeletedDismissButton: string;
+  exportSectionTitle: string;
+  exportSectionDesc: string;
+  exportRequestButton: string;
+  exportRefreshButton: string;
+  exportDownloadButton: string;
+  exportStatusQueued: string;
+  exportStatusReady: string;
+  exportStatusFailed: string;
+  exportStatusExpired: string;
+  exportExpiresPrefix: string;
+  deleteSectionTitle: string;
+  deleteDisclosureBody: string;
+  deleteConfirmCheckbox: string;
+  deleteAccountButton: string;
+  deleteReauthNotice: string;
+  deleteSendCodeButton: string;
+  deleteCodeLabel: string;
+  deleteConfirmWithCodeButton: string;
+  deleteCancelButton: string;
   errorInvalidInput: string;
   errorAuthFailed: string;
   errorNetwork: string;
@@ -191,6 +214,32 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     devicesEmpty: 'کوئی منسلک آلہ نہیں ملا۔',
     deviceCurrentBadge: 'یہ آلہ',
     deviceRevokeButton: 'رسائی ختم کریں',
+    accountDeletedTitle: 'آپ کا اکاؤنٹ مستقل طور پر حذف کر دیا گیا ہے',
+    accountDeletedBody:
+      'آپ کا تمام کلاؤڈ ڈیٹا 24 گھنٹوں کے اندر ختم ہو جائے گا اور محفوظ بیک اپ 30 دن کے اندر خودکار طور پر مٹ جائیں گے۔ اس کمپیوٹر پر آپ کے مقامی نوٹس اور بک مارکس محفوظ ہیں۔',
+    accountDeletedDismissButton: 'بطور مہمان جاری رکھیں',
+    exportSectionTitle: 'اپنا ڈیٹا ڈاؤن لوڈ کریں',
+    exportSectionDesc:
+      'اپنے بُک مارکس، نوٹس، ہائی لائٹس اور محفوظ الماری کی فہرست کی نقل حاصل کریں۔',
+    exportRequestButton: 'ڈیٹا کی نقل تیار کریں',
+    exportRefreshButton: 'حالت تازہ کریں',
+    exportDownloadButton: 'فائل ڈاؤن لوڈ کریں',
+    exportStatusQueued: 'آپ کے ڈیٹا کی نقل تیار کی جا رہی ہے…',
+    exportStatusReady: 'آپ کے ڈیٹا کی فائل ڈاؤن لوڈ کے لیے تیار ہے۔',
+    exportStatusFailed: 'ڈیٹا کی نقل تیار نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔',
+    exportStatusExpired: 'یہ ڈاؤن لوڈ لنک ختم ہو چکا ہے۔ نئی درخواست بھیجیں۔',
+    exportExpiresPrefix: 'میعاد ختم ہونے کا وقت:',
+    deleteSectionTitle: 'اکاؤنٹ مستقل طور پر حذف کریں',
+    deleteDisclosureBody:
+      'اکاؤنٹ حذف کرنے کا عمل ناقابلِ واپسی ہے۔ آپ کا تمام کلاؤڈ ڈیٹا 24 گھنٹوں کے اندر حذف کر دیا جائے گا، جبکہ محفوظ بیک اپ 30 دن کے اندر خودکار طور پر ختم ہو جائیں گے۔ اس کمپیوٹر پر آپ کے مقامی نوٹس اور بک مارکس محفوظ رہیں گے۔',
+    deleteConfirmCheckbox: 'میں سمجھتا/سمجھتی ہوں کہ یہ عمل مستقل ہے اور واپس نہیں ہو سکتا۔',
+    deleteAccountButton: 'میرا اکاؤنٹ حذف کریں',
+    deleteReauthNotice:
+      'سیکیورٹی کے لیے گزشتہ 5 منٹ میں تازہ تصدیق ضروری ہے۔ اکاؤنٹ حذف کرنے کے لیے اپنی ای میل پر نیا تصدیقی کوڈ حاصل کریں۔',
+    deleteSendCodeButton: 'تصدیقی کوڈ بھیجیں',
+    deleteCodeLabel: '6 ہندسوں کا تصدیقی کوڈ درج کریں',
+    deleteConfirmWithCodeButton: 'تصدیق کریں اور اکاؤنٹ حذف کریں',
+    deleteCancelButton: 'منسوخ کریں',
     errorInvalidInput: 'براہِ کرم درست ای میل یا تصدیقی کوڈ درج کریں۔',
     errorAuthFailed: 'تصدیق مکمل نہ ہو سکی۔ براہِ کرم کوڈ چیک کریں اور دوبارہ کوشش کریں۔',
     errorNetwork: 'سرور سے رابطہ نہ ہو سکا۔ آپ آف لائن مطالعہ جاری رکھ سکتے ہیں۔',
@@ -282,6 +331,32 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     devicesEmpty: 'لا توجد أجهزة مرتبطة.',
     deviceCurrentBadge: 'هذا الجهاز',
     deviceRevokeButton: 'إلغاء الوصول',
+    accountDeletedTitle: 'تم حذف حسابك نهائياً',
+    accountDeletedBody:
+      'ستُزال جميع بياناتك السحابية خلال 24 ساعة، وتنتهي النسخ الاحتياطية المشفّرة تلقائياً خلال 30 يوماً. تبقى ملاحظاتك وعلاماتك المحلية محفوظة على هذا الجهاز.',
+    accountDeletedDismissButton: 'المتابعة كضيف',
+    exportSectionTitle: 'تصدير بياناتك',
+    exportSectionDesc:
+      'اطلب نسخة من إشاراتك وملاحظاتك وتظليلاتك وقائمة مكتبتك المحفوظة.',
+    exportRequestButton: 'طلب نسخة البيانات',
+    exportRefreshButton: 'تحديث الحالة',
+    exportDownloadButton: 'تنزيل الملف',
+    exportStatusQueued: 'جارٍ تجهيز نسخة بياناتك…',
+    exportStatusReady: 'ملف بياناتك جاهز للتنزيل.',
+    exportStatusFailed: 'تعذر تجهيز ملف البيانات. يرجى المحاولة مجدداً.',
+    exportStatusExpired: 'انتهت صلاحية رابط التنزيل. يرجى تقديم طلب جديد.',
+    exportExpiresPrefix: 'تنتهي الصلاحية في:',
+    deleteSectionTitle: 'حذف الحساب نهائياً',
+    deleteDisclosureBody:
+      'حذف الحساب إجراء دائم لا يمكن التراجع عنه. تُزال جميع بياناتك السحابية خلال 24 ساعة، وتنتهي النسخ الاحتياطية المشفّرة تلقائياً خلال 30 يوماً. تبقى ملاحظاتك وعلاماتك المحلية محفوظة على هذا الجهاز.',
+    deleteConfirmCheckbox: 'أدرك أن هذا الإجراء دائم ولا يمكن التراجع عنه.',
+    deleteAccountButton: 'حذف حسابي',
+    deleteReauthNotice:
+      'لأمان حسابك، يلزم تحقق حديث خلال آخر 5 دقائق. أرسل رمز تحقق جديداً إلى بريدك الإلكتروني لإتمام الحذف.',
+    deleteSendCodeButton: 'إرسال رمز التحقق',
+    deleteCodeLabel: 'أدخل رمز التحقق المكوّن من 6 أرقام',
+    deleteConfirmWithCodeButton: 'تحقق واحذف الحساب نهائياً',
+    deleteCancelButton: 'إلغاء',
     errorInvalidInput: 'يرجى إدخال بريد إلكتروني ورمز تحقق صحيحين.',
     errorAuthFailed: 'تعذّر التحقق. يرجى مراجعة الرمز والمحاولة مجدداً.',
     errorNetwork: 'تعذّر الاتصال بالخادم. يمكنك متابعة القراءة دون اتصال.',
@@ -373,6 +448,32 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     devicesEmpty: 'No connected devices found.',
     deviceCurrentBadge: 'This device',
     deviceRevokeButton: 'Revoke access',
+    accountDeletedTitle: 'Your account has been permanently deleted',
+    accountDeletedBody:
+      'Your live cloud data is removed within 24 hours, and encrypted rolling backups expire automatically within 30 days. Your local notes and bookmarks on this computer remain safe.',
+    accountDeletedDismissButton: 'Continue as guest',
+    exportSectionTitle: 'Export your data',
+    exportSectionDesc:
+      'Download a copy of your bookmarks, notes, highlights, and saved shelf list.',
+    exportRequestButton: 'Request data export',
+    exportRefreshButton: 'Refresh status',
+    exportDownloadButton: 'Download file',
+    exportStatusQueued: 'Preparing your data export…',
+    exportStatusReady: 'Your data export is ready to download.',
+    exportStatusFailed: 'Could not prepare your export. Please try again.',
+    exportStatusExpired: 'This download link has expired. Request a new export.',
+    exportExpiresPrefix: 'Expires at:',
+    deleteSectionTitle: 'Delete account permanently',
+    deleteDisclosureBody:
+      'Account deletion is permanent and cannot be undone. Your live cloud data is removed within 24 hours, and encrypted rolling backups expire within 30 days. Your local notes and bookmarks on this computer will remain safe.',
+    deleteConfirmCheckbox: 'I understand this action is permanent and cannot be undone.',
+    deleteAccountButton: 'Delete my account',
+    deleteReauthNotice:
+      'For your security, a fresh verification within the last 5 minutes is required before deleting your account. Send a new code to your email to confirm.',
+    deleteSendCodeButton: 'Send verification code',
+    deleteCodeLabel: 'Enter 6-digit verification code',
+    deleteConfirmWithCodeButton: 'Verify & delete permanently',
+    deleteCancelButton: 'Cancel',
     errorInvalidInput: 'Please enter a valid email address and verification code.',
     errorAuthFailed: 'Verification failed. Please check your code and try again.',
     errorNetwork: 'Could not reach the server. You can continue reading offline.',

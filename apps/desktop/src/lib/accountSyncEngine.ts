@@ -1,4 +1,5 @@
 import type {
+  AccountExportRecord,
   AuthSession,
   AuthStorageLike,
   DesktopAuthSyncClient,
@@ -21,6 +22,8 @@ export type AccountSyncErrorKind =
   | 'invalidInput'
   | 'authFailed'
   | 'deviceRevoked'
+  | 'accountDeleted'
+  | 'reauthRequired'
   | 'networkError'
   | 'syncFailed';
 
@@ -42,7 +45,13 @@ export interface AccountSyncState {
   lastSyncedAt: string | null;
   lastConflictCount: number;
   deviceRevoked: boolean;
+  accountDeleted: boolean;
   devices: DeviceRecord[];
+  exportRecord: AccountExportRecord | null;
+  exportBusy: boolean;
+  deleteReauthRequired: boolean;
+  deleteReauthOtpSent: boolean;
+  deleteBusy: boolean;
   errorKind: AccountSyncErrorKind;
 }
 
@@ -127,7 +136,13 @@ export class DesktopAccountSyncEngine {
       lastSyncedAt: null,
       lastConflictCount: 0,
       deviceRevoked: false,
+      accountDeleted: false,
       devices: [],
+      exportRecord: null,
+      exportBusy: false,
+      deleteReauthRequired: false,
+      deleteReauthOtpSent: false,
+      deleteBusy: false,
       errorKind: null,
     };
   }
@@ -233,6 +248,7 @@ export class DesktopAccountSyncEngine {
         otpEmail: clean,
         otpCooldownSeconds: res.cooldownSeconds,
         deviceRevoked: false,
+        accountDeleted: false,
       });
       return res.accepted;
     } catch (err) {
@@ -258,6 +274,7 @@ export class DesktopAccountSyncEngine {
         deviceId: session.deviceId,
         otpRequested: false,
         deviceRevoked: false,
+        accountDeleted: false,
         cursor: this.loadCursor(session.userId),
       });
       await this.evaluateGate1AfterAuth(session);
@@ -734,6 +751,119 @@ export class DesktopAccountSyncEngine {
     }
   }
 
+  async requestDataExport(): Promise<AccountExportRecord | null> {
+    if (!this.client.getSession() || this.state.deviceRevoked) {
+      return null;
+    }
+    this.setState({ exportBusy: true, errorKind: null });
+    try {
+      const record = await this.client.createAccountExport();
+      this.setState({ exportBusy: false, exportRecord: record });
+      return record;
+    } catch (err) {
+      this.handleError(err, 'syncFailed');
+      return null;
+    }
+  }
+
+  async refreshDataExportStatus(): Promise<AccountExportRecord | null> {
+    const exportId = this.state.exportRecord?.export_id;
+    if (!this.client.getSession() || this.state.deviceRevoked || !exportId) {
+      return null;
+    }
+    this.setState({ exportBusy: true, errorKind: null });
+    try {
+      const record = await this.client.getAccountExport(exportId);
+      this.setState({ exportBusy: false, exportRecord: record });
+      return record;
+    } catch (err) {
+      this.handleError(err, 'syncFailed');
+      return null;
+    }
+  }
+
+  async deleteAccount(): Promise<'deleted' | 'reauth_required' | 'failed'> {
+    if (!this.client.getSession() || this.state.deviceRevoked) {
+      return 'failed';
+    }
+    this.setState({ deleteBusy: true, errorKind: null });
+    try {
+      await this.client.deleteAccount();
+      this.completeAccountDeletion(false);
+      return 'deleted';
+    } catch (err) {
+      if (getApiErrorCode(err) === 'REAUTH_REQUIRED') {
+        this.setState({
+          deleteBusy: false,
+          deleteReauthRequired: true,
+          deleteReauthOtpSent: false,
+          errorKind: 'reauthRequired',
+        });
+        return 'reauth_required';
+      }
+      this.handleError(err, 'syncFailed');
+      return 'failed';
+    }
+  }
+
+  async requestDeleteReauthCode(): Promise<boolean> {
+    const session = this.client.getSession();
+    if (!session?.email) {
+      return false;
+    }
+    this.setState({ deleteBusy: true, errorKind: null });
+    try {
+      const res = await this.client.requestOtp(session.email);
+      this.setState({
+        deleteBusy: false,
+        deleteReauthRequired: true,
+        deleteReauthOtpSent: res.accepted,
+      });
+      return res.accepted;
+    } catch (err) {
+      this.handleError(err, 'authFailed');
+      return false;
+    }
+  }
+
+  async verifyDeleteReauthAndDelete(otp: string): Promise<boolean> {
+    const session = this.client.getSession();
+    const cleanOtp = otp.trim();
+    if (!session?.email) {
+      return false;
+    }
+    if (cleanOtp.length < 4) {
+      this.setState({ errorKind: 'invalidInput' });
+      return false;
+    }
+    this.setState({ deleteBusy: true, errorKind: null });
+    try {
+      await this.client.verifyOtp(session.email, cleanOtp);
+      await this.client.deleteAccount();
+      this.completeAccountDeletion(false);
+      return true;
+    } catch (err) {
+      this.handleError(err, 'authFailed');
+      return false;
+    }
+  }
+
+  cancelDeleteReauth(): void {
+    this.setState({
+      deleteReauthRequired: false,
+      deleteReauthOtpSent: false,
+      deleteBusy: false,
+      errorKind: this.state.errorKind === 'reauthRequired' ? null : this.state.errorKind,
+    });
+  }
+
+  dismissAccountDeletedNotice(): void {
+    this.setState({
+      accountDeleted: false,
+      errorKind: this.state.errorKind === 'accountDeleted' ? null : this.state.errorKind,
+    });
+  }
+
   async signOut(): Promise<void> {
     this.setState({ busy: true, errorKind: null });
     await this.client.logout();
@@ -745,9 +875,41 @@ export class DesktopAccountSyncEngine {
       deviceId: null,
       otpRequested: false,
       devices: [],
+      exportRecord: null,
+      exportBusy: false,
+      deleteReauthRequired: false,
+      deleteReauthOtpSent: false,
+      deleteBusy: false,
       syncPhase: 'idle',
       deviceRevoked: false,
+      accountDeleted: false,
       errorKind: null,
+    });
+  }
+
+  private completeAccountDeletion(fromRemoteError: boolean): void {
+    // Offline-first: cloud account & tokens are cleared while local notes/bookmarks stay intact.
+    this.client.clearSession();
+    this.setState({
+      busy: false,
+      exportBusy: false,
+      deleteBusy: false,
+      mode: 'guest',
+      email: null,
+      userId: null,
+      deviceId: null,
+      otpRequested: false,
+      otpEmail: '',
+      devices: [],
+      exportRecord: null,
+      deleteReauthRequired: false,
+      deleteReauthOtpSent: false,
+      cursor: null,
+      lastSyncedAt: null,
+      syncPhase: 'idle',
+      deviceRevoked: false,
+      accountDeleted: true,
+      errorKind: fromRemoteError ? 'accountDeleted' : null,
     });
   }
 
@@ -755,12 +917,17 @@ export class DesktopAccountSyncEngine {
     // Fail-closed: auth tokens are cleared and sync is locked, while all local data remains intact.
     this.setState({
       busy: false,
+      exportBusy: false,
+      deleteBusy: false,
       mode: 'guest',
       email: null,
       userId: null,
       deviceId: null,
       otpRequested: false,
       devices: [],
+      exportRecord: null,
+      deleteReauthRequired: false,
+      deleteReauthOtpSent: false,
       syncPhase: 'error',
       deviceRevoked: true,
       errorKind: 'deviceRevoked',
@@ -773,10 +940,26 @@ export class DesktopAccountSyncEngine {
       this.handleDeviceRevoked();
       return;
     }
-    if (code === 'NETWORK_ERROR') {
-      this.setState({ busy: false, syncPhase: 'error', errorKind: 'networkError' });
+    if (code === 'ACCOUNT_DELETED') {
+      this.completeAccountDeletion(true);
       return;
     }
-    this.setState({ busy: false, syncPhase: 'error', errorKind: fallback });
+    if (code === 'NETWORK_ERROR') {
+      this.setState({
+        busy: false,
+        exportBusy: false,
+        deleteBusy: false,
+        syncPhase: 'error',
+        errorKind: 'networkError',
+      });
+      return;
+    }
+    this.setState({
+      busy: false,
+      exportBusy: false,
+      deleteBusy: false,
+      syncPhase: 'error',
+      errorKind: fallback,
+    });
   }
 }

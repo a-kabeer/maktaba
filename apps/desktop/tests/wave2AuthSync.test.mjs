@@ -431,9 +431,191 @@ test('401 DEVICE_REVOKED fails closed, clears tokens, locks sync, and preserves 
   await assert.rejects(() => client.listDevices(), AuthSyncApiError);
 });
 
-test('Wave 2 Urdu and Arabic UI strings avoid technical jargon', () => {
-  const forbidden = ['JWT', 'SQLite', 'HTTP 410', 'RESYNC_REQUIRED', 'cursor', 'snapshot'];
-  for (const locale of ['ur', 'ar']) {
+test('Desktop Account Export queues export (202) and refreshes status to ready with download_url', async () => {
+  const fetchFn = async (url, init = {}) => {
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      return jsonResponse(200, {
+        user_id: 'usr-exp',
+        device_id: 'dev-exp',
+        access_token: 'tok-exp',
+        refresh_token: 'ref-exp',
+        expires_in_sec: 900,
+      });
+    }
+    if (url.endsWith('/api/v1/account/export') && init.method === 'POST') {
+      return jsonResponse(202, {
+        export_id: 'exp-desktop-1',
+        status: 'queued',
+        download_url: null,
+        expires_at: null,
+      });
+    }
+    if (url.endsWith('/api/v1/account/export/exp-desktop-1') && init.method === 'GET') {
+      return jsonResponse(200, {
+        export_id: 'exp-desktop-1',
+        status: 'ready',
+        download_url: 'https://downloads.example.test/exports/exp-desktop-1.zip',
+        expires_at: '2026-12-25T18:00:00Z',
+      });
+    }
+    return jsonResponse(404, {});
+  };
+
+  const storage = createMemoryStorage();
+  const repo = new DesktopLocalRepository({ win: {}, storage });
+  const client = new DesktopAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchFn,
+    storage,
+  });
+  const engine = new DesktopAccountSyncEngine({ client, repo, storage });
+
+  await engine.verifyOtp('export@example.com', '123456');
+
+  const queued = await engine.requestDataExport();
+  assert.equal(queued?.export_id, 'exp-desktop-1');
+  assert.equal(queued?.status, 'queued');
+  assert.equal(engine.getState().exportRecord?.status, 'queued');
+
+  const ready = await engine.refreshDataExportStatus();
+  assert.equal(ready?.status, 'ready');
+  assert.equal(ready?.download_url, 'https://downloads.example.test/exports/exp-desktop-1.zip');
+  assert.equal(engine.getState().exportRecord?.expires_at, '2026-12-25T18:00:00Z');
+});
+
+test('Desktop Account Deletion handles 403 REAUTH_REQUIRED -> fresh OTP -> 204 and preserves local offline data', async () => {
+  let deleteAttempts = 0;
+
+  const fetchFn = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (url.endsWith('/api/v1/auth/otp/request')) {
+      return jsonResponse(202, { accepted: true, cooldown_seconds: 60 });
+    }
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      assert.equal(body.platform, 'desktop');
+      return jsonResponse(200, {
+        user_id: 'usr-del',
+        device_id: 'dev-del',
+        access_token: deleteAttempts > 0 ? 'tok-fresh' : 'tok-stale',
+        refresh_token: 'ref-del',
+        expires_in_sec: 900,
+      });
+    }
+    if (url.endsWith('/api/v1/account') && init.method === 'DELETE') {
+      deleteAttempts += 1;
+      if (deleteAttempts === 1) {
+        return jsonResponse(403, {
+          code: 'REAUTH_REQUIRED',
+          message: 'recent re-authentication required before deleting account',
+        });
+      }
+      assert.equal(init.headers.Authorization, 'Bearer tok-fresh');
+      return jsonResponse(204, null);
+    }
+    return jsonResponse(404, {});
+  };
+
+  const storage = createMemoryStorage();
+  const repo = new DesktopLocalRepository({ win: {}, storage });
+  const client = new DesktopAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchFn,
+    storage,
+  });
+  const engine = new DesktopAccountSyncEngine({ client, repo, storage });
+
+  await engine.verifyOtp('delete@example.com', '111111');
+  await repo.saveNote({
+    id: 'offline-safe-note',
+    bookId: 'sample-ur-002',
+    editionId: 'ed-1',
+    bodyMarkdown: 'مقامی محفوظ تحقیقی نوٹ',
+  });
+
+  const firstAttempt = await engine.deleteAccount();
+  assert.equal(firstAttempt, 'reauth_required');
+  assert.equal(engine.getState().deleteReauthRequired, true);
+  assert.equal(engine.getState().mode, 'authenticatedSynced');
+
+  const sent = await engine.requestDeleteReauthCode();
+  assert.equal(sent, true);
+  assert.equal(engine.getState().deleteReauthOtpSent, true);
+
+  const deleted = await engine.verifyDeleteReauthAndDelete('999888');
+  assert.equal(deleted, true);
+  assert.equal(engine.getState().accountDeleted, true);
+  assert.equal(engine.getState().mode, 'guest');
+  assert.equal(client.getSession(), null);
+
+  // Offline-first guarantee: local desktop notes stay intact after cloud account deletion.
+  const remainingNotes = await repo.listNotes('sample-ur-002');
+  assert.equal(remainingNotes.length, 1);
+  assert.equal(remainingNotes[0].id, 'offline-safe-note');
+});
+
+test('Desktop fails closed on 401 ACCOUNT_DELETED and preserves local offline data', async () => {
+  const fetchFn = async (url) => {
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      return jsonResponse(200, {
+        user_id: 'usr-gone',
+        device_id: 'dev-gone',
+        access_token: 'tok-gone',
+        refresh_token: 'ref-gone',
+        expires_in_sec: 900,
+      });
+    }
+    if (url.includes('/api/v1/sync/')) {
+      return jsonResponse(401, { code: 'ACCOUNT_DELETED', message: 'account has been deleted' });
+    }
+    return jsonResponse(404, {});
+  };
+
+  const storage = createMemoryStorage();
+  const repo = new DesktopLocalRepository({ win: {}, storage });
+  const client = new DesktopAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchFn,
+    storage,
+  });
+  const engine = new DesktopAccountSyncEngine({ client, repo, storage });
+
+  await engine.verifyOtp('gone@example.com', '222333');
+  await repo.saveBookmark({
+    id: 'local-bm-safe',
+    bookId: 'sample-ar-001',
+    editionId: 'ed-1',
+    label: 'محفوظ بک مارک',
+  });
+
+  const syncOk = await engine.syncNow();
+  assert.equal(syncOk, false);
+  assert.equal(engine.getState().accountDeleted, true);
+  assert.equal(engine.getState().mode, 'guest');
+  assert.equal(client.getSession(), null);
+
+  const bookmarks = await repo.listBookmarks('sample-ar-001');
+  assert.equal(bookmarks.length, 1);
+  assert.equal(bookmarks[0].id, 'local-bm-safe');
+});
+
+test('Wave 2 Urdu, Arabic, and English UI strings avoid technical jargon and include 24h/30-day disclosure', () => {
+  const forbidden = [
+    'JWT',
+    'SQLite',
+    'HTTP 410',
+    '401',
+    '403',
+    'HMAC',
+    'API',
+    'HTTP',
+    'RESYNC_REQUIRED',
+    'cursor',
+    'snapshot',
+    'tombstone',
+    'Noto Nastaliq Urdu',
+    'Jameel Noori',
+  ];
+  for (const locale of ['ur', 'ar', 'en']) {
     const strings = getUiStrings(locale);
     for (const [key, value] of Object.entries(strings)) {
       for (const term of forbidden) {
@@ -444,5 +626,7 @@ test('Wave 2 Urdu and Arabic UI strings avoid technical jargon', () => {
         );
       }
     }
+    assert.ok(strings.deleteDisclosureBody.includes('24'), `Missing 24h disclosure in ${locale}`);
+    assert.ok(strings.deleteDisclosureBody.includes('30'), `Missing 30-day disclosure in ${locale}`);
   }
 });
