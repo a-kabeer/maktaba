@@ -6,6 +6,14 @@ import {
   normalizeSyncEntityType,
 } from '../src/lib/authSyncClient.ts';
 import { DesktopAccountSyncEngine } from '../src/lib/accountSyncEngine.ts';
+import {
+  computeRequiredFreeDiskBytes,
+  DESKTOP_CONCURRENCY_K,
+  DESKTOP_OS_SAFETY_MARGIN_BYTES,
+  DesktopCloudShelfRestoreController,
+  formatStorageSize,
+} from '../src/lib/cloudShelfRestore.ts';
+import { getAllCloudShelfUserStrings } from '../src/lib/cloudShelfStrings.ts';
 import { DesktopLocalRepository } from '../src/lib/localPersistence.ts';
 import { getUiStrings } from '../src/lib/uiLocale.ts';
 
@@ -41,6 +49,8 @@ test('normalizeSyncEntityType maps plural client collections to canonical singul
   assert.equal(normalizeSyncEntityType('reading_sessions'), 'reading_session');
   assert.equal(normalizeSyncEntityType('ignored_books'), 'ignored_book');
   assert.equal(normalizeSyncEntityType('reading_progress'), 'reading_progress');
+  assert.equal(normalizeSyncEntityType('library_item'), 'library_item');
+  assert.equal(normalizeSyncEntityType('library_items'), 'library_item');
   assert.throws(() => normalizeSyncEntityType('unknown_entity'));
 });
 
@@ -598,13 +608,203 @@ test('Desktop fails closed on 401 ACCOUNT_DELETED and preserves local offline da
   assert.equal(bookmarks[0].id, 'local-bm-safe');
 });
 
-test('Wave 2 Urdu, Arabic, and English UI strings avoid technical jargon and include 24h/30-day disclosure', () => {
+test('DesktopAccountSyncEngine ingests library_item upserts/deletes from sync pull and clears cloudShelf on signOut', async () => {
+  const mb = 1024 * 1024;
+  let pullCount = 0;
+
+  const fetchFn = async (url) => {
+    if (url.endsWith('/api/v1/auth/otp/verify')) {
+      return jsonResponse(200, {
+        user_id: 'usr-shelf',
+        device_id: 'dev-shelf',
+        access_token: 'tok-shelf',
+        refresh_token: 'ref-shelf',
+        expires_in_sec: 900,
+      });
+    }
+    if (url.includes('/api/v1/sync/pull')) {
+      pullCount += 1;
+      if (pullCount === 1) {
+        return jsonResponse(200, {
+          operations: [
+            {
+              op_id: 'op-shelf-1',
+              entity_type: 'library_item',
+              entity_id: 'b-bukhari',
+              op_type: 'upsert',
+              updated_at: '2026-12-24T18:00:00Z',
+              payload: {
+                book_id: 'b-bukhari',
+                edition_id: 'ed-1',
+                title: 'صحیح البخاری',
+                preferred_format: 'unicode',
+                compressed_bytes: 20 * mb,
+                uncompressed_bytes: 60 * mb,
+                is_unicode: true,
+              },
+            },
+            {
+              op_id: 'op-shelf-2',
+              entity_type: 'library_item',
+              entity_id: 'b-muslim',
+              op_type: 'upsert',
+              updated_at: '2026-12-24T18:01:00Z',
+              payload: {
+                book_id: 'b-muslim',
+                edition_id: 'ed-1',
+                title: 'صحیح مسلم',
+                preferred_format: 'unicode',
+                compressed_bytes: 15 * mb,
+                uncompressed_bytes: 45 * mb,
+                is_unicode: true,
+              },
+            },
+          ],
+          next_cursor: 'cur-shelf-1',
+          has_more: false,
+          server_time_utc: '2026-12-24T18:01:00Z',
+        });
+      }
+      return jsonResponse(200, {
+        operations: [
+          {
+            op_id: 'op-shelf-3',
+            entity_type: 'library_item',
+            entity_id: 'b-muslim',
+            op_type: 'delete',
+            updated_at: '2026-12-24T18:02:00Z',
+            payload: { book_id: 'b-muslim', edition_id: 'ed-1' },
+          },
+        ],
+        next_cursor: 'cur-shelf-2',
+        has_more: false,
+        server_time_utc: '2026-12-24T18:02:00Z',
+      });
+    }
+    if (url.endsWith('/api/v1/auth/logout')) {
+      return jsonResponse(204, null);
+    }
+    return jsonResponse(404, {});
+  };
+
+  const storage = createMemoryStorage();
+  const repo = new DesktopLocalRepository({ win: {}, storage });
+  const client = new DesktopAuthSyncClient({
+    baseUrl: 'https://api.example.test',
+    fetchFn,
+    storage,
+  });
+  const engine = new DesktopAccountSyncEngine({ client, repo, storage });
+
+  await engine.verifyOtp('shelf@example.com', '123456');
+  assert.equal(await engine.syncNow(), true);
+  assert.equal(engine.getState().cloudShelf.length, 2);
+  assert.equal(engine.getState().cloudShelf[0].title, 'صحیح البخاری');
+
+  assert.equal(await engine.syncNow(), true);
+  assert.equal(engine.getState().cloudShelf.length, 1);
+  assert.equal(engine.getState().cloudShelf[0].bookId, 'b-bukhari');
+
+  await engine.signOut();
+  assert.equal(engine.getState().cloudShelf.length, 0);
+});
+
+test('DesktopCloudShelfRestoreController enforces K=4 disk guard (1 GiB margin), Smart Restore fitting, and selective restore', async () => {
+  const mb = 1024 * 1024;
+
+  // Verify exact canonical K=4 formula with 5 items: Top-4 peak costs count, 5th does not.
+  const exactRequired = computeRequiredFreeDiskBytes({
+    items: [
+      { compressedBytes: 10 * mb, uncompressedBytes: 40 * mb, isUnicode: true },
+      { compressedBytes: 10 * mb, uncompressedBytes: 40 * mb, isUnicode: true },
+      { compressedBytes: 10 * mb, uncompressedBytes: 40 * mb, isUnicode: true },
+      { compressedBytes: 10 * mb, uncompressedBytes: 40 * mb, isUnicode: true },
+      { compressedBytes: 5 * mb, uncompressedBytes: 20 * mb, isUnicode: false },
+    ],
+    concurrencyK: DESKTOP_CONCURRENCY_K,
+    indexOverheadAlpha: 0.75,
+    osSafetyMarginBytes: DESKTOP_OS_SAFETY_MARGIN_BYTES,
+  });
+  // base = 180 MB, top-4 peak = 4 * 50 MB = 200 MB, alpha*unicode = 0.75 * 160 MB = 120 MB, margin = 1024 MB -> 1524 MB.
+  assert.equal(exactRequired, (180 + 200 + 120) * mb + DESKTOP_OS_SAFETY_MARGIN_BYTES);
+  assert.equal(formatStorageSize(DESKTOP_OS_SAFETY_MARGIN_BYTES), '1.0 GB');
+
+  const restoredIds = [];
+  const ctrl = new DesktopCloudShelfRestoreController({
+    // 1 GiB OS margin + 250 MB headroom -> fits b-small (~60 MB required over margin), not b-huge (~765 MB over margin).
+    availableFreeDiskBytes: DESKTOP_OS_SAFETY_MARGIN_BYTES + 250 * mb,
+    installedBookKeys: ['b-already::ed-1'],
+    restoreExecutor: async (item) => {
+      restoredIds.push(item.bookId);
+      return true;
+    },
+  });
+
+  ctrl.syncShelfItems([
+    {
+      bookId: 'b-already',
+      editionId: 'ed-1',
+      title: 'موجودہ کتاب',
+      preferredFormat: 'unicode',
+      addedAt: null,
+      compressedBytes: 5 * mb,
+      uncompressedBytes: 20 * mb,
+      isUnicode: true,
+      revision: 1,
+    },
+    {
+      bookId: 'b-small',
+      editionId: 'ed-1',
+      title: 'مختصر سیرت',
+      preferredFormat: 'unicode',
+      addedAt: null,
+      compressedBytes: 5 * mb,
+      uncompressedBytes: 20 * mb,
+      isUnicode: true,
+      revision: 2,
+    },
+    {
+      bookId: 'b-huge',
+      editionId: 'ed-1',
+      title: 'تفسیر کبیر',
+      preferredFormat: 'unicode',
+      addedAt: null,
+      compressedBytes: 120 * mb,
+      uncompressedBytes: 300 * mb,
+      isUnicode: true,
+      revision: 3,
+    },
+  ]);
+
+  // Selecting all missing exceeds available space -> disk guard blocks restore.
+  ctrl.selectAllMissing();
+  assert.equal(ctrl.hasEnoughDiskSpace, false);
+  assert.ok(ctrl.shortfallBytes > 0);
+  assert.equal(await ctrl.restoreSelected(), 0);
+  assert.equal(ctrl.getSnapshot().blockedByDiskGuard, true);
+
+  // Smart Restore automatically fits b-small and skips b-huge.
+  const plan = ctrl.planSmartRestore();
+  assert.deepEqual(plan.selectedKeys, ['b-small::ed-1']);
+  assert.deepEqual(plan.skippedForSpaceKeys, ['b-huge::ed-1']);
+  assert.equal(plan.fitsDiskGuard, true);
+  assert.equal(ctrl.hasEnoughDiskSpace, true);
+
+  const restoredCount = await ctrl.restoreSelected();
+  assert.equal(restoredCount, 1);
+  assert.deepEqual(restoredIds, ['b-small']);
+  assert.equal(ctrl.stateFor('b-small::ed-1'), 'installed');
+  assert.equal(ctrl.getSnapshot().installedCount, 2);
+});
+
+test('Wave 2 Urdu, Arabic, and English UI strings and Cloud Shelf strings avoid technical jargon and include 24h/30-day disclosure', () => {
   const forbidden = [
     'JWT',
     'SQLite',
     'HTTP 410',
     '401',
     '403',
+    '410',
     'HMAC',
     'API',
     'HTTP',
@@ -628,5 +828,15 @@ test('Wave 2 Urdu, Arabic, and English UI strings avoid technical jargon and inc
     }
     assert.ok(strings.deleteDisclosureBody.includes('24'), `Missing 24h disclosure in ${locale}`);
     assert.ok(strings.deleteDisclosureBody.includes('30'), `Missing 30-day disclosure in ${locale}`);
+
+    for (const text of getAllCloudShelfUserStrings(locale)) {
+      for (const term of forbidden) {
+        assert.equal(
+          text.toLowerCase().includes(term.toLowerCase()),
+          false,
+          `CloudShelf ${locale} must not contain technical jargon "${term}" in "${text}"`,
+        );
+      }
+    }
   }
 });
