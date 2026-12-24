@@ -1,5 +1,7 @@
+use serde::{Deserialize, Serialize};
+
 /// Separate Arabic morphology evaluation module (decoupled from core Exact/Broad tokenizers).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MorphologyCandidate {
     pub surface: String,
     pub stripped_stem: String,
