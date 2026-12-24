@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-25 | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -37,36 +37,48 @@ adb install -r build\app\outputs\flutter-apk\app-release.apk
 ```powershell
 cd E:\MaktabatulKabeer
 cargo run --release -p maktaba-ingest -- ingest `
-  --input "<path-to-authorized-unencrypted-export>" `
+  --input "<path-to-authorized-unencrypted-export.json>" `
   --book-id "<book_id>" `
   --edition-id "<edition_id>" `
   --version 1 `
-  --output "services\api\data"
+  --output "services\api\data" `
+  --signing-key-file "<offline-vault>\prod-2026-01.private.hex" `
+  --key-id "prod-2026-01"
 ```
 
 ### Sign-Off Checks
 - `[ ]` Every packed `book.db` passes `PRAGMA quick_check == "ok"` and contains zero SQLite `FTS5` tables.
-- `[ ]` Dual SHA-256 (`zst_sha256` and `db_sha256`) recorded in `manifests/catalog-v1.json`.
-- `[ ]` `is_print_verified: true` set **only** when all 6 AMD-02 provenance conditions (`edition_label`, `publisher_id`, `source_hash`, matching `book_id`/`edition_id`, signed manifest) are satisfied.
-- `[ ]` `maktaba-search` binary rebuilt and verified against the new Tantivy index before cutover.
+- `[ ]` Dual SHA-256 (`zst_sha256` and `db_sha256`) recorded in `manifests/catalog-v1.json` under edition-scoped key `books/{book_id}/{edition_id}/v{version}/book.db.zst`.
+- `[ ]` `is_print_verified: true` set **only** when all AMD-02 provenance conditions (`edition_label`, `publisher_id`, `source_hash`, matching `book_id`/`edition_id`, signed manifest) are satisfied.
+- `[ ]` Verify signed manifest before R2 upload:
+  ```bash
+  cargo run --release -p maktaba-ingest -- verify-manifest \
+    --manifest services/api/data/manifests/catalog-v1.json \
+    --signature services/api/data/manifests/catalog-v1.sig \
+    --pubkey-file /secure-offline/prod-2026-01.public.json \
+    --min-version 0
+  ```
 
 ---
 
 ## 3. `O-03` & `O-04` — Oracle Cloud A1 (`Caddy` TLS) + Cloudflare R2 Provisioning
 
-Production Compose, Caddyfile, and environment templates live in `infra/prod/`:
+Production Compose, Caddyfile, preflight validator, and environment templates live in `infra/prod/`:
 - `infra/prod/docker-compose.prod.yml`
 - `infra/prod/Caddyfile`
 - `infra/prod/.env.prod.example`
+- `infra/prod/scripts/preflight_cutover.sh`
+- `services/api/Dockerfile` (multi-stage build bundling Go `maktaba-api`, `sqlite3`, and Rust Tantivy `maktaba-search`)
 
 ### Provisioning Steps
 1. **Oracle Cloud Always Free A1 (ARM64, 2 OCPU / 12 GB RAM):**
    - Open ports `80/tcp` and `443/tcp` (and `443/udp` for HTTP/3); keep PostgreSQL `5432` strictly internal to Docker network.
    - Copy `infra/prod/.env.prod.example` → `infra/prod/.env.prod` and populate real secrets (`chmod 600 infra/prod/.env.prod`).
-   - Run:
+   - Validate environment, deploy, and run live cutover smoke checks:
      ```bash
+     ./infra/prod/scripts/preflight_cutover.sh check-env infra/prod/.env.prod
      docker compose -f infra/prod/docker-compose.prod.yml --env-file infra/prod/.env.prod up -d --build
-     curl -fsS https://<API_DOMAIN>/health
+     ./infra/prod/scripts/preflight_cutover.sh smoke "https://<API_DOMAIN>" "https://<CDN_DOMAIN>/books/<book_id>/<edition_id>/v1/book.db.zst"
      ```
 2. **Cloudflare R2 (`O-04`):**
    - Create immutable artifact bucket (`maktabatul-kabeer-books`) with key layout `books/{book_id}/{edition_id}/v{version}/{book.db.zst|book.pdf}` and `Cache-Control: public, max-age=31536000, immutable`.
@@ -96,7 +108,12 @@ set -a && source infra/prod/.env.prod && set +a
 
 ## 5. `O-06` — Production Ed25519 Signing Keys & Secret Rotation
 
-- `[ ]` Generate offline production Ed25519 manifest signing keypair on an air-gapped machine; store private key in offline hardware/vault backup (never on the API server).
-- `[ ]` Embed production public key + `kid` in client trust bundles (`apps/mobile`, `apps/desktop`, `apps/web`).
-- `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
-- `[ ]` Verify key rollover (`kid` overlap window) and revocation list (`revoked_key_ids`) fail-closed behavior before `O-07` store submission.
+- `[ ]` Generate offline production Ed25519 manifest signing keypair on an air-gapped machine (store `.private.hex` in offline hardware/vault backup — never on the API server):
+  ```bash
+  cargo run --release -p maktaba-ingest -- keygen \
+    --key-id prod-2026-01 \
+    --out-dir /secure-offline/keys
+  ```
+- `[ ]` Embed production public key (`prod-2026-01.public.json`) + `kid` in client trust bundles (`apps/mobile`, `apps/desktop`, `apps/web`).
+- `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY_B64` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
+- `[ ]` Verify key rollover (`kid` overlap window) and revocation list (`--revoked-key-id`) fail-closed behavior before `O-07` store submission.
