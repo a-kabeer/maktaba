@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Master Progress Tracker (A-to-Z)
 
-Last updated: 2026-12-23 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
+Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
 
 > **Rule:** Update this file whenever a task or milestone is completed. Keep rows deliverable-level (concise, scannable, linked to commits/docs).
 > **Active SSOT:** `docs/ADR-001_v1.3_unified.md` + root `docs/*.md` (`docs/archive/` holds superseded historical records only; legacy `stage2/` removed).
@@ -41,6 +41,11 @@ Last updated: 2026-12-23 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | **Rust Workspace** | `cargo test --workspace --no-fail-fast` | **8/8 tests PASS** (`crypto-jcs`: 2, `maktaba-ingest`: 3 after aligning `t007_t008` test with strict monotonic anti-rollback, `tantivy-index`: 3) |
 | **Go API** | `GOCACHE=target/go-cache go test -count=1 ./...` + `go vet ./...` (`services/api`) | **6/6 packages PASS** (`cmd/api`, `auth`, `config`, `crypto`, `storage`, `sync`); `go vet` PASS |
 | **GitHub Actions CI (PR #1)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51397328603`, HEAD `8847813`, squash-merged to `main` as `1b81e23`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)` with `flutter analyze --no-pub` + `flutter test --no-pub` including `M-06/M-07` widget test, `Desktop (Vite + React)`, `API / OpenAPI Contract Conformance`, `Rust Workspace`) |
+
+## Verification Addendum (2026-12-24)
+| Suite / Check | Command or Evidence | Live Result |
+| :--- | :--- | :--- |
+| **GitHub Actions CI (PR #2)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51478599333`, HEAD `21cb7c5`, squash-merged to `main` as `26b57fe`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)` with `flutter analyze --no-pub` 0 issues + `flutter test --no-pub` **41/41 tests PASS** including `M-02` zero-jargon locale tests, `Desktop (Vite + React)`, `API / OpenAPI Contract Conformance`, `Rust Workspace`) |
 
 ---
 
@@ -89,7 +94,7 @@ Last updated: 2026-12-23 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | W-03 | Web full AMD-02 provenance and signed-manifest verification | ⬜ Pending | Zod envelope shape aligned and badge now fails closed; cryptographic trust-bundle + six-condition verification still absent |
 | M-01 | Mobile 4-tab RTL shell (`apps/mobile` — Riverpod, `go_router`, `pdfrx`, `sqlite3`) | ✅ Unit-Verified | `flutter analyze` clean, `32/32` tests passing |
 | W1-01 | Wave 1 `F-101`–`F-105` (Catalog, Signed Manifest, AMD-02, Download Manager, Removal) | ✅ Unit-Verified | `wave1_f101_f105_test.dart`: `13/13` pass; fixtures now include current catalog metadata and edition-scoped paths |
-| M-02 | Mobile zero-jargon Urdu UI copy pass | 🏗️ Scaffolded | Localized main navigation, exact/broad search, search errors, and common settings labels in Urdu/Arabic/English; full Flutter suite/analyzer pass; remaining screens need review |
+| M-02 | Mobile zero-jargon Urdu UI copy pass | ✅ Unit-Verified | Localized Library, Search, Reader, and Notes/Settings screens in Urdu/Arabic/English with zero technical jargon; `flutter analyze` clean (0 issues) and `41/41` Flutter tests passing in CI (PR #2 merged `26b57fe`) |
 | M-03 | Physical Android device QA (APK, Nastaliq, `pdfrx` scroll) | ⬜ Pending | Run on real Android device/emulator |
 | M-04 | Bundle and register all four offline fonts in Flutter | 🏗️ Scaffolded | TTF assets verified, pubspec registered, and packaged in `app-debug.apk`; physical Android device rendering QA remains |
 | M-05 | Replace preview search adapter with generated `flutter_rust_bridge` binding | 🏗️ Scaffolded | Generated FRB 2.13.0 Dart/Rust bindings; Dart analysis clean (`0 issues`), `40/40` Flutter tests pass, `8/8` Rust tests pass, host FFI smoke passes, and `app-debug.apk` (`arm64-v8a`) bundles `lib/arm64-v8a/libnative_bridge.so` (`4.91 MB`); physical Android/iOS device verification remains |
