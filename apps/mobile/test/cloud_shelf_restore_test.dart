@@ -167,8 +167,8 @@ void main() {
     () async {
       final restoredIds = <String>[];
       final ctrl = CloudShelfRestoreController(
-        // 500 MB OS safety margin + room for ~180 MB of books (not all 3).
-        availableFreeDiskBytes: 680 * mb,
+        // 500 MB OS safety margin + room for b-small (~55 MB total overhead), not b-huge.
+        availableFreeDiskBytes: 750 * mb,
         installedBookKeys: const {'b-already::ed-1'},
         restoreExecutor: (item) async {
           restoredIds.add(item.bookId);
@@ -181,24 +181,24 @@ void main() {
         CloudShelfItem(
           bookId: 'b-already',
           title: 'موجودہ کتاب',
-          compressedBytes: 10 * mb,
+          compressedBytes: 5 * mb,
           uncompressedBytes: 20 * mb,
         ),
         CloudShelfItem(
           bookId: 'b-small',
           title: 'مختصر کتاب',
-          compressedBytes: 10 * mb,
-          uncompressedBytes: 40 * mb,
+          compressedBytes: 5 * mb,
+          uncompressedBytes: 20 * mb,
         ),
         CloudShelfItem(
           bookId: 'b-huge',
           title: 'بڑی کتاب',
-          compressedBytes: 80 * mb,
+          compressedBytes: 90 * mb,
           uncompressedBytes: 300 * mb,
         ),
       ]);
 
-      // Selecting all missing exceeds 680 MB due to 500 MB OS margin + K=2 overhead.
+      // Selecting all missing exceeds 750 MB due to 500 MB OS margin + K=2 overhead.
       ctrl.selectAllMissing();
       expect(ctrl.hasEnoughDiskSpace, isFalse);
       expect(ctrl.shortfallBytes, greaterThan(0));
@@ -249,7 +249,7 @@ void main() {
       }
 
       final restoreCtrl = CloudShelfRestoreController(
-        availableFreeDiskBytes: 680 * mb,
+        availableFreeDiskBytes: 750 * mb,
         restoreExecutor: (_) async => true,
       );
       addTearDown(restoreCtrl.dispose);
@@ -258,8 +258,8 @@ void main() {
         CloudShelfItem(
           bookId: 'b-small',
           title: 'مختصر سیرت',
-          compressedBytes: 10 * mb,
-          uncompressedBytes: 40 * mb,
+          compressedBytes: 5 * mb,
+          uncompressedBytes: 20 * mb,
         ),
         CloudShelfItem(
           bookId: 'b-huge',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maktabatul_kabeer/app/app_providers.dart';
-import 'package:maktabatul_kabeer/core/i18n/app_localizations.dart';
 import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/theme/theme_tokens.g.dart';
 import 'package:maktabatul_kabeer/features/shelf/cloud_shelf_restore_controller.dart';
@@ -235,7 +234,7 @@ class _CloudShelfPanelState extends ConsumerState<CloudShelfPanel> {
                             _controller.isRestoring ||
                                 _controller.missingItems.isEmpty
                             ? null
-                            : _controller.planSmartRestore,
+                            : () => _controller.planSmartRestore(),
                         child: Text(strings.smartRestoreLabel),
                       ),
                       if (_controller.missingItems.isNotEmpty)
@@ -259,7 +258,9 @@ class _CloudShelfPanelState extends ConsumerState<CloudShelfPanel> {
                           key: const Key('cloud_shelf_restore_button'),
                           onPressed: (!hasSelection || !diskOk)
                               ? null
-                              : _controller.restoreSelected,
+                              : () {
+                                  _controller.restoreSelected();
+                                },
                           child: Text(strings.restoreSelectedLabel),
                         )
                       else
@@ -299,7 +300,7 @@ class _CloudShelfPanelState extends ConsumerState<CloudShelfPanel> {
       onChanged: (isInstalled || _controller.isRestoring)
           ? null
           : (_) => _controller.toggleSelection(item.key),
-      title: Text(bidiIsolate(item.displayTitle)),
+      title: Text('\u2068${item.displayTitle}\u2069'),
       subtitle: Text(
         sizeBytes > 0
             ? '${_statusLabel(itemState, strings)} • ${formatStorageSize(sizeBytes)}'
