@@ -9,10 +9,11 @@ import 'package:maktabatul_kabeer/core/theme/app_theme.dart';
 import 'package:maktabatul_kabeer/core/theme/theme_tokens.g.dart';
 import 'package:maktabatul_kabeer/features/account/account_lifecycle_strings.dart';
 import 'package:maktabatul_kabeer/features/account/account_sync_controller.dart';
+import 'package:maktabatul_kabeer/features/shelf/cloud_shelf_panel.dart';
 
-/// Urdu-first RTL Account, Sync (`push`/`pull`/`410`), Devices, Gate 1
-/// Guest-to-Account Migration, Account Data Export, and Permanent Account
-/// Deletion UI panel.
+/// Urdu-first RTL Account, Sync (`push`/`pull`/`410`), Cloud Shelf (`میری الماری`),
+/// Devices, Gate 1 Guest-to-Account Migration, Account Data Export, and
+/// Permanent Account Deletion UI panel.
 class AccountSyncPanel extends ConsumerStatefulWidget {
   const AccountSyncPanel({
     super.key,
@@ -189,6 +190,10 @@ class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
                 palette,
                 numeralStyle,
               ),
+              if (!ctrl.deviceRevoked) ...[
+                const SizedBox(height: 12),
+                CloudShelfPanel(items: ctrl.cloudShelf),
+              ],
               const SizedBox(height: 12),
               _buildDevicesCard(context, ctrl, l10n, palette),
               const SizedBox(height: 12),
