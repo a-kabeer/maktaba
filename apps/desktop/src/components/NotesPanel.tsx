@@ -123,7 +123,8 @@ export function NotesPanel({
         }}
       >
         <textarea
-          dir="auto"
+          dir="rtl"
+          lang="ur"
           aria-label="تحقیقی نوٹ لکھیں"
           placeholder="اس کتاب کے بارے میں اپنا نوٹ لکھیں…"
           value={draftBody}
@@ -137,8 +138,11 @@ export function NotesPanel({
             padding: 8,
             backgroundColor,
             color: textColor,
-            fontFamily: '"Noto Sans Arabic", "Inter", sans-serif',
-            fontSize: 13,
+            fontFamily: 'var(--font-ui)',
+            fontSize: 13.5,
+            lineHeight: 1.7,
+            textAlign: 'right',
+            unicodeBidi: 'plaintext',
             boxSizing: 'border-box',
           }}
         />
@@ -190,6 +194,7 @@ export function NotesPanel({
             >
               <button
                 type="button"
+                dir="rtl"
                 onClick={() => {
                   setEditingNoteId(note.id);
                   setDraftBody(note.body_markdown);
@@ -199,10 +204,13 @@ export function NotesPanel({
                   border: 'none',
                   padding: 0,
                   margin: 0,
-                  textAlign: 'start',
+                  textAlign: 'right',
+                  unicodeBidi: 'plaintext',
+                  whiteSpace: 'pre-wrap',
                   color: textColor,
-                  fontFamily: '"Noto Sans Arabic", sans-serif',
+                  fontFamily: 'var(--font-ui)',
                   fontSize: 13,
+                  lineHeight: 1.65,
                   cursor: 'pointer',
                   flex: 1,
                 }}

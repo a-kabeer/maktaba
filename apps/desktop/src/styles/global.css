@@ -1,40 +1,40 @@
-/* Local SIL OFL 1.1 @font-face declarations (zero external CDNs, zero Noto Nastaliq Urdu).
- * Place the font binaries inside public/fonts/ using these exact filenames.
- */
+/* Local SIL OFL 1.1 @font-face declarations (zero external CDNs, bundled locally in public/fonts/). */
+:root {
+  --font-ui: 'Noto Sans Arabic', 'Inter', sans-serif;
+  --font-urdu-body: 'Mehr Nastaliq Web', 'Noto Sans Arabic', serif;
+  --font-arabic-body: 'Amiri', 'Noto Sans Arabic', serif;
+}
+
 @font-face {
   font-family: 'Mehr Nastaliq Web';
-  src: url('/fonts/MehrNastaliqWeb.woff2') format('woff2'),
-       url('/fonts/MehrNastaliqWeb.ttf') format('truetype');
+  src: url('/fonts/MehrNastaliqWeb.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
   font-family: 'Amiri';
-  src: url('/fonts/Amiri-Regular.woff2') format('woff2'),
-       url('/fonts/Amiri-Regular.ttf') format('truetype');
+  src: url('/fonts/Amiri-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
   font-family: 'Noto Sans Arabic';
-  src: url('/fonts/NotoSansArabic-Regular.woff2') format('woff2'),
-       url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');
+  src: url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
   font-family: 'Inter';
-  src: url('/fonts/Inter-Regular.woff2') format('woff2'),
-       url('/fonts/Inter-Regular.ttf') format('truetype');
+  src: url('/fonts/Inter-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 html,
@@ -46,6 +46,52 @@ body,
   height: 100%;
   overflow: hidden;
   box-sizing: border-box;
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Ensure Dockview tabs and chrome inherit the Urdu UI font instead of OS fallback */
+.dv-dockview,
+.dv-tab,
+.dv-default-tab,
+.dv-default-tab-content,
+.reader-ui {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* Reader-scoped content typography (never leaks onto UI chrome inheriting <html lang="ur">) */
+.reader-content[lang='ur'],
+.reader-content [lang='ur'] {
+  font-family: var(--font-urdu-body);
+  font-size: 20px;
+  line-height: 2.15;
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "rlig" 1, "calt" 1, "mark" 1, "mkmk" 1;
+}
+
+.reader-content[lang='ar'],
+.reader-content [lang='ar'] {
+  font-family: var(--font-arabic-body);
+  font-size: 20px;
+  line-height: 1.8;
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "rlig" 1, "calt" 1, "mark" 1, "mkmk" 1;
+}
+
+.reader-content[lang='en'],
+.reader-content [lang='en'] {
+  font-family: 'Inter', sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.reader-meta {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 *,
