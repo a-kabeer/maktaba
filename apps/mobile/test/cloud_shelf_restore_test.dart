@@ -294,6 +294,9 @@ void main() {
       expect(find.byKey(const Key('cloud_shelf_item_b-huge')), findsOneWidget);
 
       // Select all -> triggers low-space warning banner and disables restore button.
+      await tester.ensureVisible(
+        find.byKey(const Key('cloud_shelf_select_all_button')),
+      );
       await tester.tap(find.byKey(const Key('cloud_shelf_select_all_button')));
       await tester.pumpAndSettle();
       expect(
@@ -302,6 +305,9 @@ void main() {
       );
 
       // Smart select -> trims to b-small and enables restore.
+      await tester.ensureVisible(
+        find.byKey(const Key('cloud_shelf_smart_select_button')),
+      );
       await tester.tap(find.byKey(const Key('cloud_shelf_smart_select_button')));
       await tester.pumpAndSettle();
       expect(
@@ -314,6 +320,9 @@ void main() {
       );
 
       // Restore selected -> succeeds and marks 1/2 installed.
+      await tester.ensureVisible(
+        find.byKey(const Key('cloud_shelf_restore_button')),
+      );
       await tester.tap(find.byKey(const Key('cloud_shelf_restore_button')));
       await tester.pumpAndSettle();
       expect(

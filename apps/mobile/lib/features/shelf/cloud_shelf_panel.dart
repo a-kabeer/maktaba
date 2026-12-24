@@ -39,7 +39,7 @@ class _CloudShelfPanelState extends ConsumerState<CloudShelfPanel> {
         availableFreeDiskBytes: widget.availableFreeDiskBytes,
       );
     }
-    _controller.syncShelfItems(widget.items);
+    _controller.syncShelfItems(widget.items, notify: false);
   }
 
   @override
@@ -50,7 +50,7 @@ class _CloudShelfPanelState extends ConsumerState<CloudShelfPanel> {
         availableFreeDiskBytes: widget.availableFreeDiskBytes,
       );
     }
-    _controller.syncShelfItems(widget.items);
+    _controller.syncShelfItems(widget.items, notify: false);
   }
 
   @override

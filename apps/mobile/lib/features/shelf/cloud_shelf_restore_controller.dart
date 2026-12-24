@@ -166,6 +166,7 @@ class CloudShelfRestoreController extends ChangeNotifier {
   void syncShelfItems(
     List<CloudShelfItem> shelfItems, {
     Set<String>? installedKeysOverride,
+    bool notify = true,
   }) {
     _items = List.unmodifiable(shelfItems);
     if (installedKeysOverride != null) {
@@ -177,7 +178,9 @@ class CloudShelfRestoreController extends ChangeNotifier {
     _selectedKeys.removeWhere(
       (k) => !validKeys.contains(k) || _installedKeys.contains(k),
     );
-    notifyListeners();
+    if (notify) {
+      notifyListeners();
+    }
   }
 
   void toggleSelection(String key) {
