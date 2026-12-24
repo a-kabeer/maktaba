@@ -7,6 +7,7 @@ import 'package:maktabatul_kabeer/core/auth/auth_sync_api_client.dart';
 import 'package:maktabatul_kabeer/core/migration/guest_migration_executor.dart';
 import 'package:maktabatul_kabeer/core/storage/local_user_db.dart';
 import 'package:maktabatul_kabeer/core/sync/sync_client.dart';
+import 'package:maktabatul_kabeer/features/shelf/cloud_shelf_restore_controller.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// High-level sync lifecycle phase surfaced to the Mobile account/sync UI.
@@ -49,7 +50,8 @@ typedef MigrationWorkspaceOpener =
 /// Coordinates Mobile OTP authentication, Gate 1 (`F-115`) crash-safe guest
 /// migration, delta sync (`push`/`pull`), `410 RESYNC_REQUIRED` snapshot
 /// recovery, `401 DEVICE_REVOKED` / `401 ACCOUNT_DELETED` fail-closed handling,
-/// Account Data Export, and Permanent Account Deletion.
+/// Cloud Shelf (`میری الماری`), Account Data Export, and Permanent Account
+/// Deletion.
 class AccountSyncController extends ChangeNotifier {
   AccountSyncController({
     required this.apiClient,
@@ -142,6 +144,9 @@ class AccountSyncController extends ChangeNotifier {
   List<DeviceSummary> _devices = const [];
   List<DeviceSummary> get devices => _devices;
 
+  final Map<String, CloudShelfItem> _cloudShelf = <String, CloudShelfItem>{};
+  List<CloudShelfItem> get cloudShelf => List.unmodifiable(_cloudShelf.values);
+
   String? _errorCode;
   String? get errorCode => _errorCode;
 
@@ -156,6 +161,18 @@ class AccountSyncController extends ChangeNotifier {
       _mode == AccountSyncMode.authenticatedLocalOnly &&
       !_migrationDeferredByUser &&
       (_hasUnmigratedGuestData || _hasInterruptedMigrationRun);
+
+  /// Upserts a book into the in-memory synced Cloud Shelf (`میری الماری`).
+  void upsertCloudShelfItem(CloudShelfItem item) {
+    _cloudShelf[item.key] = item;
+    notifyListeners();
+  }
+
+  /// Removes a book from the in-memory synced Cloud Shelf (`میری الماری`).
+  void removeCloudShelfItem(String bookId, {String editionId = 'ed-1'}) {
+    _cloudShelf.remove('$bookId::$editionId');
+    notifyListeners();
+  }
 
   static String _generateRandomUuid() {
     final random = Random.secure();
@@ -661,8 +678,6 @@ class AccountSyncController extends ChangeNotifier {
 
   /// Permanently deletes the cloud account (`DELETE /api/v1/account`) while
   /// preserving all local SQLite notes/bookmarks/highlights on this device.
-  /// Returns [AccountDeleteOutcome.reauthRequired] when the server responds
-  /// with `403 REAUTH_REQUIRED` (JWT older than 5 minutes).
   Future<AccountDeleteOutcome> deleteAccount() async {
     if (!isAuthenticated || _deviceRevoked) {
       return AccountDeleteOutcome.failed;
@@ -808,6 +823,7 @@ class AccountSyncController extends ChangeNotifier {
       _pendingEmail = null;
       _deviceRevoked = false;
       _devices = const [];
+      _cloudShelf.clear();
       _exportRecord = null;
       _deleteReauthRequired = false;
       _deleteReauthOtpSent = false;
@@ -831,6 +847,7 @@ class AccountSyncController extends ChangeNotifier {
     _pendingEmail = null;
     _deviceRevoked = false;
     _devices = const [];
+    _cloudShelf.clear();
     _exportRecord = null;
     _deleteReauthRequired = false;
     _deleteReauthOtpSent = false;
@@ -1016,6 +1033,39 @@ class AccountSyncController extends ChangeNotifier {
     final normalized = normalizeSyncEntityType(entityType);
     final owner = ownerOverride ?? _userId;
     final now = _nowIso();
+
+    if (normalized == 'library_item') {
+      final bookId = (payload['book_id'] as String?)?.trim();
+      final effectiveBookId =
+          (bookId != null && bookId.isNotEmpty) ? bookId : entityId;
+      final editionId = (payload['edition_id'] as String?)?.trim();
+      final effectiveEditionId =
+          (editionId != null && editionId.isNotEmpty) ? editionId : 'ed-1';
+      final key = '$effectiveBookId::$effectiveEditionId';
+
+      if (operation == 'delete' || payload['deleted_at'] != null) {
+        _cloudShelf.remove(key);
+        return;
+      }
+
+      final rawFmt = (payload['preferred_format'] as String?) ?? 'unicode';
+      final preferredFormat =
+          (rawFmt == 'pdf' || rawFmt == 'both') ? rawFmt : 'unicode';
+      _cloudShelf[key] = CloudShelfItem(
+        bookId: effectiveBookId,
+        editionId: effectiveEditionId,
+        title: payload['title'] as String?,
+        preferredFormat: preferredFormat,
+        addedAt: payload['added_at'] as String?,
+        compressedBytes:
+            (payload['compressed_bytes'] as num?)?.toInt() ?? 0,
+        uncompressedBytes:
+            (payload['uncompressed_bytes'] as num?)?.toInt() ?? 0,
+        isUnicode: (payload['is_unicode'] as bool?) ?? (preferredFormat != 'pdf'),
+        revision: revision,
+      );
+      return;
+    }
 
     if (operation == 'delete') {
       switch (normalized) {
