@@ -46,6 +46,7 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | Suite / Check | Command or Evidence | Live Result |
 | :--- | :--- | :--- |
 | **GitHub Actions CI (PR #2)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51478599333`, HEAD `21cb7c5`, squash-merged to `main` as `26b57fe`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)` with `flutter analyze --no-pub` 0 issues + `flutter test --no-pub` **41/41 tests PASS** including `M-02` zero-jargon locale tests, `Desktop (Vite + React)`, `API / OpenAPI Contract Conformance`, `Rust Workspace`) |
+| **GitHub Actions CI (PR #23)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51483019142`, HEAD `4a28cdc`, squash-merged to `main` as `5badeea`) | **8/8 jobs PASS** (`Compliance Guardrails`, `Go API`, `Web (Next.js)`, `PostgreSQL DDL Conformance`, `Mobile (Flutter)`, `Desktop (Vite + React)` with `D-04` Ed25519 JCS + 6-condition AMD-02 verification, `API / OpenAPI Contract Conformance`, `Rust Workspace`; `W-03` Web build PASS) |
 
 ---
 
@@ -88,10 +89,10 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | D-01 | Desktop scaffold (`apps/desktop` — Tauri 2, Dockview, TanStack Table, TipTap, **PDF.js**) | ✅ Unit-Verified | `npm run build` passing |
 | D-02 | Desktop interactive catalog search, Reader click & `حوالہ` copy | ✅ Unit-Verified | `AMD-02` badge guardrail enforced |
 | D-03 | Desktop zero-jargon Urdu UI copy & wider table columns | ✅ Unit-Verified | `c410064` |
-| D-04 | Desktop full AMD-02 provenance and signed-manifest verification | ⬜ Pending | Zod envelope shape aligned and badge now fails closed; cryptographic trust-bundle + six-condition verification still absent |
+| D-04 | Desktop full AMD-02 provenance and signed-manifest verification | ✅ Unit-Verified | RFC 8785 JCS + Web Crypto Ed25519 trust-bundle, revocation, expiry, anti-rollback & 6-condition fail-closed AMD-02 verification wired in `apps/desktop` (PR #23 merged `5badeea`) |
 | W-01 | Web scaffold (`apps/web` — Next.js 15 App Router) | ✅ Unit-Verified | `npm run build` passing |
 | W-02 | Web zero-jargon Urdu UI copy pass | ✅ Unit-Verified | `a2b7465` |
-| W-03 | Web full AMD-02 provenance and signed-manifest verification | ⬜ Pending | Zod envelope shape aligned and badge now fails closed; cryptographic trust-bundle + six-condition verification still absent |
+| W-03 | Web full AMD-02 provenance and signed-manifest verification | ✅ Unit-Verified | RFC 8785 JCS + Web Crypto Ed25519 trust-bundle, revocation, expiry, anti-rollback & 6-condition fail-closed AMD-02 verification wired in `apps/web` (PR #23 merged `5badeea`) |
 | M-01 | Mobile 4-tab RTL shell (`apps/mobile` — Riverpod, `go_router`, `pdfrx`, `sqlite3`) | ✅ Unit-Verified | `flutter analyze` clean, `32/32` tests passing |
 | W1-01 | Wave 1 `F-101`–`F-105` (Catalog, Signed Manifest, AMD-02, Download Manager, Removal) | ✅ Unit-Verified | `wave1_f101_f105_test.dart`: `13/13` pass; fixtures now include current catalog metadata and edition-scoped paths |
 | M-02 | Mobile zero-jargon Urdu UI copy pass | ✅ Unit-Verified | Localized Library, Search, Reader, and Notes/Settings screens in Urdu/Arabic/English with zero technical jargon; `flutter analyze` clean (0 issues) and `41/41` Flutter tests passing in CI (PR #2 merged `26b57fe`) |
