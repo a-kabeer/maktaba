@@ -41,7 +41,7 @@ const (
 
 type IncomingChange struct {
 	ChangeID        string
-	EntityType      string // notes | bookmarks | highlights | research_workspaces | workspace_items | reading_progress | search_scopes | reading_sessions | ignored_books | user_library_items
+	EntityType      string // OpenAPI SyncEntityType (singular) or legacy plural table names
 	EntityID        string
 	Operation       ChangeOp
 	BaseRevision    int64
@@ -79,6 +79,13 @@ type SyncChangeRecord struct {
 	Operation        ChangeOp
 	PayloadJSON      string
 	ServerReceivedAt time.Time
+}
+
+type SnapshotItem struct {
+	EntityType  string
+	EntityID    string
+	Revision    int64
+	PayloadJSON string
 }
 
 type storedEntity struct {
@@ -139,6 +146,30 @@ func (e *Engine) RevokeDevice(userID, deviceID string) {
 	us.revokedDevices[deviceID] = true
 }
 
+func (e *Engine) IsDeviceRevoked(userID, deviceID string) bool {
+	us := e.getOrCreateUser(userID)
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	return us.revokedDevices[deviceID]
+}
+
+func (e *Engine) MinAvailableRevision(userID string) int64 {
+	us := e.getOrCreateUser(userID)
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	return us.minAvailableRevision
+}
+
+func (e *Engine) CurrentRevision(userID, deviceID string) (int64, error) {
+	us := e.getOrCreateUser(userID)
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.revokedDevices[deviceID] {
+		return 0, ErrDeviceRevoked
+	}
+	return us.currentRevision, nil
+}
+
 func (e *Engine) PruneBefore(userID string, minAvailableRevision int64) {
 	us := e.getOrCreateUser(userID)
 	us.mu.Lock()
@@ -153,6 +184,11 @@ func (e *Engine) PruneBefore(userID string, minAvailableRevision int64) {
 		}
 	}
 	us.changes = kept
+}
+
+func isConflictCopyEntity(entityType string) bool {
+	return entityType == "notes" || entityType == "research_workspaces" ||
+		entityType == "note" || entityType == "workspace"
 }
 
 // Push serializes all mutations for a single user (mirroring `SELECT ... FOR UPDATE`).
@@ -183,7 +219,7 @@ func (e *Engine) Push(userID, deviceID string, batch []IncomingChange) (PushResu
 		cur, hasExisting := us.entities[key]
 
 		// Non-destructive conflict copy check for notes & research_workspaces.
-		if (ch.EntityType == "notes" || ch.EntityType == "research_workspaces") &&
+		if isConflictCopyEntity(ch.EntityType) &&
 			hasExisting &&
 			ch.Operation == OpUpsert &&
 			ch.BaseRevision < cur.Revision &&
@@ -258,4 +294,54 @@ func (e *Engine) Pull(userID, deviceID string, cursor int64, limit int) ([]SyncC
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Revision < out[j].Revision })
 	return out, us.currentRevision, nil
+}
+
+// SnapshotPage returns keyset-paginated non-deleted entities for `entityType` at or below
+// `snapshotRevision`, ordered lexicographically by `EntityID > afterID`.
+func (e *Engine) SnapshotPage(
+	userID, deviceID string,
+	snapshotRevision int64,
+	entityType, afterID string,
+	limit int,
+) ([]SnapshotItem, string, bool, error) {
+	us := e.getOrCreateUser(userID)
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.revokedDevices[deviceID] {
+		return nil, "", false, ErrDeviceRevoked
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 500 {
+		limit = 500
+	}
+
+	var matched []SnapshotItem
+	for _, ent := range us.entities {
+		if ent.Deleted || ent.EntityType != entityType || ent.Revision > snapshotRevision {
+			continue
+		}
+		if afterID != "" && ent.EntityID <= afterID {
+			continue
+		}
+		matched = append(matched, SnapshotItem{
+			EntityType:  ent.EntityType,
+			EntityID:    ent.EntityID,
+			Revision:    ent.Revision,
+			PayloadJSON: ent.Payload,
+		})
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].EntityID < matched[j].EntityID })
+
+	hasMore := len(matched) > limit
+	if hasMore {
+		matched = matched[:limit]
+	}
+	nextAfterID := ""
+	if len(matched) > 0 {
+		nextAfterID = matched[len(matched)-1].EntityID
+	}
+	return matched, nextAfterID, hasMore, nil
 }
