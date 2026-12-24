@@ -242,8 +242,9 @@ function LibraryPanel() {
       {filteredRows.length > 0 && (
         <CatalogTable
           rows={filteredRows}
-          selectedBookId={selectedBook?.bookId ?? null}
-          onSelect={onSelectBook}
+          selectedBookId={selectedBook?.bookId}
+          onSelectBook={onSelectBook}
+          accentColor={palette.accent}
         />
       )}
       {!catalog.isLoading && !catalog.isError && filteredRows.length === 0 && (
