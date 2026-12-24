@@ -7,6 +7,7 @@ import { BookOpen, Check, Copy, Search, ShieldCheck, User } from 'lucide-react';
 import { getApiHealth, getBookDetail, getVerifiedCatalogManifest } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
+import { buildWebSearchRouteUrl } from '../lib/webSearch';
 import { WebAuthSyncClient } from '../lib/webAuthSyncClient';
 import {
   WebAccountSyncController,
@@ -49,6 +50,9 @@ export default function HomePage() {
     const client = new WebAuthSyncClient({
       onDeviceRevoked: () => {
         ctrlRef?.handleDeviceRevoked();
+      },
+      onAccountDeleted: () => {
+        ctrlRef?.handleAccountDeleted();
       },
     });
     const ctrl = new WebAccountSyncController(client);
@@ -127,6 +131,8 @@ export default function HomePage() {
       )
     : buildBookDeepLink('sample-ar-001', 1, 3);
 
+  const onlineSearchHref = buildWebSearchRouteUrl({ query });
+
   const copyHawala = async () => {
     const title = activeBookDetail.data?.title ?? activeMeta.title;
     const citation = `${activeMeta.excerpt} — ${title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
@@ -144,7 +150,9 @@ export default function HomePage() {
       ? uiStrings.accountButtonSignedIn
       : accountState.status === 'revoked'
         ? uiStrings.accountButtonRevoked
-        : uiStrings.accountButtonGuest;
+        : accountState.status === 'deleted'
+          ? uiStrings.accountButtonDeleted
+          : uiStrings.accountButtonGuest;
 
   return (
     <div style={{ height: '100vh', overflowY: 'auto' }}>
@@ -154,7 +162,26 @@ export default function HomePage() {
             <BookOpen size={24} color="var(--mk-accent)" />
             <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
           </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Link
+              href={onlineSearchHref}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 12px',
+                borderRadius: 8,
+                backgroundColor: 'var(--mk-accent)',
+                color: '#FFFFFF',
+                textDecoration: 'none',
+                fontFamily: 'var(--mk-font-arabic-ui)',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              <Search size={15} />
+              <span>آن لائن تلاش</span>
+            </Link>
             <button
               type="button"
               onClick={() => setAccountOpen(true)}
@@ -221,6 +248,22 @@ export default function HomePage() {
                 fontSize: 14,
               }}
             />
+            <Link
+              href={onlineSearchHref}
+              style={{
+                padding: '5px 10px',
+                borderRadius: 6,
+                backgroundColor: 'var(--mk-footnote-bg)',
+                color: 'var(--mk-accent)',
+                textDecoration: 'none',
+                fontFamily: 'var(--mk-font-arabic-ui)',
+                fontSize: 12,
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              متن میں تلاش
+            </Link>
           </div>
 
           {catalog.isLoading && (
