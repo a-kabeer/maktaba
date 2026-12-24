@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bookmark, Save, Trash2 } from 'lucide-react';
 import { desktopLocalRepo } from '../lib/localPersistence';
 import type { NativeBookmarkRecord, NativeNoteRecord } from '../lib/tauriBridge';

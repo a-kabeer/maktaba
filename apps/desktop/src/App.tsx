@@ -40,6 +40,14 @@ interface BookPreview {
   printedPageNo: number;
 }
 
+interface PassageView {
+  passage_id: string;
+  body_display: string;
+  volume_no?: number | null;
+  printed_page_no?: number | null;
+  pdf_page_no?: number | null;
+}
+
 const BOOK_METADATA: Record<string, BookPreview> = {
   'sample-ar-001': {
     title: 'مختصر الحديث التجريبي',
@@ -72,9 +80,15 @@ function formatHawala(verified: boolean, meta: BookPreview, titleOverride?: stri
   return parts.join(' ');
 }
 
+interface RestoredTabRef {
+  bookId: string;
+  editionId: string;
+}
+
 interface WorkspaceContextValue {
   theme: ThemePaletteName;
   selectedBook: BookRow | null;
+  restoredTab: RestoredTabRef | null;
   manifestSignatureVerified: boolean;
   localRevision: number;
   onSelectBook: (book: BookRow) => void;
@@ -85,6 +99,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = React.createContext<WorkspaceContextValue>({
   theme: 'light',
   selectedBook: null,
+  restoredTab: null,
   manifestSignatureVerified: false,
   localRevision: 0,
   onSelectBook: () => {},
@@ -93,8 +108,14 @@ const WorkspaceContext = React.createContext<WorkspaceContextValue>({
 });
 
 function LibraryPanel() {
-  const { theme, selectedBook, localRevision, onSelectBook, onManifestVerificationChange } =
-    React.useContext(WorkspaceContext);
+  const {
+    theme,
+    selectedBook,
+    restoredTab,
+    localRevision,
+    onSelectBook,
+    onManifestVerificationChange,
+  } = React.useContext(WorkspaceContext);
   const palette = themeTokens.palettes[theme];
   const [searchQuery, setSearchQuery] = useState('');
   const [ignoredKeys, setIgnoredKeys] = useState<Set<string>>(new Set());
@@ -124,7 +145,7 @@ function LibraryPanel() {
       const meta = BOOK_METADATA[b.book_id] ?? {
         title: b.book_id,
         author: b.edition_id,
-        language: 'ur' as const,
+        language: b.book_id.includes('-ur-') ? ('ur' as const) : ('ar' as const),
         excerpt: '',
         volumeNo: 1,
         printedPageNo: 1,
@@ -142,16 +163,29 @@ function LibraryPanel() {
       };
     });
 
-  const filteredRows = allRows.filter((row) => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      row.title.toLowerCase().includes(q) ||
-      row.author.toLowerCase().includes(q) ||
-      row.language.toLowerCase().includes(q) ||
-      row.bookId.toLowerCase().includes(q)
-    );
-  });
+  useEffect(() => {
+    if (!selectedBook && allRows.length > 0) {
+      const preferred =
+        (restoredTab &&
+          allRows.find(
+            (row) =>
+              row.bookId === restoredTab.bookId && row.editionId === restoredTab.editionId,
+          )) ??
+        allRows[0];
+      onSelectBook(preferred);
+    }
+  }, [allRows.length, restoredTab, selectedBook, onSelectBook]);
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredRows = q
+    ? allRows.filter(
+        (row) =>
+          row.title.toLowerCase().includes(q) ||
+          row.author.toLowerCase().includes(q) ||
+          row.language.toLowerCase().includes(q) ||
+          row.bookId.toLowerCase().includes(q),
+      )
+    : allRows;
 
   return (
     <div
@@ -201,16 +235,15 @@ function LibraryPanel() {
         </div>
       )}
       {catalog.isError && (
-        <div style={{ fontSize: 12, color: '#ef5350', fontFamily: '"Noto Sans Arabic", sans-serif' }}>
-          فہرست لوڈ نہ ہو سکی۔
+        <div style={{ fontSize: 12, color: palette.accent, fontFamily: '"Noto Sans Arabic", sans-serif' }}>
+          فہرست دستیاب نہیں ہے۔
         </div>
       )}
       {filteredRows.length > 0 && (
         <CatalogTable
           rows={filteredRows}
-          selectedBookId={selectedBook?.bookId}
-          onSelectBook={onSelectBook}
-          accentColor={palette.accent}
+          selectedBookId={selectedBook?.bookId ?? null}
+          onSelect={onSelectBook}
         />
       )}
       {!catalog.isLoading && !catalog.isError && filteredRows.length === 0 && (
@@ -274,9 +307,14 @@ function ReaderPanel() {
     sourceHash: bookData.data?.source_hash ?? null,
   });
 
-  const livePassages = passageData.data?.passages ?? [];
+  const livePassages = (passageData.data?.passages ?? []) as PassageView[];
   const liveFootnotes = passageData.data?.footnotes ?? [];
   const primaryPassage = livePassages[0] ?? null;
+  const firstPageMapping = passageData.data?.page_mappings?.[0] ?? null;
+  const activePdfPage =
+    primaryPassage?.pdf_page_no ?? firstPageMapping?.pdf_page_no ?? meta.printedPageNo;
+  const activePrintedPage =
+    primaryPassage?.printed_page_no ?? firstPageMapping?.printed_page_no ?? meta.printedPageNo;
 
   useEffect(() => {
     let active = true;
@@ -304,12 +342,12 @@ function ReaderPanel() {
         bookId: activeBook.bookId,
         editionId: activeBook.editionId,
         passageId: primaryPassage?.passage_id ?? 'p-1',
-        pdfPageNo: primaryPassage?.pdf_page_no ?? meta.printedPageNo,
+        pdfPageNo: activePdfPage,
         activeMode: 'unicode',
         scrollRatio: 0,
       })
       .catch(() => {});
-  }, [activeBook.bookId, activeBook.editionId, primaryPassage?.passage_id]);
+  }, [activeBook.bookId, activeBook.editionId, primaryPassage?.passage_id, activePdfPage]);
 
   const handleCopyCitation = async () => {
     const hawala = formatHawala(attestation.verified, meta, bookData.data?.title);
@@ -328,10 +366,8 @@ function ReaderPanel() {
         bookId: activeBook.bookId,
         editionId: activeBook.editionId,
         passageId: primaryPassage?.passage_id ?? 'p-1',
-        pdfPageNo: primaryPassage?.pdf_page_no ?? meta.printedPageNo,
-        label: `${bookData.data?.title ?? meta.title} · ص ${
-          primaryPassage?.printed_page_no ?? meta.printedPageNo
-        }`,
+        pdfPageNo: activePdfPage,
+        label: `${bookData.data?.title ?? meta.title} · ص ${activePrintedPage}`,
       });
       onLocalDataMutated();
       setBookmarkSaved(true);
@@ -532,14 +568,15 @@ function NotesDockPanel() {
 }
 
 const components: Record<string, React.FC<IDockviewPanelProps>> = {
-  library: LibraryPanel,
-  reader: ReaderPanel,
-  notes: NotesDockPanel,
+  library: () => <LibraryPanel />,
+  reader: () => <ReaderPanel />,
+  notes: () => <NotesDockPanel />,
 };
 
 function WorkspaceShell() {
   const [theme, setTheme] = useState<ThemePaletteName>('light');
   const [selectedBook, setSelectedBook] = useState<BookRow | null>(null);
+  const [restoredTab, setRestoredTab] = useState<RestoredTabRef | null>(null);
   const [manifestSignatureVerified, setManifestSignatureVerified] = useState(false);
   const [localRevision, setLocalRevision] = useState(0);
   const palette = themeTokens.palettes[theme];
@@ -549,6 +586,10 @@ function WorkspaceShell() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
     let active = true;
     void desktopLocalRepo
       .getLatestAutosaveSession()
@@ -556,26 +597,7 @@ function WorkspaceShell() {
         if (!active || !restored || restored.tabs.length === 0) return;
         const tab = restored.tabs[restored.record.active_tab_idx] ?? restored.tabs[0];
         if (!tab?.book_id) return;
-        const meta = BOOK_METADATA[tab.book_id] ?? {
-          title: tab.book_id,
-          author: tab.edition_id,
-          language: 'ur' as const,
-          excerpt: '',
-          volumeNo: 1,
-          printedPageNo: 1,
-        };
-        setSelectedBook((current) =>
-          current ?? {
-            bookId: tab.book_id,
-            editionId: tab.edition_id,
-            title: meta.title,
-            author: meta.author,
-            language: meta.language,
-            bookFormat: 'unicode',
-            isPrintVerified: false,
-            hasProvenance: false,
-          },
-        );
+        setRestoredTab({ bookId: tab.book_id, editionId: tab.edition_id });
       })
       .catch(() => {});
     return () => {
@@ -629,6 +651,7 @@ function WorkspaceShell() {
       value={{
         theme,
         selectedBook,
+        restoredTab,
         manifestSignatureVerified,
         localRevision,
         onSelectBook: setSelectedBook,
@@ -657,7 +680,7 @@ function WorkspaceShell() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BookOpen size={18} color={palette.accent} />
-            <strong>Maktabatul Kabeer</strong>
+            <strong style={{ fontFamily: '"Noto Sans Arabic", sans-serif' }}>مکتبۃ الکبیر</strong>
             <span
               style={{
                 fontSize: 12,
@@ -665,13 +688,15 @@ function WorkspaceShell() {
                 fontFamily: '"Noto Sans Arabic", sans-serif',
               }}
             >
-              {health.isSuccess ? 'آن لائن' : 'آف لائن'}
+              {health.isSuccess ? 'متصل' : 'آف لائن'}
             </span>
             <button
               type="button"
-              onClick={() => health.refetch()}
-              title="دوبارہ جانچیں"
-              aria-label="دوبارہ جانچیں"
+              aria-label="تازہ کریں"
+              onClick={() => {
+                void health.refetch();
+                void queryClient.invalidateQueries({ queryKey: ['verified-catalog'] });
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -718,10 +743,12 @@ function WorkspaceShell() {
   );
 }
 
-export default function App() {
+export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <WorkspaceShell />
     </QueryClientProvider>
   );
 }
+
+export default App;
