@@ -17,6 +17,7 @@ import type {
   AccountSyncState,
   DesktopAccountSyncEngine,
 } from '../lib/accountSyncEngine';
+import { CloudShelfPanel } from './CloudShelfPanel';
 
 export interface AccountSyncPanelProps {
   open: boolean;
@@ -549,6 +550,18 @@ export function AccountSyncPanel({
                 <span>{t.syncNowButton}</span>
               </button>
             </section>
+
+            {!state.deviceRevoked && (
+              <CloudShelfPanel
+                items={state.cloudShelf}
+                uiLocale={uiLocale}
+                backgroundColor={backgroundColor}
+                surfaceColor={surfaceColor}
+                textColor={textColor}
+                secondaryTextColor={secondaryTextColor}
+                accentColor={accentColor}
+              />
+            )}
 
             <section
               style={{

@@ -9,6 +9,7 @@ import type {
   SyncOperationPayload,
   SyncPullOperation,
 } from './authSyncClient';
+import type { CloudShelfItem, ShelfPreferredFormat } from './cloudShelfRestore';
 import type { DesktopLocalRepository, SessionTabCoord } from './localPersistence';
 
 export type AccountSyncMode = 'guest' | 'authenticatedLocalOnly' | 'authenticatedSynced';
@@ -47,6 +48,7 @@ export interface AccountSyncState {
   deviceRevoked: boolean;
   accountDeleted: boolean;
   devices: DeviceRecord[];
+  cloudShelf: CloudShelfItem[];
   exportRecord: AccountExportRecord | null;
   exportBusy: boolean;
   deleteReauthRequired: boolean;
@@ -99,6 +101,10 @@ function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function shelfItemKey(bookId: string, editionId: string): string {
+  return `${bookId}::${editionId}`;
+}
+
 export class DesktopAccountSyncEngine {
   private readonly client: DesktopAuthSyncClient;
   private readonly repo: DesktopLocalRepository;
@@ -107,6 +113,7 @@ export class DesktopAccountSyncEngine {
   private readonly nowIso: () => string;
   private readonly onLocalDataApplied?: () => void;
   private readonly listeners = new Set<(state: AccountSyncState) => void>();
+  private readonly cloudShelfMap = new Map<string, CloudShelfItem>();
   private state: AccountSyncState;
 
   constructor(options: DesktopAccountSyncEngineOptions) {
@@ -138,6 +145,7 @@ export class DesktopAccountSyncEngine {
       deviceRevoked: false,
       accountDeleted: false,
       devices: [],
+      cloudShelf: [],
       exportRecord: null,
       exportBusy: false,
       deleteReauthRequired: false,
@@ -156,6 +164,16 @@ export class DesktopAccountSyncEngine {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  upsertCloudShelfItem(item: CloudShelfItem): void {
+    this.cloudShelfMap.set(shelfItemKey(item.bookId, item.editionId), item);
+    this.setState({ cloudShelf: Array.from(this.cloudShelfMap.values()) });
+  }
+
+  removeCloudShelfItem(bookId: string, editionId = 'ed-1'): void {
+    this.cloudShelfMap.delete(shelfItemKey(bookId, editionId));
+    this.setState({ cloudShelf: Array.from(this.cloudShelfMap.values()) });
   }
 
   private setState(patch: Partial<AccountSyncState>): void {
@@ -558,6 +576,7 @@ export class DesktopAccountSyncEngine {
         cursor,
         lastSyncedAt: this.nowIso(),
         lastConflictCount: conflictCount,
+        cloudShelf: Array.from(this.cloudShelfMap.values()),
       });
       return true;
     } catch (err) {
@@ -603,6 +622,7 @@ export class DesktopAccountSyncEngine {
         syncPhase: 'synced',
         cursor: serverCursor || this.state.cursor,
         lastSyncedAt: this.nowIso(),
+        cloudShelf: Array.from(this.cloudShelfMap.values()),
       });
       return true;
     } catch (err) {
@@ -631,6 +651,38 @@ export class DesktopAccountSyncEngine {
 
   private async applyRemoteOperation(op: SyncPullOperation): Promise<void> {
     const payload = op.payload ?? {};
+
+    if (op.entity_type === 'library_item') {
+      const bookId = asString(payload.book_id)?.trim() || op.entity_id;
+      const editionId = asString(payload.edition_id)?.trim() || 'ed-1';
+      const key = shelfItemKey(bookId, editionId);
+
+      if (op.op_type === 'delete' || payload.deleted_at != null) {
+        this.cloudShelfMap.delete(key);
+        return;
+      }
+
+      const rawFormat = asString(payload.preferred_format);
+      const preferredFormat: ShelfPreferredFormat =
+        rawFormat === 'pdf' || rawFormat === 'both' ? rawFormat : 'unicode';
+
+      this.cloudShelfMap.set(key, {
+        bookId,
+        editionId,
+        title: asString(payload.title),
+        preferredFormat,
+        addedAt: asString(payload.added_at),
+        compressedBytes: Math.max(0, Math.floor(asNumber(payload.compressed_bytes) ?? 0)),
+        uncompressedBytes: Math.max(0, Math.floor(asNumber(payload.uncompressed_bytes) ?? 0)),
+        isUnicode:
+          typeof payload.is_unicode === 'boolean'
+            ? payload.is_unicode
+            : preferredFormat !== 'pdf',
+        revision: Math.max(0, Math.floor(asNumber(payload.revision) ?? 0)),
+      });
+      return;
+    }
+
     if (op.entity_type === 'bookmark') {
       if (op.op_type === 'delete') {
         await this.repo.deleteBookmark(op.entity_id);
@@ -867,6 +919,7 @@ export class DesktopAccountSyncEngine {
   async signOut(): Promise<void> {
     this.setState({ busy: true, errorKind: null });
     await this.client.logout();
+    this.cloudShelfMap.clear();
     this.setState({
       busy: false,
       mode: 'guest',
@@ -875,6 +928,7 @@ export class DesktopAccountSyncEngine {
       deviceId: null,
       otpRequested: false,
       devices: [],
+      cloudShelf: [],
       exportRecord: null,
       exportBusy: false,
       deleteReauthRequired: false,
@@ -890,6 +944,7 @@ export class DesktopAccountSyncEngine {
   private completeAccountDeletion(fromRemoteError: boolean): void {
     // Offline-first: cloud account & tokens are cleared while local notes/bookmarks stay intact.
     this.client.clearSession();
+    this.cloudShelfMap.clear();
     this.setState({
       busy: false,
       exportBusy: false,
@@ -901,6 +956,7 @@ export class DesktopAccountSyncEngine {
       otpRequested: false,
       otpEmail: '',
       devices: [],
+      cloudShelf: [],
       exportRecord: null,
       deleteReauthRequired: false,
       deleteReauthOtpSent: false,
@@ -915,6 +971,7 @@ export class DesktopAccountSyncEngine {
 
   private handleDeviceRevoked(): void {
     // Fail-closed: auth tokens are cleared and sync is locked, while all local data remains intact.
+    this.cloudShelfMap.clear();
     this.setState({
       busy: false,
       exportBusy: false,
@@ -925,6 +982,7 @@ export class DesktopAccountSyncEngine {
       deviceId: null,
       otpRequested: false,
       devices: [],
+      cloudShelf: [],
       exportRecord: null,
       deleteReauthRequired: false,
       deleteReauthOtpSent: false,

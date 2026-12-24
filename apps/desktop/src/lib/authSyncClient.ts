@@ -5,7 +5,8 @@ export type SyncEntityType =
   | 'reading_progress'
   | 'reading_session'
   | 'ignored_book'
-  | 'collection';
+  | 'collection'
+  | 'library_item';
 
 export interface AuthStorageLike {
   getItem(key: string): string | null;
@@ -170,6 +171,8 @@ const PLURAL_TO_SINGULAR_ENTITY_MAP: Record<string, SyncEntityType> = {
   ignored_books: 'ignored_book',
   collection: 'collection',
   collections: 'collection',
+  library_item: 'library_item',
+  library_items: 'library_item',
 };
 
 /**
