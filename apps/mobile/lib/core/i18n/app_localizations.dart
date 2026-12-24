@@ -324,6 +324,250 @@ class AppLocalizations {
     _ => 'Book could not be downloaded — please try again',
   };
 
+  // Wave 2 Step 1: Account, Sync, Devices & Gate 1 Guest Migration copy (zero jargon)
+  String get accountAndSyncTitle => switch (localeCode) {
+    'ur' => 'اکاؤنٹ اور آن لائن محفوظات',
+    'ar' => 'الحساب والمزامنة',
+    _ => 'Account & Sync',
+  };
+
+  String get guestModeBadge => switch (localeCode) {
+    'ur' => 'مہمان',
+    'ar' => 'زائر',
+    _ => 'Guest',
+  };
+
+  String get localOnlyAccountBadge => switch (localeCode) {
+    'ur' => 'صرف مقامی',
+    'ar' => 'محلي فقط',
+    _ => 'Local only',
+  };
+
+  String get syncedAccountBadge => switch (localeCode) {
+    'ur' => 'ہم آہنگ',
+    'ar' => 'متزامن',
+    _ => 'Synced',
+  };
+
+  String get signInDescription => switch (localeCode) {
+    'ur' =>
+        'اپنے نوٹس اور نشان زد مقامات دوسرے آلات پر محفوظ رکھنے کے لیے ای میل سے داخل ہوں۔',
+    'ar' =>
+        'سجّل الدخول بالبريد الإلكتروني لحفظ ملاحظاتك وعلاماتك عبر أجهزتك.',
+    _ => 'Sign in with email to back up your notes and bookmarks across devices.',
+  };
+
+  String get emailLabel => switch (localeCode) {
+    'ur' => 'ای میل',
+    'ar' => 'البريد الإلكتروني',
+    _ => 'Email',
+  };
+
+  String get otpCodeLabel => switch (localeCode) {
+    'ur' => 'چھ ہندسوں کا تصدیقی کوڈ',
+    'ar' => 'رمز التحقق من 6 أرقام',
+    _ => '6-digit verification code',
+  };
+
+  String get sendVerificationCodeLabel => switch (localeCode) {
+    'ur' => 'تصدیقی کوڈ بھیجیں',
+    'ar' => 'إرسال رمز التحقق',
+    _ => 'Send verification code',
+  };
+
+  String get verifyCodeLabel => switch (localeCode) {
+    'ur' => 'تصدیق کریں اور داخل ہوں',
+    'ar' => 'تأكيد وتسجيل الدخول',
+    _ => 'Verify & Sign in',
+  };
+
+  String get signOutLabel => switch (localeCode) {
+    'ur' => 'سائن آؤٹ',
+    'ar' => 'تسجيل الخروج',
+    _ => 'Sign out',
+  };
+
+  String get guestMigrationTitle => switch (localeCode) {
+    'ur' => 'مہمان محفوظات منتقل کریں؟',
+    'ar' => 'نقل محفوظات الزائر؟',
+    _ => 'Transfer guest items?',
+  };
+
+  String get resumeGuestMigrationTitle => switch (localeCode) {
+    'ur' => 'ادھوری منتقلی مکمل کریں',
+    'ar' => 'إكمال النقل المتوقف',
+    _ => 'Resume interrupted transfer',
+  };
+
+  String guestMigrationDescription(
+    int count, {
+    CitationNumeralStyle numeralStyle = CitationNumeralStyle.western,
+  }) {
+    final n = formatNumerals(count, numeralStyle);
+    return switch (localeCode) {
+      'ur' =>
+          'اس آلے پر مہمان حالت میں $n محفوظات موجود ہیں۔ کیا آپ انہیں اپنے اکاؤنٹ میں منتقل کرنا چاہتے ہیں؟',
+      'ar' =>
+          'توجد $n محفوظات في وضع الزائر على هذا الجهاز. هل تريد نقلها إلى حسابك؟',
+      _ =>
+          'You have $n saved guest items on this device. Would you like to transfer them to your account?',
+    };
+  }
+
+  String get resumeGuestMigrationDescription => switch (localeCode) {
+    'ur' =>
+        'پچھلی منتقلی مکمل نہیں ہو سکی تھی۔ محفوظ طریقے سے وہیں سے جاری رکھیں۔',
+    'ar' => 'لم يكتمل النقل السابق. يمكنك استئنافه بأمان من حيث توقف.',
+    _ => 'Your previous transfer was interrupted. Resume safely without duplicates.',
+  };
+
+  String get migrateGuestDataActionLabel => switch (localeCode) {
+    'ur' => 'محفوظات منتقل کریں',
+    'ar' => 'نقل المحفوظات',
+    _ => 'Transfer items',
+  };
+
+  String get resumeMigrationActionLabel => switch (localeCode) {
+    'ur' => 'منتقلی مکمل کریں',
+    'ar' => 'إكمال النقل',
+    _ => 'Resume transfer',
+  };
+
+  String get keepLocalOnlyActionLabel => switch (localeCode) {
+    'ur' => 'ابھی الگ رکھیں',
+    'ar' => 'إبقاؤها منفصلة حالياً',
+    _ => 'Keep separate for now',
+  };
+
+  String migrationCompletedMessage(
+    int count, {
+    CitationNumeralStyle numeralStyle = CitationNumeralStyle.western,
+  }) {
+    final n = formatNumerals(count, numeralStyle);
+    return switch (localeCode) {
+      'ur' => '$n محفوظات بحفاظت اکاؤنٹ میں منتقل ہو گئیں۔',
+      'ar' => 'تم نقل $n من المحفوظات إلى حسابك بأمان.',
+      _ => '$n items safely transferred to your account.',
+    };
+  }
+
+  String get syncNowLabel => switch (localeCode) {
+    'ur' => 'ابھی ہم آہنگ کریں',
+    'ar' => 'مزامنة الآن',
+    _ => 'Sync now',
+  };
+
+  String get syncReadyMessage => switch (localeCode) {
+    'ur' => 'ہم آہنگی کے لیے تیار',
+    'ar' => 'جاهز للمزامنة',
+    _ => 'Ready to sync',
+  };
+
+  String get syncPushingMessage => switch (localeCode) {
+    'ur' => 'تبدیلیاں بھیجی جا رہی ہیں…',
+    'ar' => 'جارٍ رفع التغييرات…',
+    _ => 'Sending changes…',
+  };
+
+  String get syncPullingMessage => switch (localeCode) {
+    'ur' => 'نئی محفوظات حاصل کی جا رہی ہیں…',
+    'ar' => 'جارٍ تنزيل التحديثات…',
+    _ => 'Fetching updates…',
+  };
+
+  String get syncSnapshotRecoveryMessage => switch (localeCode) {
+    'ur' => 'مکمل محفوظات تازہ کی جا رہی ہیں…',
+    'ar' => 'جارٍ استعادة النسخة الكاملة…',
+    _ => 'Refreshing full backup…',
+  };
+
+  String syncCompletedMessage(
+    int revision, {
+    CitationNumeralStyle numeralStyle = CitationNumeralStyle.western,
+  }) {
+    final n = formatNumerals(revision, numeralStyle);
+    return switch (localeCode) {
+      'ur' => 'تمام محفوظات تازہ ہیں (نسخہ $n)',
+      'ar' => 'تمت المزامنة بنجاح (الإصدار $n)',
+      _ => 'All saved items are up to date (rev $n)',
+    };
+  }
+
+  String get syncFailedMessage => switch (localeCode) {
+    'ur' => 'ہم آہنگی مکمل نہیں ہو سکی۔ دوبارہ کوشش کریں۔',
+    'ar' => 'تعذرت المزامنة. حاول مرة أخرى.',
+    _ => 'Sync could not be completed. Please try again.',
+  };
+
+  String get syncPausedLocalOnlyMessage => switch (localeCode) {
+    'ur' => 'ہم آہنگی شروع کرنے کے لیے پہلے مہمان محفوظات کی منتقلی مکمل کریں۔',
+    'ar' => 'أكمل نقل محفوظات الزائر أولاً لتفعيل المزامنة.',
+    _ => 'Complete guest transfer first to enable online sync.',
+  };
+
+  String get deviceRevokedTitle => switch (localeCode) {
+    'ur' => 'اس آلے کی رسائی منسوخ کر دی گئی ہے',
+    'ar' => 'تم إلغاء صلاحية هذا الجهاز',
+    _ => 'This device has been signed out remotely',
+  };
+
+  String get deviceRevokedMessage => switch (localeCode) {
+    'ur' =>
+        'آپ کی مقامی محفوظات اس آلے پر محفوظ ہیں۔ آن لائن ہم آہنگی کے لیے دوبارہ داخل ہوں۔',
+    'ar' =>
+        'محفوظاتك المحلية بأمان على هذا الجهاز. أعد تسجيل الدخول لاستئناف المزامنة.',
+    _ =>
+        'Your local saved items remain safe on this device. Sign in again to resume sync.',
+  };
+
+  String get connectedDevicesTitle => switch (localeCode) {
+    'ur' => 'منسلک آلات',
+    'ar' => 'الأجهزة المتصلة',
+    _ => 'Connected devices',
+  };
+
+  String get emptyDevicesMessage => switch (localeCode) {
+    'ur' => 'آلات کی فہرست دیکھنے کے لیے تازہ کریں۔',
+    'ar' => 'اضغط تحديث لعرض الأجهزة المتصلة.',
+    _ => 'Tap refresh to view connected devices.',
+  };
+
+  String get currentDeviceLabel => switch (localeCode) {
+    'ur' => 'یہ آلہ',
+    'ar' => 'هذا الجهاز',
+    _ => 'This device',
+  };
+
+  String get revokedDeviceLabel => switch (localeCode) {
+    'ur' => 'منسوخ شدہ',
+    'ar' => 'ملغى',
+    _ => 'Revoked',
+  };
+
+  String get revokeDeviceLabel => switch (localeCode) {
+    'ur' => 'منسوخ کریں',
+    'ar' => 'إلغاء الوصول',
+    _ => 'Revoke',
+  };
+
+  String get invalidEmailMessage => switch (localeCode) {
+    'ur' => 'درست ای میل درج کریں۔',
+    'ar' => 'أدخل بريداً إلكترونياً صحيحاً.',
+    _ => 'Please enter a valid email address.',
+  };
+
+  String get invalidOtpMessage => switch (localeCode) {
+    'ur' => 'چھ ہندسوں کا درست کوڈ درج کریں۔',
+    'ar' => 'أدخل رمزاً صحيحاً من 6 أرقام.',
+    _ => 'Please enter a valid 6-digit code.',
+  };
+
+  String get rateLimitedMessage => switch (localeCode) {
+    'ur' => 'براہ کرم تھوڑی دیر بعد دوبارہ کوشش کریں۔',
+    'ar' => 'يرجى المحاولة مرة أخرى بعد قليل.',
+    _ => 'Please wait a moment before requesting another code.',
+  };
+
   String get themeLabel => switch (localeCode) {
     'ur' => 'مطالعے کا انداز',
     'ar' => 'مظهر القراءة',
