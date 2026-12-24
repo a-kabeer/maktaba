@@ -328,3 +328,87 @@ func TestDeviceRevocationBlocksSyncAndRefresh(t *testing.T) {
 		t.Fatalf("revoked device refresh status = %d, want 401", blockedRefresh.Code)
 	}
 }
+
+func TestAccountPreferencesExportAndDeletionReauth(t *testing.T) {
+	now := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	_, mux, otp := newTestAuthSyncMux(t, &now)
+
+	access, _, _, _ := loginTestDevice(t, mux, otp, "account@example.org", "dev-acct", "Desktop", "desktop")
+
+	// 1. GET & PATCH preferences
+	getPrefs := doJSONRequest(t, mux, http.MethodGet, "/api/v1/account/preferences", nil, access, nil)
+	if getPrefs.Code != http.StatusOK {
+		t.Fatalf("get prefs status = %d, want 200", getPrefs.Code)
+	}
+	patchPrefs := doJSONRequest(t, mux, http.MethodPatch, "/api/v1/account/preferences", map[string]any{
+		"sync_history_enabled":     false,
+		"preferred_restore_format": "both",
+	}, access, nil)
+	if patchPrefs.Code != http.StatusOK {
+		t.Fatalf("patch prefs status = %d, want 200 (body=%s)", patchPrefs.Code, patchPrefs.Body.String())
+	}
+	var prefsBody struct {
+		SyncHistoryEnabled     bool   `json:"sync_history_enabled"`
+		PreferredRestoreFormat string `json:"preferred_restore_format"`
+	}
+	if err := json.Unmarshal(patchPrefs.Body.Bytes(), &prefsBody); err != nil {
+		t.Fatal(err)
+	}
+	if prefsBody.SyncHistoryEnabled || prefsBody.PreferredRestoreFormat != "both" {
+		t.Fatalf("unexpected patched prefs: %+v", prefsBody)
+	}
+
+	// Invalid preferred_restore_format returns 400
+	badPrefs := doJSONRequest(t, mux, http.MethodPatch, "/api/v1/account/preferences", map[string]any{
+		"preferred_restore_format": "invalid",
+	}, access, nil)
+	if badPrefs.Code != http.StatusBadRequest {
+		t.Fatalf("bad prefs status = %d, want 400", badPrefs.Code)
+	}
+
+	// 2. POST & GET export
+	expCreate := doJSONRequest(t, mux, http.MethodPost, "/api/v1/account/export", nil, access, nil)
+	if expCreate.Code != http.StatusAccepted {
+		t.Fatalf("create export status = %d, want 202 (body=%s)", expCreate.Code, expCreate.Body.String())
+	}
+	var expBody struct {
+		ExportID string `json:"export_id"`
+		Status   string `json:"status"`
+	}
+	if err := json.Unmarshal(expCreate.Body.Bytes(), &expBody); err != nil {
+		t.Fatal(err)
+	}
+	if expBody.ExportID == "" || expBody.Status != "queued" {
+		t.Fatalf("unexpected export body: %+v", expBody)
+	}
+	expGet := doJSONRequest(t, mux, http.MethodGet, "/api/v1/account/export/"+expBody.ExportID, nil, access, nil)
+	if expGet.Code != http.StatusOK {
+		t.Fatalf("get export status = %d, want 200", expGet.Code)
+	}
+
+	// 3. DELETE /api/v1/account after >5m requires re-auth (403 REAUTH_REQUIRED)
+	now = now.Add(6 * time.Minute)
+	staleDel := doJSONRequest(t, mux, http.MethodDelete, "/api/v1/account", nil, access, nil)
+	if staleDel.Code != http.StatusForbidden {
+		t.Fatalf("stale delete status = %d, want 403", staleDel.Code)
+	}
+	var delErr apiErrorResponse
+	if err := json.Unmarshal(staleDel.Body.Bytes(), &delErr); err != nil || delErr.Code != "REAUTH_REQUIRED" {
+		t.Fatalf("expected REAUTH_REQUIRED, got %+v", delErr)
+	}
+
+	// 4. Fresh re-auth allows DELETE /api/v1/account -> 204, then token fails with 401 ACCOUNT_DELETED
+	freshAccess, _, _, _ := loginTestDevice(t, mux, otp, "account@example.org", "dev-acct", "Desktop", "desktop")
+	delOK := doJSONRequest(t, mux, http.MethodDelete, "/api/v1/account", nil, freshAccess, nil)
+	if delOK.Code != http.StatusNoContent {
+		t.Fatalf("fresh delete status = %d, want 204 (body=%s)", delOK.Code, delOK.Body.String())
+	}
+	afterDel := doJSONRequest(t, mux, http.MethodGet, "/api/v1/account/preferences", nil, freshAccess, nil)
+	if afterDel.Code != http.StatusUnauthorized {
+		t.Fatalf("post-delete status = %d, want 401", afterDel.Code)
+	}
+	var deletedErr apiErrorResponse
+	if err := json.Unmarshal(afterDel.Body.Bytes(), &deletedErr); err != nil || deletedErr.Code != "ACCOUNT_DELETED" {
+		t.Fatalf("expected ACCOUNT_DELETED, got %+v", deletedErr)
+	}
+}

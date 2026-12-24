@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,19 +19,22 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"maktabatulkabeer.example.org/api/internal/auth"
 	"maktabatulkabeer.example.org/api/internal/config"
+	"maktabatulkabeer.example.org/api/internal/pgstore"
 	syncengine "maktabatulkabeer.example.org/api/internal/sync"
 )
 
 const (
-	accessTokenTTL     = 15 * time.Minute
-	refreshTokenTTL    = 30 * 24 * time.Hour
-	sessionCookieName  = "mk_session"
-	refreshCookieName  = "mk_refresh"
-	maxJSONBodyBytes   = 1 << 20 // 1 MiB
-	defaultPullLimit   = 200
-	maxPullLimit       = 500
+	accessTokenTTL    = 15 * time.Minute
+	refreshTokenTTL   = 30 * 24 * time.Hour
+	reauthMaxAge      = 5 * time.Minute
+	sessionCookieName = "mk_session"
+	refreshCookieName = "mk_refresh"
+	maxJSONBodyBytes  = 1 << 20 // 1 MiB
+	defaultPullLimit  = 200
+	maxPullLimit      = 500
 )
 
 var canonicalSyncEntityTypes = []string{
@@ -83,6 +87,26 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+func isValidUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
 type deviceRecord struct {
 	DeviceID   string     `json:"device_id"`
 	UserID     string     `json:"-"`
@@ -106,8 +130,10 @@ type jwtHeader struct {
 	Kid string `json:"kid"`
 }
 
-// AuthSyncHandler wires `internal/auth` and `internal/sync` to the OpenAPI 3.1 HTTP contract (`TB-1`).
+// AuthSyncHandler wires `internal/auth`, `internal/sync`, and `internal/pgstore`
+// to the OpenAPI 3.1 HTTP contract (`TB-1`).
 type AuthSyncHandler struct {
+	pg            *pgstore.Store
 	otpService    *auth.OTPService
 	refreshStore  *auth.RefreshTokenStore
 	syncEngine    *syncengine.Engine
@@ -125,10 +151,42 @@ type AuthSyncHandler struct {
 	activeChallengeByE map[string]string
 	userIDByEmail      map[string]string
 	devicesByUser      map[string]map[string]*deviceRecord
+	prefsByUser        map[string]pgstore.AccountPreferences
+	exportsByUser      map[string]map[string]pgstore.AccountExport
+	deletedUsers       map[string]bool
 }
 
+// NewAuthSyncHandler creates an AuthSyncHandler. When cfg.DatabaseURL is set and
+// reachable, PostgreSQL 16 persistence (`pgstore`) is activated automatically.
 func NewAuthSyncHandler(cfg config.Config) *AuthSyncHandler {
-	return NewAuthSyncHandlerWithClock(cfg, time.Now)
+	var pool *pgxpool.Pool
+	if dsn := strings.TrimSpace(cfg.DatabaseURL); dsn != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if p, err := pgxpool.New(ctx, dsn); err == nil {
+			if perr := p.Ping(ctx); perr == nil {
+				pool = p
+			} else {
+				p.Close()
+			}
+		}
+	}
+	return NewAuthSyncHandlerWithPool(cfg, pool, time.Now)
+}
+
+// NewAuthSyncHandlerWithPool creates an AuthSyncHandler backed by an explicit pgxpool.Pool
+// (or in-memory fallback when pool is nil).
+func NewAuthSyncHandlerWithPool(cfg config.Config, pool *pgxpool.Pool, nowFn func() time.Time) *AuthSyncHandler {
+	h := NewAuthSyncHandlerWithClock(cfg, nowFn)
+	if pool != nil {
+		h.pg = pgstore.New(
+			pool,
+			[]byte(cfg.ServerOTPPepper),
+			[]byte(cfg.BackupTombstonePepper),
+			h.nowFn,
+		)
+	}
+	return h
 }
 
 func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *AuthSyncHandler {
@@ -157,6 +215,20 @@ func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *Aut
 		activeChallengeByE: make(map[string]string),
 		userIDByEmail:      make(map[string]string),
 		devicesByUser:      make(map[string]map[string]*deviceRecord),
+		prefsByUser:        make(map[string]pgstore.AccountPreferences),
+		exportsByUser:      make(map[string]map[string]pgstore.AccountExport),
+		deletedUsers:       make(map[string]bool),
+	}
+}
+
+func defaultAccountPreferences() pgstore.AccountPreferences {
+	return pgstore.AccountPreferences{
+		SyncAnnotationsEnabled:   true,
+		SyncHistoryEnabled:       true,
+		RememberDownloadsEnabled: true,
+		WifiOnlyDefault:          true,
+		AutoDownloadEnabled:      false,
+		PreferredRestoreFormat:   "unicode",
 	}
 }
 
@@ -200,6 +272,11 @@ func (h *AuthSyncHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/v1/account/devices", h.handleListDevices)
 	mux.HandleFunc("POST /api/v1/account/devices/{deviceId}/revoke", h.handleRevokeDevice)
+	mux.HandleFunc("GET /api/v1/account/preferences", h.handleGetPreferences)
+	mux.HandleFunc("PATCH /api/v1/account/preferences", h.handlePatchPreferences)
+	mux.HandleFunc("POST /api/v1/account/export", h.handleCreateExport)
+	mux.HandleFunc("GET /api/v1/account/export/{exportId}", h.handleGetExport)
+	mux.HandleFunc("DELETE /api/v1/account", h.handleDeleteAccount)
 }
 
 func decodeJSONBody(r *http.Request, dst any) error {
@@ -262,7 +339,7 @@ func (h *AuthSyncHandler) issueAccessJWT(userID, deviceID, familyID string) (str
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-func (h *AuthSyncHandler) verifyAccessJWT(token string) (accessTokenClaims, string, error) {
+func (h *AuthSyncHandler) verifyAccessJWT(ctx context.Context, token string) (accessTokenClaims, string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return accessTokenClaims{}, "UNAUTHORIZED", errors.New("malformed token")
@@ -294,6 +371,24 @@ func (h *AuthSyncHandler) verifyAccessJWT(token string) (accessTokenClaims, stri
 	if h.nowFn().UTC().Unix() >= claims.Exp {
 		return accessTokenClaims{}, "TOKEN_EXPIRED", errors.New("access token expired")
 	}
+	if h.pg != nil {
+		if err := h.pg.CheckDeviceActive(ctx, claims.Sub, claims.Dev); err != nil {
+			if errors.Is(err, pgstore.ErrAccountDeleted) {
+				return accessTokenClaims{}, "ACCOUNT_DELETED", err
+			}
+			if errors.Is(err, pgstore.ErrDeviceRevoked) {
+				return accessTokenClaims{}, "DEVICE_REVOKED", err
+			}
+			return accessTokenClaims{}, "UNAUTHORIZED", err
+		}
+		return claims, "", nil
+	}
+	h.mu.Lock()
+	deleted := h.deletedUsers[claims.Sub]
+	h.mu.Unlock()
+	if deleted {
+		return accessTokenClaims{}, "ACCOUNT_DELETED", errors.New("account deleted")
+	}
 	if h.syncEngine.IsDeviceRevoked(claims.Sub, claims.Dev) {
 		return accessTokenClaims{}, "DEVICE_REVOKED", errors.New("device revoked")
 	}
@@ -312,7 +407,7 @@ func (h *AuthSyncHandler) authenticate(w http.ResponseWriter, r *http.Request) (
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required", nil)
 		return accessTokenClaims{}, false
 	}
-	claims, errCode, err := h.verifyAccessJWT(rawToken)
+	claims, errCode, err := h.verifyAccessJWT(r.Context(), rawToken)
 	if err != nil {
 		writeAPIError(w, http.StatusUnauthorized, errCode, "authentication failed", nil)
 		return accessTokenClaims{}, false
@@ -381,29 +476,39 @@ func (h *AuthSyncHandler) handleOTPRequest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	challengeID, err := generateRandomID()
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create challenge", nil)
-		return
-	}
 	code, err := generateSixDigitOTP()
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to generate code", nil)
 		return
 	}
 
-	if _, err := h.otpService.Issue(challengeID, email, code); err != nil {
-		if errors.Is(err, auth.ErrResendCooldown) || errors.Is(err, auth.ErrRateLimitReached) {
-			writeAPIError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many verification requests", nil)
+	if h.pg != nil {
+		if _, err := h.pg.IssueOTP(r.Context(), email, code); err != nil {
+			if errors.Is(err, pgstore.ErrResendCooldown) || errors.Is(err, pgstore.ErrRateLimitReached) {
+				writeAPIError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many verification requests", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue challenge", nil)
 			return
 		}
-		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue challenge", nil)
-		return
+	} else {
+		challengeID, err := generateRandomID()
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create challenge", nil)
+			return
+		}
+		if _, err := h.otpService.Issue(challengeID, email, code); err != nil {
+			if errors.Is(err, auth.ErrResendCooldown) || errors.Is(err, auth.ErrRateLimitReached) {
+				writeAPIError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many verification requests", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue challenge", nil)
+			return
+		}
+		h.mu.Lock()
+		h.activeChallengeByE[email] = challengeID
+		h.mu.Unlock()
 	}
-
-	h.mu.Lock()
-	h.activeChallengeByE[email] = challengeID
-	h.mu.Unlock()
 
 	if h.OTPSender != nil {
 		if err := h.OTPSender(email, code); err != nil {
@@ -438,54 +543,85 @@ func (h *AuthSyncHandler) handleOTPVerify(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mu.Lock()
-	challengeID := h.activeChallengeByE[email]
-	h.mu.Unlock()
-	if challengeID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
-		return
+	var userID, familyID, refreshToken string
+	if h.pg != nil {
+		if !isValidUUID(deviceID) {
+			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "device_id must be a valid UUID", nil)
+			return
+		}
+		var err error
+		userID, familyID, refreshToken, err = h.pg.VerifyOTPAndRegisterDevice(
+			r.Context(), email, code, deviceID, deviceName, platform, "ur", refreshTokenTTL,
+		)
+		if err != nil {
+			if errors.Is(err, pgstore.ErrDeviceRevoked) {
+				writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
+				return
+			}
+			if errors.Is(err, pgstore.ErrInvalidOTP) || errors.Is(err, pgstore.ErrOTPExpired) ||
+				errors.Is(err, pgstore.ErrOTPMaxAttempts) || errors.Is(err, pgstore.ErrDeviceMismatch) {
+				writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "verification failed", nil)
+			return
+		}
+	} else {
+		h.mu.Lock()
+		challengeID := h.activeChallengeByE[email]
+		h.mu.Unlock()
+		if challengeID == "" {
+			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
+			return
+		}
+
+		if err := h.otpService.VerifyAndConsume(challengeID, email, code); err != nil {
+			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
+			return
+		}
+
+		now := h.nowFn().UTC()
+		h.mu.Lock()
+		var ok bool
+		userID, ok = h.userIDByEmail[email]
+		if !ok {
+			userID = deterministicUserID(email)
+			h.userIDByEmail[email] = userID
+		}
+		if h.deletedUsers[userID] {
+			delete(h.deletedUsers, userID)
+		}
+		if h.devicesByUser[userID] == nil {
+			h.devicesByUser[userID] = make(map[string]*deviceRecord)
+		}
+		h.devicesByUser[userID][deviceID] = &deviceRecord{
+			DeviceID:   deviceID,
+			UserID:     userID,
+			DeviceName: deviceName,
+			Platform:   platform,
+			LastSeenAt: now,
+			RevokedAt:  nil,
+		}
+		h.mu.Unlock()
+
+		if h.syncEngine.IsDeviceRevoked(userID, deviceID) {
+			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
+			return
+		}
+
+		var err error
+		familyID, err = generateRandomID()
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create session", nil)
+			return
+		}
+		refreshToken, err = h.refreshStore.Issue(userID, deviceID, familyID, refreshTokenTTL)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue refresh token", nil)
+			return
+		}
 	}
 
-	if err := h.otpService.VerifyAndConsume(challengeID, email, code); err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired verification code", nil)
-		return
-	}
-
-	now := h.nowFn().UTC()
-	h.mu.Lock()
-	userID, ok := h.userIDByEmail[email]
-	if !ok {
-		userID = deterministicUserID(email)
-		h.userIDByEmail[email] = userID
-	}
-	if h.devicesByUser[userID] == nil {
-		h.devicesByUser[userID] = make(map[string]*deviceRecord)
-	}
-	h.devicesByUser[userID][deviceID] = &deviceRecord{
-		DeviceID:   deviceID,
-		UserID:     userID,
-		DeviceName: deviceName,
-		Platform:   platform,
-		LastSeenAt: now,
-		RevokedAt:  nil,
-	}
-	h.mu.Unlock()
-
-	if h.syncEngine.IsDeviceRevoked(userID, deviceID) {
-		writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
-		return
-	}
-
-	familyID, err := generateRandomID()
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create session", nil)
-		return
-	}
-	refreshToken, err := h.refreshStore.Issue(userID, deviceID, familyID, refreshTokenTTL)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue refresh token", nil)
-		return
-	}
 	accessToken, err := h.issueAccessJWT(userID, deviceID, familyID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue access token", nil)
@@ -527,20 +663,69 @@ func (h *AuthSyncHandler) handleTokenRefresh(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	nextRefresh, userID, deviceID, familyID, err := h.refreshStore.Rotate(presented, refreshTokenTTL)
-	if err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "refresh token invalid or revoked", nil)
-		return
-	}
-	if body.DeviceID != "" && body.DeviceID != deviceID {
-		h.refreshStore.RevokeFamily(familyID)
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "device mismatch", nil)
-		return
-	}
-	if h.syncEngine.IsDeviceRevoked(userID, deviceID) {
-		h.refreshStore.RevokeDevice(userID, deviceID)
-		writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
-		return
+	var (
+		nextRefresh string
+		userID      string
+		deviceID    string
+		familyID    string
+		isWeb       = fromCookie
+	)
+
+	if h.pg != nil {
+		var (
+			platform string
+			err      error
+		)
+		nextRefresh, userID, deviceID, familyID, platform, err = h.pg.RotateRefreshToken(
+			r.Context(), presented, strings.TrimSpace(body.DeviceID), refreshTokenTTL,
+		)
+		if err != nil {
+			if errors.Is(err, pgstore.ErrAccountDeleted) {
+				writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+				return
+			}
+			if errors.Is(err, pgstore.ErrDeviceRevoked) {
+				writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
+				return
+			}
+			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "refresh token invalid or revoked", nil)
+			return
+		}
+		if platform == "web" {
+			isWeb = true
+		}
+	} else {
+		var err error
+		nextRefresh, userID, deviceID, familyID, err = h.refreshStore.Rotate(presented, refreshTokenTTL)
+		if err != nil {
+			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "refresh token invalid or revoked", nil)
+			return
+		}
+		if body.DeviceID != "" && body.DeviceID != deviceID {
+			h.refreshStore.RevokeFamily(familyID)
+			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "device mismatch", nil)
+			return
+		}
+		h.mu.Lock()
+		deleted := h.deletedUsers[userID]
+		h.mu.Unlock()
+		if deleted {
+			writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+			return
+		}
+		if h.syncEngine.IsDeviceRevoked(userID, deviceID) {
+			h.refreshStore.RevokeDevice(userID, deviceID)
+			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
+			return
+		}
+		h.mu.Lock()
+		if dev := h.devicesByUser[userID][deviceID]; dev != nil {
+			dev.LastSeenAt = h.nowFn().UTC()
+			if dev.Platform == "web" {
+				isWeb = true
+			}
+		}
+		h.mu.Unlock()
 	}
 
 	accessToken, err := h.issueAccessJWT(userID, deviceID, familyID)
@@ -548,16 +733,6 @@ func (h *AuthSyncHandler) handleTokenRefresh(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to issue access token", nil)
 		return
 	}
-
-	isWeb := fromCookie
-	h.mu.Lock()
-	if dev := h.devicesByUser[userID][deviceID]; dev != nil {
-		dev.LastSeenAt = h.nowFn().UTC()
-		if dev.Platform == "web" {
-			isWeb = true
-		}
-	}
-	h.mu.Unlock()
 
 	resp := map[string]any{
 		"access_token":       accessToken,
@@ -579,7 +754,11 @@ func (h *AuthSyncHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if claims.Fam != "" {
-		h.refreshStore.RevokeFamily(claims.Fam)
+		if h.pg != nil {
+			_ = h.pg.RevokeFamily(r.Context(), claims.Fam)
+		} else {
+			h.refreshStore.RevokeFamily(claims.Fam)
+		}
 	}
 	h.clearWebAuthCookies(w)
 	w.WriteHeader(http.StatusNoContent)
@@ -648,15 +827,37 @@ func (h *AuthSyncHandler) handleSyncPush(w http.ResponseWriter, r *http.Request)
 		})
 	}
 
-	pushRes, err := h.syncEngine.Push(claims.Sub, claims.Dev, batch)
+	var (
+		pushRes syncengine.PushResult
+		err     error
+	)
+	if h.pg != nil {
+		pushRes, err = h.pg.Push(r.Context(), claims.Sub, claims.Dev, batch)
+	} else {
+		pushRes, err = h.syncEngine.Push(claims.Sub, claims.Dev, batch)
+	}
 	if err != nil {
-		if errors.Is(err, syncengine.ErrDeviceRevoked) {
+		if errors.Is(err, pgstore.ErrAccountDeleted) {
+			writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+			return
+		}
+		if errors.Is(err, syncengine.ErrDeviceRevoked) || errors.Is(err, pgstore.ErrDeviceRevoked) {
 			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
 			return
 		}
+		if errors.Is(err, pgstore.ErrInvalidInput) {
+			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid sync change payload", nil)
+			return
+		}
 		if errors.Is(err, syncengine.ErrResyncRequired) {
+			minRev := int64(0)
+			if h.pg != nil {
+				minRev, _ = h.pg.MinAvailableRevision(r.Context(), claims.Sub)
+			} else {
+				minRev = h.syncEngine.MinAvailableRevision(claims.Sub)
+			}
 			writeAPIError(w, http.StatusGone, "RESYNC_REQUIRED", "full snapshot resync required", map[string]any{
-				"min_available_revision": h.syncEngine.MinAvailableRevision(claims.Sub),
+				"min_available_revision": minRev,
 			})
 			return
 		}
@@ -727,15 +928,33 @@ func (h *AuthSyncHandler) handleSyncPull(w http.ResponseWriter, r *http.Request)
 		limit = parsed
 	}
 
-	records, currentRev, err := h.syncEngine.Pull(claims.Sub, claims.Dev, sinceRev, limit+1)
+	var (
+		records     []syncengine.SyncChangeRecord
+		currentRev  int64
+		minAvailRev int64
+		err         error
+	)
+	if h.pg != nil {
+		records, currentRev, minAvailRev, err = h.pg.Pull(r.Context(), claims.Sub, claims.Dev, sinceRev, limit+1)
+	} else {
+		records, currentRev, err = h.syncEngine.Pull(claims.Sub, claims.Dev, sinceRev, limit+1)
+		minAvailRev = h.syncEngine.MinAvailableRevision(claims.Sub)
+	}
 	if err != nil {
-		if errors.Is(err, syncengine.ErrDeviceRevoked) {
+		if errors.Is(err, pgstore.ErrAccountDeleted) {
+			writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+			return
+		}
+		if errors.Is(err, syncengine.ErrDeviceRevoked) || errors.Is(err, pgstore.ErrDeviceRevoked) {
 			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
 			return
 		}
 		if errors.Is(err, syncengine.ErrResyncRequired) {
+			if h.pg == nil {
+				minAvailRev = currentRev
+			}
 			writeAPIError(w, http.StatusGone, "RESYNC_REQUIRED", "cursor is behind min_available_revision", map[string]any{
-				"min_available_revision": currentRev,
+				"min_available_revision": minAvailRev,
 			})
 			return
 		}
@@ -778,7 +997,7 @@ func (h *AuthSyncHandler) handleSyncPull(w http.ResponseWriter, r *http.Request)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current_revision":       currentRev,
-		"min_available_revision": h.syncEngine.MinAvailableRevision(claims.Sub),
+		"min_available_revision": minAvailRev,
 		"has_more":               hasMore,
 		"changes":                changes,
 	})
@@ -789,9 +1008,21 @@ func (h *AuthSyncHandler) handleSnapshotInit(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	rev, err := h.syncEngine.CurrentRevision(claims.Sub, claims.Dev)
+	var (
+		rev int64
+		err error
+	)
+	if h.pg != nil {
+		rev, err = h.pg.CurrentRevision(r.Context(), claims.Sub, claims.Dev)
+	} else {
+		rev, err = h.syncEngine.CurrentRevision(claims.Sub, claims.Dev)
+	}
 	if err != nil {
-		if errors.Is(err, syncengine.ErrDeviceRevoked) {
+		if errors.Is(err, pgstore.ErrAccountDeleted) {
+			writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+			return
+		}
+		if errors.Is(err, syncengine.ErrDeviceRevoked) || errors.Is(err, pgstore.ErrDeviceRevoked) {
 			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
 			return
 		}
@@ -835,9 +1066,22 @@ func (h *AuthSyncHandler) handleSnapshotPage(w http.ResponseWriter, r *http.Requ
 		limit = parsed
 	}
 
-	items, nextAfterID, hasMore, err := h.syncEngine.SnapshotPage(claims.Sub, claims.Dev, snapshotRev, entityType, afterID, limit)
+	var (
+		items       []syncengine.SnapshotItem
+		nextAfterID string
+		hasMore     bool
+	)
+	if h.pg != nil {
+		items, nextAfterID, hasMore, err = h.pg.SnapshotPage(r.Context(), claims.Sub, claims.Dev, snapshotRev, entityType, afterID, limit)
+	} else {
+		items, nextAfterID, hasMore, err = h.syncEngine.SnapshotPage(claims.Sub, claims.Dev, snapshotRev, entityType, afterID, limit)
+	}
 	if err != nil {
-		if errors.Is(err, syncengine.ErrDeviceRevoked) {
+		if errors.Is(err, pgstore.ErrAccountDeleted) {
+			writeAPIError(w, http.StatusUnauthorized, "ACCOUNT_DELETED", "account has been deleted", nil)
+			return
+		}
+		if errors.Is(err, syncengine.ErrDeviceRevoked) || errors.Is(err, pgstore.ErrDeviceRevoked) {
 			writeAPIError(w, http.StatusUnauthorized, "DEVICE_REVOKED", "device has been revoked", nil)
 			return
 		}
@@ -890,6 +1134,32 @@ func (h *AuthSyncHandler) handleListDevices(w http.ResponseWriter, r *http.Reque
 		IsCurrent  bool    `json:"is_current"`
 	}
 
+	if h.pg != nil {
+		devs, err := h.pg.ListDevices(r.Context(), claims.Sub)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list devices", nil)
+			return
+		}
+		list := make([]deviceSummaryDTO, 0, len(devs))
+		for _, d := range devs {
+			var revokedStr *string
+			if d.RevokedAt != nil {
+				formatted := d.RevokedAt.UTC().Format(time.RFC3339)
+				revokedStr = &formatted
+			}
+			list = append(list, deviceSummaryDTO{
+				DeviceID:   d.DeviceID,
+				DeviceName: d.DeviceName,
+				Platform:   d.Platform,
+				LastSeenAt: d.LastSeenAt.UTC().Format(time.RFC3339),
+				RevokedAt:  revokedStr,
+				IsCurrent:  d.DeviceID == claims.Dev,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"devices": list})
+		return
+	}
+
 	h.mu.Lock()
 	devs := h.devicesByUser[claims.Sub]
 	list := make([]deviceSummaryDTO, 0, len(devs))
@@ -925,6 +1195,23 @@ func (h *AuthSyncHandler) handleRevokeDevice(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if h.pg != nil {
+		if !isValidUUID(targetID) {
+			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "deviceId must be a valid UUID", nil)
+			return
+		}
+		if err := h.pg.RevokeDevice(r.Context(), claims.Sub, targetID); err != nil {
+			if errors.Is(err, pgstore.ErrDeviceNotFound) {
+				writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "device not found", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to revoke device", nil)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	now := h.nowFn().UTC()
 	h.mu.Lock()
 	dev := h.devicesByUser[claims.Sub][targetID]
@@ -941,5 +1228,198 @@ func (h *AuthSyncHandler) handleRevokeDevice(w http.ResponseWriter, r *http.Requ
 
 	h.syncEngine.RevokeDevice(claims.Sub, targetID)
 	h.refreshStore.RevokeDevice(claims.Sub, targetID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AuthSyncHandler) handleGetPreferences(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	if h.pg != nil {
+		prefs, err := h.pg.GetPreferences(r.Context(), claims.Sub)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load preferences", nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, prefs)
+		return
+	}
+
+	h.mu.Lock()
+	prefs, exists := h.prefsByUser[claims.Sub]
+	if !exists {
+		prefs = defaultAccountPreferences()
+	}
+	h.mu.Unlock()
+	writeJSON(w, http.StatusOK, prefs)
+}
+
+func (h *AuthSyncHandler) handlePatchPreferences(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var patch pgstore.AccountPreferencesPatch
+	if err := decodeJSONBody(r, &patch); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid preferences payload", nil)
+		return
+	}
+	if patch.PreferredRestoreFormat != nil {
+		v := *patch.PreferredRestoreFormat
+		if v != "unicode" && v != "pdf" && v != "both" {
+			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "preferred_restore_format must be unicode, pdf, or both", nil)
+			return
+		}
+	}
+
+	if h.pg != nil {
+		prefs, err := h.pg.PatchPreferences(r.Context(), claims.Sub, patch)
+		if err != nil {
+			if errors.Is(err, pgstore.ErrInvalidInput) {
+				writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid preferences payload", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to update preferences", nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, prefs)
+		return
+	}
+
+	h.mu.Lock()
+	cur, exists := h.prefsByUser[claims.Sub]
+	if !exists {
+		cur = defaultAccountPreferences()
+	}
+	if patch.SyncAnnotationsEnabled != nil {
+		cur.SyncAnnotationsEnabled = *patch.SyncAnnotationsEnabled
+	}
+	if patch.SyncHistoryEnabled != nil {
+		cur.SyncHistoryEnabled = *patch.SyncHistoryEnabled
+	}
+	if patch.RememberDownloadsEnabled != nil {
+		cur.RememberDownloadsEnabled = *patch.RememberDownloadsEnabled
+	}
+	if patch.WifiOnlyDefault != nil {
+		cur.WifiOnlyDefault = *patch.WifiOnlyDefault
+	}
+	if patch.AutoDownloadEnabled != nil {
+		cur.AutoDownloadEnabled = *patch.AutoDownloadEnabled
+	}
+	if patch.PreferredRestoreFormat != nil {
+		cur.PreferredRestoreFormat = *patch.PreferredRestoreFormat
+	}
+	h.prefsByUser[claims.Sub] = cur
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, cur)
+}
+
+func (h *AuthSyncHandler) handleCreateExport(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	if h.pg != nil {
+		exp, err := h.pg.CreateExport(r.Context(), claims.Sub)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create export", nil)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, exp)
+		return
+	}
+
+	exportID, err := generateRandomID()
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create export", nil)
+		return
+	}
+	exp := pgstore.AccountExport{
+		ExportID: exportID,
+		Status:   "queued",
+	}
+	h.mu.Lock()
+	if h.exportsByUser[claims.Sub] == nil {
+		h.exportsByUser[claims.Sub] = make(map[string]pgstore.AccountExport)
+	}
+	h.exportsByUser[claims.Sub][exportID] = exp
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusAccepted, exp)
+}
+
+func (h *AuthSyncHandler) handleGetExport(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	exportID := strings.TrimSpace(r.PathValue("exportId"))
+	if exportID == "" {
+		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "exportId is required", nil)
+		return
+	}
+
+	if h.pg != nil {
+		if !isValidUUID(exportID) {
+			writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "export not found", nil)
+			return
+		}
+		exp, err := h.pg.GetExport(r.Context(), claims.Sub, exportID)
+		if err != nil {
+			if errors.Is(err, pgstore.ErrExportNotFound) {
+				writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "export not found", nil)
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load export", nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, exp)
+		return
+	}
+
+	h.mu.Lock()
+	exp, exists := h.exportsByUser[claims.Sub][exportID]
+	h.mu.Unlock()
+	if !exists {
+		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "export not found", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+func (h *AuthSyncHandler) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+
+	// ADR-001 v1.3 / OpenAPI 3.1: account deletion requires recent re-auth (<= 5 min).
+	now := h.nowFn().UTC()
+	issuedAt := time.Unix(claims.Iat, 0).UTC()
+	if now.Sub(issuedAt) > reauthMaxAge {
+		writeAPIError(w, http.StatusForbidden, "REAUTH_REQUIRED", "recent re-authentication required before deleting account", nil)
+		return
+	}
+
+	if h.pg != nil {
+		if err := h.pg.DeleteAccount(r.Context(), claims.Sub); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete account", nil)
+			return
+		}
+	} else {
+		h.mu.Lock()
+		h.deletedUsers[claims.Sub] = true
+		delete(h.devicesByUser, claims.Sub)
+		delete(h.prefsByUser, claims.Sub)
+		delete(h.exportsByUser, claims.Sub)
+		h.mu.Unlock()
+		if claims.Fam != "" {
+			h.refreshStore.RevokeFamily(claims.Fam)
+		}
+	}
+
+	h.clearWebAuthCookies(w)
 	w.WriteHeader(http.StatusNoContent)
 }
