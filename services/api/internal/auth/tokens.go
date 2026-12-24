@@ -119,3 +119,29 @@ func (s *RefreshTokenStore) Rotate(presentedRaw string, ttl time.Duration) (newR
 	}
 	return nextRaw, rec.UserID, rec.DeviceID, rec.FamilyID, nil
 }
+
+// RevokeFamily revokes all refresh tokens belonging to `familyID` (e.g., on logout).
+func (s *RefreshTokenStore) RevokeFamily(familyID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.nowFn().UTC()
+	for _, tok := range s.byHash {
+		if tok.FamilyID == familyID && tok.RevokedAt == nil {
+			t := now
+			tok.RevokedAt = &t
+		}
+	}
+}
+
+// RevokeDevice revokes all refresh tokens issued for `(userID, deviceID)`.
+func (s *RefreshTokenStore) RevokeDevice(userID, deviceID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.nowFn().UTC()
+	for _, tok := range s.byHash {
+		if tok.UserID == userID && tok.DeviceID == deviceID && tok.RevokedAt == nil {
+			t := now
+			tok.RevokedAt = &t
+		}
+	}
+}

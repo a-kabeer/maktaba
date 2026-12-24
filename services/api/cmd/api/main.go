@@ -58,6 +58,9 @@ func main() {
 
 	mux.Handle("GET /health", healthHandler(pool))
 
+	authSyncHandler := NewAuthSyncHandler(cfg)
+	authSyncHandler.RegisterRoutes(mux)
+
 	corsHandler := corsMiddleware(mux, cfg.CORSAllowedOrigins)
 
 	mux.HandleFunc("GET /api/v1/catalog", func(w http.ResponseWriter, r *http.Request) {
