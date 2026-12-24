@@ -48,6 +48,52 @@ export interface UiStrings {
   savedReferenceFallback: string;
   advisoryUrduHint: string;
   switchToLabelPrefix: string;
+  // Wave 2 Account, Sync & Gate 1 Guest Migration copy (zero technical jargon)
+  accountButtonLabel: string;
+  accountPanelTitle: string;
+  closeLabel: string;
+  modeGuest: string;
+  modeLocalOnly: string;
+  modeSynced: string;
+  modeSignInNeeded: string;
+  signInTitle: string;
+  signInDescription: string;
+  emailLabel: string;
+  emailPlaceholder: string;
+  sendCodeButton: string;
+  verificationCodeLabel: string;
+  verificationCodePlaceholder: string;
+  verifyAndSignInButton: string;
+  changeEmailButton: string;
+  signOutButton: string;
+  guestMigrationTitle: string;
+  guestMigrationDescriptionPrefix: string;
+  guestMigrationDescriptionSuffix: string;
+  guestMigrationMoveButton: string;
+  guestMigrationResumeButton: string;
+  guestMigrationKeepSeparateButton: string;
+  guestMigrationProgressPrefix: string;
+  syncHeading: string;
+  syncNowButton: string;
+  syncPhaseIdle: string;
+  syncPhasePushing: string;
+  syncPhasePulling: string;
+  syncPhaseRecovering: string;
+  syncPhaseSynced: string;
+  syncPhaseError: string;
+  syncConflictNoticePrefix: string;
+  syncConflictNoticeSuffix: string;
+  deviceRevokedTitle: string;
+  deviceRevokedBody: string;
+  devicesHeading: string;
+  devicesRefreshButton: string;
+  devicesEmpty: string;
+  deviceCurrentBadge: string;
+  deviceRevokeButton: string;
+  errorInvalidInput: string;
+  errorAuthFailed: string;
+  errorNetwork: string;
+  errorSyncFailed: string;
 }
 
 export const UI_LOCALES: readonly UiLocaleOption[] = [
@@ -101,6 +147,54 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     savedReferenceFallback: 'محفوظ حوالہ',
     advisoryUrduHint: 'اس متن میں اردو حروف شامل ہیں۔',
     switchToLabelPrefix: 'میں بدلیں: ',
+    accountButtonLabel: 'اکاؤنٹ',
+    accountPanelTitle: 'اکاؤنٹ اور ہم آہنگی',
+    closeLabel: 'بند کریں',
+    modeGuest: 'مہمان',
+    modeLocalOnly: 'مقامی محفوظ',
+    modeSynced: 'ہم آہنگ',
+    modeSignInNeeded: 'دوبارہ داخل ہوں',
+    signInTitle: 'ای میل سے داخل ہوں',
+    signInDescription:
+      'اپنے نوٹس اور بک مارکس دیگر آلات پر محفوظ رکھنے کے لیے ای میل سے داخل ہوں۔ آپ بغیر اکاؤنٹ کے بھی مطالعہ جاری رکھ سکتے ہیں۔',
+    emailLabel: 'ای میل پتہ',
+    emailPlaceholder: 'name@example.com',
+    sendCodeButton: 'تصدیقی کوڈ بھیجیں',
+    verificationCodeLabel: 'تصدیقی کوڈ',
+    verificationCodePlaceholder: '6 ہندسوں کا کوڈ',
+    verifyAndSignInButton: 'تصدیق کریں اور داخل ہوں',
+    changeEmailButton: 'ای میل تبدیل کریں',
+    signOutButton: 'باہر نکلیں',
+    guestMigrationTitle: 'اس کمپیوٹر پر محفوظ مواد موجود ہے',
+    guestMigrationDescriptionPrefix: 'اس کمپیوٹر پر آپ کے ',
+    guestMigrationDescriptionSuffix:
+      ' مقامی نوٹس یا بک مارکس موجود ہیں۔ آپ کی اجازت کے بغیر کچھ بھی اکاؤنٹ میں شامل نہیں کیا جائے گا۔',
+    guestMigrationMoveButton: 'اکاؤنٹ میں منتقل کریں',
+    guestMigrationResumeButton: 'منتقلی جاری رکھیں',
+    guestMigrationKeepSeparateButton: 'ابھی الگ رکھیں',
+    guestMigrationProgressPrefix: 'منتقل شدہ: ',
+    syncHeading: 'مواد کی ہم آہنگی',
+    syncNowButton: 'ابھی ہم آہنگ کریں',
+    syncPhaseIdle: 'ہم آہنگی کے لیے تیار',
+    syncPhasePushing: 'تبدیلیاں محفوظ کی جا رہی ہیں…',
+    syncPhasePulling: 'نئی تبدیلیاں حاصل کی جا رہی ہیں…',
+    syncPhaseRecovering: 'مکمل فہرست تازہ کی جا رہی ہے…',
+    syncPhaseSynced: 'تمام مواد تازہ اور محفوظ ہے',
+    syncPhaseError: 'ہم آہنگی مکمل نہ ہو سکی',
+    syncConflictNoticePrefix: '',
+    syncConflictNoticeSuffix: ' نوٹس کی الگ نقل محفوظ کر دی گئی ہے تاکہ کوئی تحریر ضائع نہ ہو۔',
+    deviceRevokedTitle: 'اس آلے تک رسائی ختم کر دی گئی ہے',
+    deviceRevokedBody:
+      'آپ کے مقامی نوٹس اور بک مارکس اس کمپیوٹر پر محفوظ ہیں۔ ہم آہنگی دوبارہ شروع کرنے کے لیے دوبارہ داخل ہوں۔',
+    devicesHeading: 'منسلک آلات',
+    devicesRefreshButton: 'فہرست تازہ کریں',
+    devicesEmpty: 'کوئی منسلک آلہ نہیں ملا۔',
+    deviceCurrentBadge: 'یہ آلہ',
+    deviceRevokeButton: 'رسائی ختم کریں',
+    errorInvalidInput: 'براہِ کرم درست ای میل یا تصدیقی کوڈ درج کریں۔',
+    errorAuthFailed: 'تصدیق مکمل نہ ہو سکی۔ براہِ کرم کوڈ چیک کریں اور دوبارہ کوشش کریں۔',
+    errorNetwork: 'سرور سے رابطہ نہ ہو سکا۔ آپ آف لائن مطالعہ جاری رکھ سکتے ہیں۔',
+    errorSyncFailed: 'ہم آہنگی کے دوران مسئلہ پیش آیا۔ براہِ کرم دوبارہ کوشش کریں۔',
   },
   ar: {
     dir: 'rtl',
@@ -144,6 +238,54 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     savedReferenceFallback: 'مرجع محفوظ',
     advisoryUrduHint: 'يحتوي هذا النص على أحرف أردية.',
     switchToLabelPrefix: 'التبديل إلى: ',
+    accountButtonLabel: 'الحساب',
+    accountPanelTitle: 'الحساب والمزامنة',
+    closeLabel: 'إغلاق',
+    modeGuest: 'ضيف',
+    modeLocalOnly: 'محفوظ محلياً',
+    modeSynced: 'متزامن',
+    modeSignInNeeded: 'يلزم الدخول مجدداً',
+    signInTitle: 'الدخول بالبريد الإلكتروني',
+    signInDescription:
+      'سجّل دخولك لمزامنة ملاحظاتك وعلاماتك المرجعية عبر أجهزتك. يمكنك متابعة القراءة دون حساب.',
+    emailLabel: 'البريد الإلكتروني',
+    emailPlaceholder: 'name@example.com',
+    sendCodeButton: 'إرسال رمز التحقق',
+    verificationCodeLabel: 'رمز التحقق',
+    verificationCodePlaceholder: 'رمز من 6 أرقام',
+    verifyAndSignInButton: 'تحقق وسجّل الدخول',
+    changeEmailButton: 'تغيير البريد',
+    signOutButton: 'تسجيل الخروج',
+    guestMigrationTitle: 'توجد بيانات محفوظة على هذا الجهاز',
+    guestMigrationDescriptionPrefix: 'يحتوي هذا الجهاز على ',
+    guestMigrationDescriptionSuffix:
+      ' عنصر من الملاحظات أو العلامات المحلية. لن يُنقل أي شيء إلى حسابك دون موافقتك.',
+    guestMigrationMoveButton: 'نقل إلى الحساب',
+    guestMigrationResumeButton: 'استئناف النقل',
+    guestMigrationKeepSeparateButton: 'إبقاؤها منفصلة حالياً',
+    guestMigrationProgressPrefix: 'تم نقل: ',
+    syncHeading: 'مزامنة البيانات',
+    syncNowButton: 'مزامنة الآن',
+    syncPhaseIdle: 'جاهز للمزامنة',
+    syncPhasePushing: 'جاري حفظ التعديلات…',
+    syncPhasePulling: 'جاري جلب التحديثات…',
+    syncPhaseRecovering: 'جاري تحديث النسخة الكاملة…',
+    syncPhaseSynced: 'جميع بياناتك محدّثة ومحفوظة',
+    syncPhaseError: 'تعذّرت المزامنة',
+    syncConflictNoticePrefix: 'تم حفظ نسخة مستقلة لـ ',
+    syncConflictNoticeSuffix: ' ملاحظات حتى لا يضيع أي نص.',
+    deviceRevokedTitle: 'تم إيقاف وصول هذا الجهاز',
+    deviceRevokedBody:
+      'ملاحظاتك وعلاماتك المحلية محفوظة على هذا الجهاز. سجّل دخولك مجدداً لاستئناف المزامنة.',
+    devicesHeading: 'الأجهزة المرتبطة',
+    devicesRefreshButton: 'تحديث القائمة',
+    devicesEmpty: 'لا توجد أجهزة مرتبطة.',
+    deviceCurrentBadge: 'هذا الجهاز',
+    deviceRevokeButton: 'إلغاء الوصول',
+    errorInvalidInput: 'يرجى إدخال بريد إلكتروني ورمز تحقق صحيحين.',
+    errorAuthFailed: 'تعذّر التحقق. يرجى مراجعة الرمز والمحاولة مجدداً.',
+    errorNetwork: 'تعذّر الاتصال بالخادم. يمكنك متابعة القراءة دون اتصال.',
+    errorSyncFailed: 'حدث خطأ أثناء المزامنة. يرجى المحاولة مجدداً.',
   },
   en: {
     dir: 'ltr',
@@ -187,6 +329,54 @@ const STRINGS: Record<UiLocale, UiStrings> = {
     savedReferenceFallback: 'Saved reference',
     advisoryUrduHint: 'This text contains Urdu-specific letters.',
     switchToLabelPrefix: 'Switch to ',
+    accountButtonLabel: 'Account',
+    accountPanelTitle: 'Account & Sync',
+    closeLabel: 'Close',
+    modeGuest: 'Guest',
+    modeLocalOnly: 'Local only',
+    modeSynced: 'Synced',
+    modeSignInNeeded: 'Sign in again',
+    signInTitle: 'Sign in with email',
+    signInDescription:
+      'Sign in to keep your notes and bookmarks across devices. You can continue reading offline without an account.',
+    emailLabel: 'Email address',
+    emailPlaceholder: 'name@example.com',
+    sendCodeButton: 'Send verification code',
+    verificationCodeLabel: 'Verification code',
+    verificationCodePlaceholder: '6-digit code',
+    verifyAndSignInButton: 'Verify & sign in',
+    changeEmailButton: 'Change email',
+    signOutButton: 'Sign out',
+    guestMigrationTitle: 'Local items found on this computer',
+    guestMigrationDescriptionPrefix: 'You have ',
+    guestMigrationDescriptionSuffix:
+      ' local notes or bookmarks saved here. Nothing will be uploaded to your account without your choice.',
+    guestMigrationMoveButton: 'Move to account',
+    guestMigrationResumeButton: 'Resume transfer',
+    guestMigrationKeepSeparateButton: 'Keep separate for now',
+    guestMigrationProgressPrefix: 'Transferred: ',
+    syncHeading: 'Cloud sync',
+    syncNowButton: 'Sync now',
+    syncPhaseIdle: 'Ready to sync',
+    syncPhasePushing: 'Saving your changes…',
+    syncPhasePulling: 'Checking for updates…',
+    syncPhaseRecovering: 'Refreshing full library state…',
+    syncPhaseSynced: 'Everything is up to date',
+    syncPhaseError: 'Sync could not finish',
+    syncConflictNoticePrefix: 'Kept a separate copy for ',
+    syncConflictNoticeSuffix: ' conflicting note(s) so nothing was lost.',
+    deviceRevokedTitle: 'Access for this device was revoked',
+    deviceRevokedBody:
+      'Your local notes and bookmarks remain safe on this computer. Sign in again to resume syncing.',
+    devicesHeading: 'Connected devices',
+    devicesRefreshButton: 'Refresh list',
+    devicesEmpty: 'No connected devices found.',
+    deviceCurrentBadge: 'This device',
+    deviceRevokeButton: 'Revoke access',
+    errorInvalidInput: 'Please enter a valid email address and verification code.',
+    errorAuthFailed: 'Verification failed. Please check your code and try again.',
+    errorNetwork: 'Could not reach the server. You can continue reading offline.',
+    errorSyncFailed: 'Sync ran into a problem. Please try again.',
   },
 };
 

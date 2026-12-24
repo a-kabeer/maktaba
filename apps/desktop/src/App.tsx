@@ -10,12 +10,15 @@ import {
   Bookmark,
   BookOpen,
   Check,
+  Cloud,
   Copy,
   Globe,
   Library,
   PenLine,
   RefreshCw,
   Search,
+  ShieldAlert,
+  User,
 } from 'lucide-react';
 import { themeTokens, type ThemePaletteName } from './theme/theme_tokens.g';
 import {
@@ -36,10 +39,17 @@ import {
   UI_LOCALES,
   type UiLocale,
 } from './lib/uiLocale';
+import { DesktopAuthSyncClient } from './lib/authSyncClient';
+import {
+  DesktopAccountSyncEngine,
+  type AccountSyncState,
+} from './lib/accountSyncEngine';
 import { CatalogTable } from './components/CatalogTable';
 import { NotesPanel } from './components/NotesPanel';
+import { AccountSyncPanel } from './components/AccountSyncPanel';
 
 const queryClient = new QueryClient();
+const desktopAuthSyncClient = new DesktopAuthSyncClient();
 
 interface BookPreview {
   title: string;
@@ -578,12 +588,31 @@ function WorkspaceShell() {
   const [restoredTab, setRestoredTab] = useState<RestoredTabRef | null>(null);
   const [manifestSignatureVerified, setManifestSignatureVerified] = useState(false);
   const [localRevision, setLocalRevision] = useState(0);
+  const [accountOpen, setAccountOpen] = useState(false);
   const dockviewApiRef = useRef<DockviewApi | null>(null);
+  const syncEngineRef = useRef<DesktopAccountSyncEngine | null>(null);
+  if (!syncEngineRef.current) {
+    syncEngineRef.current = new DesktopAccountSyncEngine({
+      client: desktopAuthSyncClient,
+      repo: desktopLocalRepo,
+      onLocalDataApplied: () => setLocalRevision((r) => r + 1),
+    });
+  }
+  const [accountState, setAccountState] = useState<AccountSyncState>(() =>
+    syncEngineRef.current!.getState(),
+  );
   const palette = themeTokens.palettes[theme];
   const t = getUiStrings(uiLocale);
 
   useEffect(() => {
     configureLocalPdfWorker();
+  }, []);
+
+  useEffect(() => {
+    const engine = syncEngineRef.current!;
+    const unsubscribe = engine.subscribe(setAccountState);
+    void engine.initialize();
+    return unsubscribe;
   }, []);
 
   useEffect(() => {
@@ -662,6 +691,14 @@ function WorkspaceShell() {
     });
   };
 
+  const accountBadgeLabel = accountState.deviceRevoked
+    ? t.modeSignInNeeded
+    : accountState.mode === 'authenticatedSynced'
+      ? t.modeSynced
+      : accountState.mode === 'authenticatedLocalOnly'
+        ? t.modeLocalOnly
+        : t.modeGuest;
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -733,6 +770,38 @@ function WorkspaceShell() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Library size={14} />
             <PenLine size={14} />
+            <button
+              type="button"
+              aria-label={t.accountPanelTitle}
+              onClick={() => setAccountOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: accountState.deviceRevoked
+                  ? '1px solid #d32f2f'
+                  : '1px solid rgba(128,128,128,0.3)',
+                backgroundColor: palette.background,
+                color: accountState.deviceRevoked ? '#d32f2f' : palette.textPrimary,
+                fontFamily: 'var(--font-ui)',
+                fontSize: 12,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {accountState.deviceRevoked ? (
+                <ShieldAlert size={14} />
+              ) : accountState.mode === 'authenticatedSynced' ? (
+                <Cloud size={14} color={palette.accent} />
+              ) : (
+                <User size={14} />
+              )}
+              <span>
+                {t.accountButtonLabel} · {accountBadgeLabel}
+              </span>
+            </button>
             <label
               style={{
                 display: 'inline-flex',
@@ -791,6 +860,19 @@ function WorkspaceShell() {
         <main style={{ flex: 1, minHeight: 0 }}>
           <DockviewReact onReady={onReady} components={components} />
         </main>
+
+        <AccountSyncPanel
+          open={accountOpen}
+          onClose={() => setAccountOpen(false)}
+          engine={syncEngineRef.current}
+          state={accountState}
+          uiLocale={uiLocale}
+          backgroundColor={palette.background}
+          surfaceColor={palette.surface}
+          textColor={palette.textPrimary}
+          secondaryTextColor={palette.textSecondary}
+          accentColor={palette.accent}
+        />
       </div>
     </WorkspaceContext.Provider>
   );

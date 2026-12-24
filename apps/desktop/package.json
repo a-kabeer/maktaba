@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/tauriBridge.test.mjs tests/localPersistence.test.mjs tests/noteLanguage.test.mjs tests/uiLocale.test.mjs",
+    "test": "node --experimental-strip-types --test tests/amd02.test.mjs tests/tauriBridge.test.mjs tests/localPersistence.test.mjs tests/noteLanguage.test.mjs tests/uiLocale.test.mjs tests/wave2AuthSync.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/react-dom": "^18.3.12",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
