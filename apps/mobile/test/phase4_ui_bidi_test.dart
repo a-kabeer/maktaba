@@ -179,25 +179,74 @@ void main() {
   );
 
   test(
-    'Mobile navigation, search, and settings copy follows the selected locale',
+    'M-02 mobile navigation, search, reader, and settings copy follows the selected locale with zero jargon',
     () {
       const ur = AppLocalizations('ur');
+      expect(ur.appTitle, 'مکتبۃ الکبیر');
       expect(ur.libraryLabel, 'مکتبہ');
       expect(ur.searchHint, 'کتاب یا عبارت تلاش کریں…');
       expect(ur.exactSearchLabel, 'عین عبارت');
       expect(ur.broadSearchLabel, 'وسیع تلاش');
+      expect(ur.noMatchingBooksMessage, 'کوئی نتیجہ نہیں ملا۔');
+      expect(ur.unknownBookLabel, 'نامعلوم کتاب');
+      expect(ur.highlightFallbackLabel, 'نمایاں عبارت');
+      expect(ur.lastCitationTitle, 'آخری حوالہ');
+      expect(ur.autosaveSessionName, 'خودکار محفوظ نشست');
+      expect(ur.previousPageLabel, 'پچھلا صفحہ');
+      expect(ur.nextPageLabel, 'اگلا صفحہ');
+      expect(ur.zoomInLabel, 'بڑا کریں');
+      expect(ur.zoomOutLabel, 'چھوٹا کریں');
+      expect(
+        ur.pdfPageLabel(14, numeralStyle: CitationNumeralStyle.arabicIndic),
+        'پی ڈی ایف صفحہ ١٤',
+      );
+      expect(
+        ur.volumePageLabel(
+          1,
+          3,
+          numeralStyle: CitationNumeralStyle.arabicIndic,
+        ),
+        'جلد ١ · صفحہ ٣',
+      );
+      expect(ur.onlineLabel, 'آن لائن');
+      expect(ur.offlineLabel, 'آف لائن');
+      expect(ur.syncConflictMessage, 'دونوں تبدیلیاں محفوظ کر لی گئی ہیں');
+      expect(
+        ur.offlineModeMessage,
+        'انٹرنیٹ دستیاب نہیں — محفوظ کتب بدستور دستیاب ہیں',
+      );
+      expect(
+        ur.downloadFailedMessage,
+        'کتاب ڈاؤن لوڈ نہیں ہو سکی — دوبارہ کوشش کریں',
+      );
       expect(ur.themeLabel, 'مطالعے کا انداز');
       expect(ur.languageName('ar'), 'عربی');
       expect(ur.hideHarakatLabel, 'اعراب چھپائیں');
 
       const ar = AppLocalizations('ar');
+      expect(ar.appTitle, 'مكتبة الكبير');
       expect(ar.searchLabel, 'البحث');
       expect(ar.exactSearchLabel, 'مطابقة تامة');
       expect(ar.languageName('ur'), 'الأردية');
+      expect(
+        ar.pdfPageLabel(14, numeralStyle: CitationNumeralStyle.arabicIndic),
+        'صفحة PDF ١٤',
+      );
+      expect(
+        ar.volumePageLabel(
+          1,
+          3,
+          numeralStyle: CitationNumeralStyle.arabicIndic,
+        ),
+        'ج ١ · ص ٣',
+      );
 
       const en = AppLocalizations('en');
+      expect(en.appTitle, 'Maktabatul Kabeer');
       expect(en.notesSettingsLabel, 'Notes / Settings');
       expect(en.themeName(ReaderThemeMode.amoled), 'AMOLED');
+      expect(en.pdfPageLabel(14), 'PDF Page 14');
+      expect(en.volumePageLabel(1, 3), 'Vol. 1 · p. 3');
     },
   );
 
@@ -268,11 +317,11 @@ void main() {
       expect(find.byKey(const Key('footnotes_panel')), findsOneWidget);
       expect(find.textContaining('حوالہ حاشیہ ۱'), findsOneWidget);
 
-      // Switch Unicode -> PDF synced page 14
+      // Switch Unicode -> PDF synced page 14 (localized Urdu label)
       await tester.tap(find.byIcon(Icons.picture_as_pdf_outlined));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pdf_sync_placeholder')), findsOneWidget);
-      expect(find.textContaining('PDF Page ١٤'), findsOneWidget);
+      expect(find.textContaining('پی ڈی ایف صفحہ ١٤'), findsOneWidget);
 
       // Bookmark & copy citation hooks
       await tester.tap(find.byIcon(Icons.bookmark_border));

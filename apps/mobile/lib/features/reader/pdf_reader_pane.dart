@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:maktabatul_kabeer/core/i18n/app_localizations.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 /// High-performance PDFium reader pane (`pdfrx`, MIT) synced to the route's `:page`.
@@ -7,11 +8,13 @@ class PdfReaderPane extends StatefulWidget {
     super.key,
     required this.filePath,
     required this.initialPage,
+    this.localizations = const AppLocalizations('ur'),
     this.onPageChanged,
   });
 
   final String filePath;
   final int initialPage;
+  final AppLocalizations localizations;
   final ValueChanged<int>? onPageChanged;
 
   @override
@@ -31,6 +34,7 @@ class _PdfReaderPaneState extends State<PdfReaderPane> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = widget.localizations;
     return Stack(
       children: [
         PdfViewer.file(
@@ -54,7 +58,7 @@ class _PdfReaderPaneState extends State<PdfReaderPane> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Previous page',
+                  tooltip: l10n.previousPageLabel,
                   icon: const Icon(Icons.chevron_left),
                   onPressed: () {
                     final cur = _controller.pageNumber ?? widget.initialPage;
@@ -62,17 +66,17 @@ class _PdfReaderPaneState extends State<PdfReaderPane> {
                   },
                 ),
                 IconButton(
-                  tooltip: 'Zoom out',
+                  tooltip: l10n.zoomOutLabel,
                   icon: const Icon(Icons.zoom_out),
                   onPressed: () => _controller.zoomDown(),
                 ),
                 IconButton(
-                  tooltip: 'Zoom in',
+                  tooltip: l10n.zoomInLabel,
                   icon: const Icon(Icons.zoom_in),
                   onPressed: () => _controller.zoomUp(),
                 ),
                 IconButton(
-                  tooltip: 'Next page',
+                  tooltip: l10n.nextPageLabel,
                   icon: const Icon(Icons.chevron_right),
                   onPressed: () {
                     final cur = _controller.pageNumber ?? widget.initialPage;
