@@ -357,6 +357,12 @@ class AppLocalizations {
     _ => 'Sign in with email to back up your notes and bookmarks across devices.',
   };
 
+  String get signInWithEmailLabel => switch (localeCode) {
+    'ur' => 'ای میل سے داخل ہوں',
+    'ar' => 'تسجيل الدخول بالبريد الإلكتروني',
+    _ => 'Sign in with email',
+  };
+
   String get emailLabel => switch (localeCode) {
     'ur' => 'ای میل',
     'ar' => 'البريد الإلكتروني',

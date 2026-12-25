@@ -32,6 +32,10 @@ class MaktabatulKabeerApp extends ConsumerWidget {
       title: l10n.appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppThemeEngine.buildTheme(themeMode, localeCode: localeCode),
+      builder: (context, child) => Directionality(
+        textDirection: l10n.textDirection,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: const MainShellScreen(),
     );
   }
@@ -287,8 +291,9 @@ class _LibraryTab extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     bidiIsolate(book.author),
-                    style: AppThemeEngine.arabicUiStyle(
+                    style: AppThemeEngine.uiStyleFor(
                       themeMode,
+                      localeCode: book.passage.language,
                       fontSize: 13,
                       color: palette.textSecondary,
                     ),
@@ -398,8 +403,9 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                   searchCtrl.hits.length,
                   numeralStyle: numeralStyle,
                 ),
-                style: AppThemeEngine.arabicUiStyle(
+                style: AppThemeEngine.uiStyleFor(
                   themeMode,
+                  localeCode: localeCode,
                   fontSize: 13,
                   color: palette.textSecondary,
                 ),
@@ -408,8 +414,9 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                 const SizedBox(height: 6),
                 Text(
                   l10n.searchFailedMessage,
-                  style: AppThemeEngine.arabicUiStyle(
+                  style: AppThemeEngine.uiStyleFor(
                     themeMode,
+                    localeCode: localeCode,
                     fontSize: 13,
                     color: palette.textSecondary,
                   ),
@@ -419,8 +426,9 @@ class _SearchTabState extends ConsumerState<_SearchTab> {
                 const SizedBox(height: 6),
                 Text(
                   l10n.noMatchingBooksMessage,
-                  style: AppThemeEngine.arabicUiStyle(
+                  style: AppThemeEngine.uiStyleFor(
                     themeMode,
+                    localeCode: localeCode,
                     fontSize: 13,
                     color: palette.textSecondary,
                   ),
@@ -825,7 +833,9 @@ class _NotesSettingsTab extends ConsumerWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(bookTitle(activeSessionTab['book_id'] as String)),
-            subtitle: Text(session!.name),
+            subtitle: Text(
+              session!.isAutosave ? l10n.autosaveSessionName : session.name,
+            ),
             trailing: TextButton(
               onPressed: () {
                 final bookId = activeSessionTab!['book_id'] as String;

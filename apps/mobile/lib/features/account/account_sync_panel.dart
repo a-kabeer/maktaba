@@ -43,14 +43,6 @@ class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
     super.dispose();
   }
 
-  String _signInActionLabel(AppLocalizations l10n) {
-    return switch (l10n.localeCode) {
-      'ur' => 'ای میل سے داخل ہوں',
-      'ar' => 'تسجيل الدخول بالبريد الإلكتروني',
-      _ => 'Sign in with email',
-    };
-  }
-
   String _syncStatusText(
     AccountSyncController ctrl,
     AppLocalizations l10n,
@@ -247,7 +239,7 @@ class _AccountSyncPanelState extends ConsumerState<AccountSyncPanel> {
                 onPressed: ctrl.isBusy
                     ? null
                     : () => setState(() => _showSignInForm = true),
-                child: Text(_signInActionLabel(l10n)),
+                child: Text(l10n.signInWithEmailLabel),
               )
             else ...[
               TextField(

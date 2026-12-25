@@ -269,15 +269,11 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                           syncedPdfPage ?? 1,
                           numeralStyle: widget.numeralStyle,
                         ),
-                        style: l10n.localeCode == 'en'
-                            ? AppThemeEngine.englishStyle(
-                                widget.themeMode,
-                                fontWeight: FontWeight.w600,
-                              )
-                            : AppThemeEngine.arabicUiStyle(
-                                widget.themeMode,
-                                fontWeight: FontWeight.w600,
-                              ),
+                        style: AppThemeEngine.uiStyleFor(
+                          widget.themeMode,
+                          localeCode: l10n.localeCode,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
@@ -292,8 +288,9 @@ class _InteractiveReaderViewState extends State<InteractiveReaderView> {
                       children: [
                         Text(
                           l10n.footnotesTitle,
-                          style: AppThemeEngine.arabicUiStyle(
+                          style: AppThemeEngine.uiStyleFor(
                             widget.themeMode,
+                            localeCode: l10n.localeCode,
                             fontWeight: FontWeight.w600,
                             color: palette.accent,
                           ),
