@@ -76,7 +76,7 @@ Before claiming any change is complete:
 
 ---
 
-## 5. Project-Scoped Skill Routing (`.agent/skills/` — 28 Skills)
+## 5. Project-Scoped Skill Routing (`.agent/skills/` — 29 Skills)
 
 Use the matching skill(s) before starting work in any area:
 
@@ -86,7 +86,7 @@ Use the matching skill(s) before starting work in any area:
 | **Architecture & ADR (`ADR-001_v1.3_unified.md`, `04_architecture...`)** | `engineering-software-architect`, `engineering-backend-architect`, `engineering-database-optimizer`, `engineering-privacy-engineer` |
 | **Product Copy, Urdu/Arabic & RTL (`00_product_workflow...`)** | `engineering-i18n-engineer`, `design-ux-architect`, `design-ui-finish-gate-reviewer` |
 | **API, Auth & Sync (`01_api_contract.md`, `openapi.yaml`)** | `engineering-api-platform-engineer`, `engineering-backend-architect`, `engineering-identity-access-engineer` |
-| **Corpus & Rust Search (`02_corpus_ingestion...`, `crates/tantivy-index/`)** | `engineering-rust-refactoring-specialist`, `engineering-search-relevance-engineer`, `accidental-data-loss-prevention` |
+| **Corpus & Rust Search (`02_corpus_ingestion...`, `crates/tantivy-index/`)** | `urdu-pdf-ocr`, `engineering-rust-refactoring-specialist`, `engineering-search-relevance-engineer`, `accidental-data-loss-prevention` |
 | **Ops, Backups & CI/CD (`03_deployment...`, `05_ci_cd...`)** | `engineering-devops-automator`, `engineering-database-reliability-engineer`, `engineering-privacy-engineer`, `engineering-mobile-release-engineer` |
 | **Flutter Mobile (`apps/mobile/`)** | `flutter-apply-architecture-best-practices`, `flutter-setup-declarative-routing`, `flutter-setup-localization`, `flutter-build-responsive-layout`, `flutter-fix-layout-issues`, `flutter-add-widget-test`, `dart-setup-ffi-assets`, `engineering-mobile-release-engineer` |
 | **Desktop & Web (`apps/desktop/`, `apps/web/`)** | `engineering-frontend-developer`, `a11y-debugging`, `debug-optimize-lcp`, `design-ui-finish-gate-reviewer` |
