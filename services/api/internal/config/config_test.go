@@ -31,3 +31,34 @@ func TestLoadParsesExactCORSOrigins(t *testing.T) {
 		t.Fatalf("CORS origins = %#v", cfg.CORSAllowedOrigins)
 	}
 }
+
+func TestLoadProductionComposeContract(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("API_LISTEN_ADDR", ":8082")
+	t.Setenv("APP_DOMAIN", "api.maktabatulkabeer.test")
+	t.Setenv("DATABASE_URL", "postgres://maktaba:secret@postgres:5432/maktaba?sslmode=disable")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "https://maktabatulkabeer.test")
+	t.Setenv("TANTIVY_SEARCH_BIN", "/usr/local/bin/maktaba-search")
+	t.Setenv("TANTIVY_INDEX_DIR", "/srv/maktaba/index/passages")
+	t.Setenv("SERVER_OTP_PEPPER", "0123456789abcdef0123456789abcdef")
+	t.Setenv("BACKUP_TOMBSTONE_PEPPER", "fedcba9876543210fedcba9876543210")
+	t.Setenv("JWT_ED25519_PRIVATE_KEY_B64", "dGVzdC1lZDI1NTE5LXByaXZhdGUta2V5")
+	t.Setenv("JWT_KEY_ID", "jwt-prod-2026-01")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed for production compose contract: %v", err)
+	}
+	if cfg.ListenAddr != ":8082" {
+		t.Fatalf("ListenAddr = %q, want :8082", cfg.ListenAddr)
+	}
+	if cfg.SearchBinary != "/usr/local/bin/maktaba-search" {
+		t.Fatalf("SearchBinary = %q, want /usr/local/bin/maktaba-search", cfg.SearchBinary)
+	}
+	if cfg.TantivyIndexDir != "/srv/maktaba/index/passages" {
+		t.Fatalf("TantivyIndexDir = %q, want /srv/maktaba/index/passages", cfg.TantivyIndexDir)
+	}
+	if cfg.JWTKeyID != "jwt-prod-2026-01" {
+		t.Fatalf("JWTKeyID = %q, want jwt-prod-2026-01", cfg.JWTKeyID)
+	}
+}
