@@ -14,6 +14,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
 COPY tools/ ./tools/
 RUN cargo build --release -p tantivy-index --bin maktaba-search \
+    && mkdir -p /out \
     && cp target/release/maktaba-search /out/maktaba-search
 
 FROM alpine:3.25
