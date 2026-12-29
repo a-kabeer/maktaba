@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,8 +91,7 @@ type Store struct {
 	nowFn           func() time.Time
 
 	// Off-DB keyed HMAC deletion ledger (never stored in PostgreSQL per ADR-001 v1.3).
-	tombstoneMu      sync.RWMutex
-	deletedUserHMACs map[string]time.Time
+	tombstones *TombstoneLedger
 }
 
 func New(pool *pgxpool.Pool, otpPepper, tombstonePepper []byte, nowFn func() time.Time) *Store {
@@ -103,15 +101,19 @@ func New(pool *pgxpool.Pool, otpPepper, tombstonePepper []byte, nowFn func() tim
 	if len(otpPepper) == 0 {
 		otpPepper = []byte("dev-ephemeral-otp-pepper")
 	}
-	if len(tombstonePepper) == 0 {
-		tombstonePepper = []byte("dev-ephemeral-tombstone-pepper")
-	}
+	ledger, _ := NewTombstoneLedger("", tombstonePepper, nil)
 	return &Store{
-		pool:             pool,
-		otpPepper:        append([]byte(nil), otpPepper...),
-		tombstonePepper:  append([]byte(nil), tombstonePepper...),
-		nowFn:            nowFn,
-		deletedUserHMACs: make(map[string]time.Time),
+		pool:       pool,
+		otpPepper:  append([]byte(nil), otpPepper...),
+		nowFn:      nowFn,
+		tombstones: ledger,
+	}
+}
+
+// SetTombstoneLedger attaches a durable off-DB TombstoneLedger to the Store.
+func (s *Store) SetTombstoneLedger(ledger *TombstoneLedger) {
+	if ledger != nil {
+		s.tombstones = ledger
 	}
 }
 
@@ -121,25 +123,18 @@ func (s *Store) computeOTPHMAC(email, code string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Store) computeUserDeletionHMAC(userID string) string {
-	mac := hmac.New(sha256.New, s.tombstonePepper)
-	mac.Write([]byte("deleted_user:" + strings.TrimSpace(userID)))
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
 func (s *Store) IsAccountDeleted(userID string) bool {
-	digest := s.computeUserDeletionHMAC(userID)
-	s.tombstoneMu.RLock()
-	_, deleted := s.deletedUserHMACs[digest]
-	s.tombstoneMu.RUnlock()
-	return deleted
+	if s.tombstones == nil {
+		return false
+	}
+	return s.tombstones.IsDeleted(userID)
 }
 
-func (s *Store) recordAccountDeleted(userID string, now time.Time) {
-	digest := s.computeUserDeletionHMAC(userID)
-	s.tombstoneMu.Lock()
-	s.deletedUserHMACs[digest] = now
-	s.tombstoneMu.Unlock()
+func (s *Store) recordAccountDeleted(userID string, now time.Time) error {
+	if s.tombstones == nil {
+		return nil
+	}
+	return s.tombstones.Record(userID, now)
 }
 
 func hashRefreshToken(raw string) string {
@@ -1565,13 +1560,36 @@ func (s *Store) GetExport(ctx context.Context, userID, exportID string) (Account
 	return exp, nil
 }
 
-// DeleteAccount permanently deletes the user row (ON DELETE CASCADE removes all child records)
-// and records a keyed HMAC-SHA256 tombstone in the off-DB deletion ledger.
+// MarkExportReady transitions an account_exports row to 'ready' with its download path and expiry.
+func (s *Store) MarkExportReady(ctx context.Context, userID, exportID, downloadURL string, expiresAt time.Time) (AccountExport, error) {
+	var exp AccountExport
+	err := s.pool.QueryRow(ctx,
+		`UPDATE account_exports
+		 SET status = 'ready', object_key = $3, expires_at = $4
+		 WHERE user_id = $1::uuid AND export_id = $2::uuid
+		 RETURNING export_id::text, status, expires_at`,
+		userID, exportID, downloadURL, expiresAt.UTC(),
+	).Scan(&exp.ExportID, &exp.Status, &exp.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccountExport{}, ErrExportNotFound
+	}
+	if err != nil {
+		return AccountExport{}, err
+	}
+	url := downloadURL
+	exp.DownloadURL = &url
+	return exp, nil
+}
+
+// DeleteAccount records a durable keyed HMAC-SHA256 tombstone in the off-DB deletion ledger
+// BEFORE deleting the user row (ON DELETE CASCADE removes all child records).
 func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 	now := s.nowFn().UTC()
+	if err := s.recordAccountDeleted(userID, now); err != nil {
+		return err
+	}
 	if _, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, userID); err != nil {
 		return err
 	}
-	s.recordAccountDeleted(userID, now)
 	return nil
 }

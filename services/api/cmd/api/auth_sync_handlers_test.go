@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -366,24 +367,32 @@ func TestAccountPreferencesExportAndDeletionReauth(t *testing.T) {
 		t.Fatalf("bad prefs status = %d, want 400", badPrefs.Code)
 	}
 
-	// 2. POST & GET export
+	// 2. POST, GET, and download export bundle
 	expCreate := doJSONRequest(t, mux, http.MethodPost, "/api/v1/account/export", nil, access, nil)
 	if expCreate.Code != http.StatusAccepted {
 		t.Fatalf("create export status = %d, want 202 (body=%s)", expCreate.Code, expCreate.Body.String())
 	}
 	var expBody struct {
-		ExportID string `json:"export_id"`
-		Status   string `json:"status"`
+		ExportID    string  `json:"export_id"`
+		Status      string  `json:"status"`
+		DownloadURL *string `json:"download_url"`
 	}
 	if err := json.Unmarshal(expCreate.Body.Bytes(), &expBody); err != nil {
 		t.Fatal(err)
 	}
-	if expBody.ExportID == "" || expBody.Status != "queued" {
+	if expBody.ExportID == "" || expBody.Status != "ready" || expBody.DownloadURL == nil {
 		t.Fatalf("unexpected export body: %+v", expBody)
 	}
 	expGet := doJSONRequest(t, mux, http.MethodGet, "/api/v1/account/export/"+expBody.ExportID, nil, access, nil)
 	if expGet.Code != http.StatusOK {
 		t.Fatalf("get export status = %d, want 200", expGet.Code)
+	}
+	expDownload := doJSONRequest(t, mux, http.MethodGet, *expBody.DownloadURL, nil, access, nil)
+	if expDownload.Code != http.StatusOK {
+		t.Fatalf("download export status = %d, want 200 (body=%s)", expDownload.Code, expDownload.Body.String())
+	}
+	if !strings.Contains(expDownload.Body.String(), `"schema_version": "export-v1"`) {
+		t.Fatalf("unexpected export download payload: %s", expDownload.Body.String())
 	}
 
 	// 3. DELETE /api/v1/account after >5m requires re-auth (403 REAUTH_REQUIRED)
@@ -410,5 +419,16 @@ func TestAccountPreferencesExportAndDeletionReauth(t *testing.T) {
 	var deletedErr apiErrorResponse
 	if err := json.Unmarshal(afterDel.Body.Bytes(), &deletedErr); err != nil || deletedErr.Code != "ACCOUNT_DELETED" {
 		t.Fatalf("expected ACCOUNT_DELETED, got %+v", deletedErr)
+	}
+
+	// 5. Expired access token for deleted account still returns 401 ACCOUNT_DELETED (not TOKEN_EXPIRED).
+	now = now.Add(2 * time.Hour)
+	expiredAfterDel := doJSONRequest(t, mux, http.MethodGet, "/api/v1/account/preferences", nil, freshAccess, nil)
+	if expiredAfterDel.Code != http.StatusUnauthorized {
+		t.Fatalf("expired post-delete status = %d, want 401", expiredAfterDel.Code)
+	}
+	var expiredDeletedErr apiErrorResponse
+	if err := json.Unmarshal(expiredAfterDel.Body.Bytes(), &expiredDeletedErr); err != nil || expiredDeletedErr.Code != "ACCOUNT_DELETED" {
+		t.Fatalf("expected ACCOUNT_DELETED on expired JWT, got %+v", expiredDeletedErr)
 	}
 }
