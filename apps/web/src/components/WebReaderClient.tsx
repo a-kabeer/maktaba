@@ -140,7 +140,10 @@ export function WebReaderClient({
   });
 
   const passages = passagesQuery.data?.passages ?? [];
-  const footnotes = passagesQuery.data?.footnotes ?? [];
+  const visiblePassageIds = new Set(passages.map((p) => p.passage_id));
+  const footnotes = (passagesQuery.data?.footnotes ?? []).filter((fn) =>
+    visiblePassageIds.has(fn.passage_id),
+  );
   const pageMappings = passagesQuery.data?.page_mappings ?? [];
   const tocNodes = bookDetail.data?.toc_nodes ?? [];
 
