@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -286,6 +287,10 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: totalHits, Hits: hits})
+	})
+
+	mux.HandleFunc("GET /api/v1/dictionary", func(w http.ResponseWriter, r *http.Request) {
+		handleDictionaryLookup(w, r, cfg.SearchBinary, resolveDictionaryIndexDir(cfg.TantivyIndexDir))
 	})
 
 	mux.HandleFunc("GET /books/{key...}", func(w http.ResponseWriter, r *http.Request) {
@@ -574,6 +579,86 @@ func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string,
 		})
 	}
 	return searchOutput.TotalHits, hits, nil
+}
+
+type dictionaryResponseHit struct {
+	EntryID         string  `json:"entry_id"`
+	BookID          string  `json:"book_id"`
+	PassageID       string  `json:"passage_id"`
+	HeadwordDisplay string  `json:"headword_display"`
+	RootAr          *string `json:"root_ar"`
+	Score           float32 `json:"score"`
+}
+
+type dictionaryResponse struct {
+	Mode string                  `json:"mode"`
+	Hits []dictionaryResponseHit `json:"hits"`
+}
+
+func resolveDictionaryIndexDir(passageIndexDir string) string {
+	if override := strings.TrimSpace(os.Getenv("TANTIVY_DICT_INDEX_DIR")); override != "" {
+		return override
+	}
+	return filepath.Join(filepath.Dir(passageIndexDir), "dict")
+}
+
+func handleDictionaryLookup(w http.ResponseWriter, r *http.Request, searchBinary, dictIndexDir string) {
+	rawQuery := strings.TrimSpace(r.URL.Query().Get("q"))
+	mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+	if mode == "" {
+		mode = "exact"
+	}
+	if mode != "exact" && mode != "broad" {
+		http.Error(w, "mode must be exact or broad", http.StatusBadRequest)
+		return
+	}
+	limit := 10
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > 50 {
+			http.Error(w, "limit must be between 1 and 50", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	if rawQuery == "" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(dictionaryResponse{Mode: mode, Hits: []dictionaryResponseHit{}})
+		return
+	}
+	hits, err := runTantivyDictionaryLookup(r.Context(), searchBinary, dictIndexDir, rawQuery, mode, limit)
+	if err != nil {
+		log.Printf("Tantivy dictionary lookup failed: %v", err)
+		http.Error(w, "dictionary index unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(dictionaryResponse{Mode: mode, Hits: hits})
+}
+
+func runTantivyDictionaryLookup(ctx context.Context, searchBinary, dictIndexDir, query, mode string, limit int) ([]dictionaryResponseHit, error) {
+	reqBody, err := json.Marshal(map[string]any{
+		"query": query,
+		"mode":  mode,
+		"limit": limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, searchBinary, "--dictionary", "--index-dir", dictIndexDir)
+	cmd.Stdin = bytes.NewReader(reqBody)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var hits []dictionaryResponseHit
+	if err := json.Unmarshal(output, &hits); err != nil {
+		return nil, err
+	}
+	if hits == nil {
+		hits = []dictionaryResponseHit{}
+	}
+	return hits, nil
 }
 
 func querySQLiteJSON(ctx context.Context, dbPath, query string) (json.RawMessage, error) {
