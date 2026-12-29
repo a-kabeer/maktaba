@@ -9,7 +9,7 @@ base64 = "0.22"
 crypto-jcs = { path = "../crypto-jcs" }
 ed25519-dalek = "2.2"
 hex = "0.4"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tantivy-index = { path = "../tantivy-index" }
