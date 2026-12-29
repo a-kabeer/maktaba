@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> LandingOrSession: Launch App
+    LandingOrSession --> SinglePaneWorkspace: Open Tab
+    SinglePaneWorkspace --> VerticalSplitWorkspace: Select "مساحتان رأسيا"
+    SinglePaneWorkspace --> HorizontalSplitWorkspace: Select "مساحتان أفقيا"
+    VerticalSplitWorkspace --> SinglePaneWorkspace: Select "مساحة واحدة" or Close Pane Tabs
+    HorizontalSplitWorkspace --> SinglePaneWorkspace: Select "مساحة واحدة" or Close Pane Tabs
+
+    SinglePaneWorkspace --> BookReader: Open Book Tab
+    BookReader --> ReaderWithTakhrij: Click "التخريج" Pill
+    BookReader --> ReaderWithTarajim: Click "التراجم" or Inline Narrator
+    BookReader --> ReaderWithIsnadTree: Click "طرق الحديث" Pill
+    BookReader --> ReaderWithPDF: Press F11 or Click PDF Icon
+    BookReader --> ReaderWithComments: Toggle "التعليقات" Bubble
+    ReaderWithTakhrij --> StandaloneTakhrijTab: Click "عرض التخريج في تبويب مستقل"
+    ReaderWithTarajim --> StandaloneManListTab: Click "عرض الترجمة في تبويب مستقل"
+    ReaderWithIsnadTree --> StandaloneManListTab: Click "عرض الترجمة في تبويب مستقل"
+    ReaderWithIsnadTree --> StandaloneIsnadTab: Click "عرض الشجرة في تبويب مستقل"
+    BookReader --> SinglePaneWorkspace: Press Esc ("إغلاق التبويب الحالي")

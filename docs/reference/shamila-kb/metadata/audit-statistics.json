@@ -1,0 +1,85 @@
+{
+  "application_identification": {
+    "ui_title": "المكتبة الشاملة",
+    "product_name": "Shamela Library",
+    "binary_version": "2.0.0.0",
+    "release_date_arabic": "جمادى الآخرة ١٤٤٨",
+    "total_books_observed": 8598,
+    "total_authors_observed": 3190,
+    "total_abstracts_observed": 1686,
+    "os": "Microsoft Windows 10 Pro (10.0.19045, Build 19045, 64-bit)",
+    "display": "1366x768 (WorkArea 1366x728), 96 DPI (100%)"
+  },
+  "totals": {
+    "required_markdown_docs": 21,
+    "top_level_navigation_controls": 17,
+    "menus_and_context_menus": 11,
+    "nested_submenus": 1,
+    "total_menu_and_submenu_items": 63,
+    "total_ui_components_inventoried": 157,
+    "total_discovered_features": 61,
+    "total_workflows": 7,
+    "total_scenarios": 4,
+    "total_screenshots": 100,
+    "total_mermaid_files": 6,
+    "inline_mermaid_blocks": 6,
+    "total_test_cases": 25,
+    "settings_pages_audited": 11,
+    "user_data_export_categories": 12,
+    "live_tooltip_captures_across_batches": 113
+  },
+  "feature_verification": {
+    "Verified": 49,
+    "Inferred": 4,
+    "Not Verified": 8,
+    "Not Available": 0,
+    "verified_percentage": 80.33
+  },
+  "test_case_results": {
+    "PASS": 22,
+    "NOT VERIFIED": 2,
+    "BLOCKED": 1,
+    "NOT APPLICABLE": 0
+  },
+  "limitations_summary": {
+    "not_available_ui_patterns_documented": 3,
+    "network_blocked_items": [
+      "LIB-009 (live download)",
+      "QRN-005 (network Mushaf PDFs)"
+    ],
+    "safety_restricted_not_verified_items": [
+      "LIB-006",
+      "LIB-007",
+      "ANNOT-006",
+      "AI-001 (send)",
+      "AI-003",
+      "SET-001..005 (save/export/import)",
+      "SYS-003",
+      "SRCH-006 (delete)"
+    ]
+  },
+  "menu_items_breakdown": {
+    "system_menu": 6,
+    "tab_corner_menu_template": 1,
+    "quick_search_scope_menu": 4,
+    "nawafidh_menu": 9,
+    "search_gear_menu": 3,
+    "quran_font_dropdown": 3,
+    "tab_context_menu": 7,
+    "reader_quran_context_menu_actions": 14,
+    "mudhakirat_editor_context_menu": 7,
+    "ai_conversation_context_menu": 3,
+    "sessions_context_menu": 3,
+    "sessions_nested_submenu_observed_entries": 3
+  },
+  "ui_components_tally": {
+    "main_window_and_toolbars": 18,
+    "reader_and_sidebar": 24,
+    "comments_and_pdf_viewer": 18,
+    "hadith_services": 16,
+    "quran_and_tafsir": 12,
+    "search_dialog_and_results": 17,
+    "taqyeedat_and_mudhakirat": 30,
+    "ai_and_dialogs_and_settings": 22
+  }
+}
