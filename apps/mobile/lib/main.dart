@@ -146,7 +146,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
     final palette = AppThemeEngine.paletteFor(themeMode);
     final databaseState = ref.watch(localUserDatabaseProvider);
 
-    final database = databaseState.value;
+    final database = databaseState.valueOrNull;
     if (database == null) {
       return Directionality(
         textDirection: l10n.textDirection,
