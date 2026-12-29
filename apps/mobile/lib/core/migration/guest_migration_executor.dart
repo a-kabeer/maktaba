@@ -74,6 +74,21 @@ class AccountDatabaseManager {
     );
   }
 
+  /// Deletes only the isolated `user_data_<userId>.db` (and SQLite WAL/SHM
+  /// sidecar files). Never touches `user_data_guest.db`, `catalog.db`, or `books/`.
+  bool deleteUserDatabase(String userId) {
+    final basePath = userDbPath(userId);
+    var deletedAny = false;
+    for (final suffix in const ['', '-wal', '-shm']) {
+      final file = File('$basePath$suffix');
+      if (file.existsSync()) {
+        file.deleteSync();
+        deletedAny = true;
+      }
+    }
+    return deletedAny;
+  }
+
   /// Opens the appropriate isolated database for [mode].
   ///
   /// - [AccountSyncMode.guest]: opens `user_data_guest.db`.

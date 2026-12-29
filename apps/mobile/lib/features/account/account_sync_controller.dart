@@ -56,6 +56,7 @@ class AccountSyncController extends ChangeNotifier {
   AccountSyncController({
     required this.apiClient,
     MigrationWorkspaceOpener? migrationWorkspaceOpener,
+    this.onAccountDeletedCleanup,
     String Function()? uuidGenerator,
     String Function()? nowIsoProvider,
   }) : _migrationWorkspaceOpener =
@@ -66,8 +67,19 @@ class AccountSyncController extends ChangeNotifier {
 
   final HttpAuthSyncClient apiClient;
   final MigrationWorkspaceOpener _migrationWorkspaceOpener;
+  final Future<void> Function(String userId)? onAccountDeletedCleanup;
   final String Function() _nextUuid;
   final String Function() _nowIso;
+
+  /// Default host cleanup helper that deletes only `user_data_<userId>.db`
+  /// (and its WAL/SHM sidecars), preserving `books/`, `catalog.db`, and `user_data_guest.db`.
+  static Future<void> defaultDeleteUserDatabase(String userId) async {
+    final supportDirectory = await getApplicationSupportDirectory();
+    final usersDirectory = Directory(
+      '${supportDirectory.path}${Platform.pathSeparator}users',
+    );
+    AccountDatabaseManager(usersDirectory).deleteUserDatabase(userId);
+  }
 
   AccountSyncMode _mode = AccountSyncMode.guest;
   AccountSyncMode get mode => _mode;
@@ -840,6 +852,12 @@ class AccountSyncController extends ChangeNotifier {
     required bool fromRemoteError,
     String? detail,
   }) {
+    final deletedUserId = _userId;
+    if (deletedUserId != null &&
+        deletedUserId.isNotEmpty &&
+        onAccountDeletedCleanup != null) {
+      onAccountDeletedCleanup!(deletedUserId).catchError((_) {});
+    }
     _mode = AccountSyncMode.guest;
     _userId = null;
     _signedInEmail = null;
