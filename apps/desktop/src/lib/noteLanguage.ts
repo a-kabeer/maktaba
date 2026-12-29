@@ -13,7 +13,8 @@ export interface NoteTypographySpec {
 const NOTE_LANG_STORAGE_KEY = 'mk_desktop_note_languages_v1';
 
 // Letters used distinctly in Urdu orthography (not standard Arabic letters).
-const URDU_SPECIFIC_PATTERN = /[ٹڈڑںےپچگھ]/;
+// Includes Urdu Heh Goal (ہ U+06C1), distinct from Arabic ه (U+0647) / ة (U+0629).
+const URDU_SPECIFIC_PATTERN = /[ٹڈڑںےپچگھہ]/;
 
 export function getNoteTypography(lang: NoteLanguage): NoteTypographySpec {
   if (lang === 'ar') {
