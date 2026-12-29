@@ -74,15 +74,22 @@ case "$MODE" in
     age -d -i "$AGE_KEY" "$ENC_FILE" \
       | docker exec -i "$DR_CONTAINER" psql -v ON_ERROR_STOP=1 -U dr_verify -d dr_verify >/dev/null
 
-    # Scrub any user whose HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id) appears in the off-DB ledger.
+    # Scrub any user whose HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, "deleted_user:" || user_id)
+    # appears in the off-DB ledger (supports both NDJSON tombstones.ndjson and raw hex lines).
     SCRUBBED=0
     if [[ -s "$TOMBSTONE_LEDGER" ]]; then
-      while IFS= read -r hmac_hex; do
+      while IFS= read -r raw_line; do
+        [[ -z "$raw_line" ]] && continue
+        if [[ "$raw_line" == \{* ]]; then
+          hmac_hex="$(printf '%s' "$raw_line" | sed -n 's/.*"user_hmac":"\([0-9a-fA-F]*\)".*/\1/p')"
+        else
+          hmac_hex="$raw_line"
+        fi
         [[ -z "$hmac_hex" ]] && continue
         docker exec -i "$DR_CONTAINER" psql -v ON_ERROR_STOP=1 -U dr_verify -d dr_verify \
           -v pepper="$BACKUP_TOMBSTONE_PEPPER" -v target_hmac="$hmac_hex" >/dev/null <<'SQL'
 DELETE FROM users
-WHERE encode(hmac(id::text, :'pepper', 'sha256'), 'hex') = :'target_hmac';
+WHERE encode(hmac('deleted_user:' || id::text, :'pepper', 'sha256'), 'hex') = :'target_hmac';
 SQL
         SCRUBBED=$((SCRUBBED + 1))
       done < "$TOMBSTONE_LEDGER"
