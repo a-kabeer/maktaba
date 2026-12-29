@@ -1,0 +1,101 @@
+Screenshot ID,Filename,Feature ID,UI area,Description,Capture status,Related documentation file
+SCR-001,screenshots/bookmarks/01-taqyeedat-screen.png,ANNOT-003,Bookmarks / Annotations,شاشة التقييدات الرئيسية مع شريط التصفية والألوان الأربعة وقائمة الكتب,Verified,FEATURE-CATALOG.md
+SCR-002,screenshots/bookmarks/02-mudhakirat-screen.png,ANNOT-004,Memos,شاشة المذكرات مع شجرة المجلدات والمحرر وخيار مراقبة الحافظة التلقائية,Verified,FEATURE-CATALOG.md
+SCR-003,screenshots/context-menus/01-tab-context-menu.png,WIN-001,Context Menus,قائمة السياق عند النقر الأيمن على رأس التبويب (تثبيت، إغلاق، نقل، تغيير عدد الكلمات),Verified,MENU-INVENTORY.md
+SCR-004,screenshots/context-menus/02-reader-context-menu.png,READ-008,Context Menus,قائمة سياق القارئ بدون تحديد نص (بحث جوجل والشارات معطلة، تعليق مفعل),Verified,MENU-INVENTORY.md
+SCR-005,screenshots/context-menus/03-reader-selection-context-menu.png,ANNOT-001,Context Menus,قائمة سياق القارئ مع تحديد نص (تفعيل البحث ودوائر التظليل الأربعة),Verified,MENU-INVENTORY.md
+SCR-006,screenshots/context-menus/04-ai-conversation-context.png,AI-002,Context Menus,قائمة سياق محادثة الذكاء الاصطناعي (إعادة تسمية، تثبيت، حذف),Verified,MENU-INVENTORY.md
+SCR-007,screenshots/context-menus/05-quran-context-menu.png,QRN-002,Context Menus,قائمة سياق المصحف المتضمنة خيار نسخ بالرسم الإملائي,Verified,MENU-INVENTORY.md
+SCR-008,screenshots/context-menus/07-mudhakirat-editor-context.png,ANNOT-004,Context Menus,قائمة سياق محرر النصوص داخل شاشة مذكرات (تراجع حتى اختيار الكل),Verified,MENU-INVENTORY.md
+SCR-009,screenshots/context-menus/08-sessions-context-menu.png,WIN-004,Context Menus,قائمة سياق جلسات العمل السابقة في نافذة المحفوظات,Verified,MENU-INVENTORY.md
+SCR-010,screenshots/dialogs/01-sessions-previous.png,WIN-004,Dialogs,نافذة المحفوظات — تبويب جلسات العمل السابقة,Verified,DATA-PERSISTENCE.md
+SCR-011,screenshots/dialogs/02-sessions-saved.png,WIN-004,Dialogs,نافذة المحفوظات — تبويب جلسات العمل المحفوظة,Verified,DATA-PERSISTENCE.md
+SCR-012,screenshots/dialogs/03-sessions-saved-searches.png,WIN-004,Dialogs,نافذة المحفوظات — تبويب نتائج البحث المحفوظة,Verified,DATA-PERSISTENCE.md
+SCR-013,screenshots/dialogs/05-whats-new-releases.png,SYS-002,Dialogs,نافذة جديد الإصدارات وسجل التحديثات من 1442 حتى جمادى الآخرة 1448 هـ,Verified,APPLICATION-OVERVIEW.md
+SCR-014,screenshots/dialogs/06-tab-word-count-dialog.png,WIN-001,Dialogs,استدعاء خيار تغيير عدد الكلمات في رأس التبويب وتمييز الحقل بالإطار الأحمر,Verified,SETTINGS-IMPACT-MAP.md
+SCR-015,screenshots/edge-cases/01-search-loading-indicator.png,SRCH-001,Edge Cases,مؤشر التجهيز للبحث أثناء انتظار جلب النتائج,Verified,ERRORS-AND-EDGE-CASES.md
+SCR-016,screenshots/edge-cases/02-empty-search-query.png,SRCH-002,Edge Cases,حالة نافذة البحث الفارغة وعنصر تفريغ القائمة,Verified,ERRORS-AND-EDGE-CASES.md
+SCR-017,screenshots/edge-cases/03-zero-search-results.png,SRCH-001,Edge Cases,رسالة الخطأ/الفراغ (لا نتائج / لا توجد نتائج) عند البحث السريع بعبارة غير موجودة,Verified,ERRORS-AND-EDGE-CASES.md
+SCR-018,screenshots/edge-cases/04-empty-book-search.png,LIB-001,Edge Cases,نتيجة تصفية فارغة في نافذة اختيار كتاب عند إدخال نص غير مطابق,Verified,ERRORS-AND-EDGE-CASES.md
+SCR-019,screenshots/library/01-book-chooser-search.png,LIB-001,Library,نافذة اختيار كتاب F10 — تبويب الكتب مع شريط البحث وبطاقة الكتاب,Verified,FEATURE-CATALOG.md
+SCR-020,screenshots/library/02-references-authors.png,LIB-004,Library,تبويب المراجع — تراجم المؤلفين مرتبة حسب القرون مع الكتب المرتبطة,Verified,FEATURE-CATALOG.md
+SCR-021,screenshots/library/03-references-books.png,LIB-004,Library,تبويب المراجع — قائمة الكتب وبطاقة التعريف السفلية,Verified,FEATURE-CATALOG.md
+SCR-022,screenshots/library/04-references-abstracts.png,LIB-004,Library,تبويب المراجع — النبذات التعريفية (عدد النبذات: 1686),Verified,FEATURE-CATALOG.md
+SCR-023,screenshots/library/05-chooser-categories.png,LIB-002,Library,نافذة اختيار كتاب — تبويب التصنيف مع خيارات نوع الكتاب والمطبوعات,Verified,FEATURE-CATALOG.md
+SCR-024,screenshots/library/06-chooser-authors.png,LIB-002,Library,نافذة اختيار كتاب — تبويب المؤلفون,Verified,FEATURE-CATALOG.md
+SCR-025,screenshots/library/07-chooser-favorites.png,LIB-003,Library,نافذة اختيار كتاب — تبويب المفضلة,Verified,FEATURE-CATALOG.md
+SCR-026,screenshots/library/08-chooser-recent.png,LIB-003,Library,نافذة اختيار كتاب — تبويب مؤخرا (سجل الكتب المفتوحة),Verified,DATA-PERSISTENCE.md
+SCR-027,screenshots/library/09-chooser-downloads.png,LIB-003,Library,نافذة اختيار كتاب — تبويب التنزيلات,Verified,FEATURE-CATALOG.md
+SCR-028,screenshots/library/10-controlpanel-categories.png,LIB-005,Library,لوحة التحكم F2 — تبويب التصنيف وأعداد الكتب لكل قسم وفلاتر الأنواع,Verified,FEATURE-CATALOG.md
+SCR-029,screenshots/library/11-controlpanel-authors.png,LIB-005,Library,لوحة التحكم F2 — تبويب المؤلفون وأزرار حذف/تصدير الكتب المحددة,Verified,FEATURE-CATALOG.md
+SCR-030,screenshots/main-window/00-initial-window.png,WIN-001,Main Window,النافذة الرئيسية الابتدائية في وضع التكبير (1366x728 مساحة العمل),Verified,APPLICATION-OVERVIEW.md
+SCR-031,screenshots/main-window/01-restored-window.png,WIN-001,Main Window,النافذة الرئيسية في وضع الاستعادة المرن,Verified,APPLICATION-OVERVIEW.md
+SCR-032,screenshots/main-window/03-split-vertical.png,WIN-002,Main Window,النافذة الرئيسية مقسمة إلى مساحتين رأسيا,Verified,NAVIGATION-MAP.md
+SCR-033,screenshots/main-window/04-second-window.png,WIN-003,Main Window,نافذة ثانية مستقلة (Ctrl+N) تعرض شاشة البداية بخط المكتبة الشاملة,Verified,APPLICATION-OVERVIEW.md
+SCR-034,screenshots/menus/01-system-menu.png,WIN-003,Menus,قائمة النظام القياسية Alt+Space للنافذة الرئيسية,Verified,MENU-INVENTORY.md
+SCR-035,screenshots/menus/02-tab-corner-menu.png,WIN-001,Menus,قائمة التبويبات المفتوحة ▼ (Alt+T) في الزاوية اليسرى,Verified,MENU-INVENTORY.md
+SCR-036,screenshots/menus/03-quick-search-scope-menu.png,SRCH-001,Menus,القائمة المنسدلة لخيارات البحث السريع (إجمالي وتفصيلي بأنواعه الثلاثة),Verified,MENU-INVENTORY.md
+SCR-037,screenshots/menus/04-update-badge-click.png,LIB-009,Menus,حالة دوران مؤشر التحقق من التحديثات أعلى يسار الشريط الرئيسي,Verified,ERRORS-AND-EDGE-CASES.md
+SCR-038,screenshots/menus/06-btn-rasilna.png,SYS-001,Menus,نافذة راسل المكتبة الشاملة المفتوحة من الشريط الرئيسي,Verified,MENU-INVENTORY.md
+SCR-039,screenshots/menus/08-btn-nawafidh.png,WIN-002,Menus,قائمة النوافذ مع تبويب واحد مفتوح (حالات تعطيل انتقائية),Verified,MENU-INVENTORY.md
+SCR-040,screenshots/menus/08b-btn-nawafidh-multitab.png,WIN-002,Menus,قائمة النوافذ مع تعدد التبويبات المفتوحة,Verified,MENU-INVENTORY.md
+SCR-041,screenshots/menus/08c-btn-nawafidh-split.png,WIN-002,Menus,قائمة النوافذ أثناء تفعيل التقسيم الرأسي,Verified,MENU-INVENTORY.md
+SCR-042,screenshots/menus/09-btn-jalasat.png,WIN-004,Menus,فتح نافذة المحفوظات من زر جلسات Ctrl+L,Verified,MENU-INVENTORY.md
+SCR-043,screenshots/menus/10-btn-taqyeedat.png,ANNOT-003,Menus,فتح تبويب تقييدات من الشريط الرئيسي,Verified,MENU-INVENTORY.md
+SCR-044,screenshots/menus/11-btn-mudhakirat.png,ANNOT-004,Menus,فتح تبويب مذكرات من الشريط الرئيسي,Verified,MENU-INVENTORY.md
+SCR-045,screenshots/menus/12-btn-marajie.png,LIB-004,Menus,فتح تبويب المراجع من الشريط الرئيسي,Verified,MENU-INVENTORY.md
+SCR-046,screenshots/menus/13-btn-tahakkum.png,LIB-005,Menus,فتح لوحة التحكم من الشريط الرئيسي F2,Verified,MENU-INVENTORY.md
+SCR-047,screenshots/menus/14-btn-dhakaa.png,AI-001,Menus,فتح شاشة الذكاء الاصطناعي (اسأل الشاملة) مع رصيد 20 ورابط خادم MCP,Verified,MENU-INVENTORY.md
+SCR-048,screenshots/menus/15-btn-bahth.png,SRCH-002,Menus,فتح نافذة البحث الشامل F3,Verified,MENU-INVENTORY.md
+SCR-049,screenshots/menus/17-btn-kitab.png,LIB-001,Menus,فتح نافذة اختيار كتاب F10 من الزر الرئيسي كتاب,Verified,MENU-INVENTORY.md
+SCR-050,screenshots/menus/18-selectbook-gear-menu.png,LIB-001,Menus,قائمة الترس (البحث في) داخل نافذة اختيار كتاب,Verified,MENU-INVENTORY.md
+SCR-051,screenshots/menus/19-controlpanel-gear-menu.png,LIB-005,Menus,قائمة الترس (البحث في) داخل لوحة التحكم,Verified,MENU-INVENTORY.md
+SCR-052,screenshots/menus/20-quran-font-dropdown.png,QRN-002,Menus,قائمة اختيار خط القرآن الكريم (خط المجمع، الخط الأميري، الرسم الإملائي),Verified,MENU-INVENTORY.md
+SCR-053,screenshots/reader/01-reader-main-screen.png,READ-001,Reader,واجهة قارئ الكتب الرئيسية على صحيح البخاري مع الشجرة الجانبية وأشرطة التحكم,Verified,READER-DEEP-DIVE.md
+SCR-054,screenshots/reader/02-reader-book-card.png,LIB-008,Reader,بطاقة بيانات الكتاب داخل القارئ,Verified,READER-DEEP-DIVE.md
+SCR-055,screenshots/reader/03-reader-comments-pane.png,ANNOT-002,Reader,لوحة التعليقات السفلية المدمجة داخل القارئ مع أزرار الحفظ والتثبيت والتراجع,Verified,READER-DEEP-DIVE.md
+SCR-056,screenshots/reader/04-reader-pdf-view.png,READ-011,Reader,عارض النسخة المصورة (PDF) المقسم مع شريط أدوات التدوير والتكبير والملائمة,Verified,READER-DEEP-DIVE.md
+SCR-057,screenshots/reader/05-quran-mushaf.png,QRN-001,Quran Reader,عارض المصحف الشريف مع السور والآيات والأجزاء والأرباع والصفحات 1-604,Verified,READER-DEEP-DIVE.md
+SCR-058,screenshots/reader/06-quran-tafsir-mode.png,QRN-003,Quran Reader,وضع التفسير داخل القرآن الكريم مع قارئ التفسير وزر تحرير القائمة,Verified,READER-DEEP-DIVE.md
+SCR-059,screenshots/reader/07-sidebar-inbook-search.png,READ-005,Reader Sidebar,الشريط الجانبي للقارئ — البحث في الكتاب الحالي,Verified,READER-DEEP-DIVE.md
+SCR-060,screenshots/reader/08-sidebar-other-editions.png,READ-004,Reader Sidebar,الشريط الجانبي للقارئ — طبعات/أخرى للكتاب,Verified,READER-DEEP-DIVE.md
+SCR-061,screenshots/reader/09-sidebar-same-category.png,READ-004,Reader Sidebar,الشريط الجانبي للقارئ — كتب من نفس القسم,Verified,READER-DEEP-DIVE.md
+SCR-062,screenshots/reader/10-sidebar-author-books.png,READ-004,Reader Sidebar,الشريط الجانبي للقارئ — كتب المؤلف,Verified,READER-DEEP-DIVE.md
+SCR-063,screenshots/reader/11-sidebar-annotations.png,READ-004,Reader Sidebar,الشريط الجانبي للقارئ — التقييدات,Verified,READER-DEEP-DIVE.md
+SCR-064,screenshots/reader/12-sidebar-history.png,READ-004,Reader Sidebar,الشريط الجانبي للقارئ — السجل,Verified,READER-DEEP-DIVE.md
+SCR-065,screenshots/reader/13-reader-hadith-jump.png,READ-003,Reader,الانتقال المباشر لحديث محدد عبر خانة الرقم في أسفل القارئ,Verified,READER-DEEP-DIVE.md
+SCR-066,screenshots/reader/14-reader-hadith-services.png,HAD-001,Hadith Services,ظهور أزرار التخريج والتراجم وطرق الحديث وأسماء الرواة الزرقاء في الكتب المخدومة,Verified,READER-DEEP-DIVE.md
+SCR-067,screenshots/reader/15-reader-no-tashkeel.png,READ-006,Reader,عرض نص الكتاب بعد إخفاء التشكيل عبر زر التشكيل,Verified,READER-DEEP-DIVE.md
+SCR-068,screenshots/reader/16-reader-inpage-search.png,READ-005,Reader,استخدام شريط البحث في الصفحة داخل القارئ,Verified,READER-DEEP-DIVE.md
+SCR-069,screenshots/reader/17-reader-sidebar-collapsed.png,READ-004,Reader,طي الشريط الجانبي (Ctrl+B) لتوسيع مساحة القراءة,Verified,READER-DEEP-DIVE.md
+SCR-070,screenshots/reader/18-reader-zoom-in.png,READ-012,Reader,تكبير نص الكتاب عبر منزلق التكبير,Verified,READER-DEEP-DIVE.md
+SCR-071,screenshots/reader/19-hadith-takhrij.png,HAD-002,Hadith Services,نقر زر التخريج وفتح جزء التخريج المنقسم عموديا مع جدول الشواهد,Verified,READER-DEEP-DIVE.md
+SCR-072,screenshots/reader/19b-hadith-takhrij-tab.png,HAD-002,Hadith Services,تبويب مستقل لتخريج حديث عبر زر عرض التخريج في تبويب مستقل,Verified,READER-DEEP-DIVE.md
+SCR-073,screenshots/reader/20-hadith-tarajim.png,HAD-003,Hadith Services,نقر زر التراجم وفتح شريط التراجم الأفقي أسفل الحديث على تبويب الملخص,Verified,READER-DEEP-DIVE.md
+SCR-074,screenshots/reader/21-hadith-turuq-asanid.png,HAD-005,Hadith Services,نقر زر طرق الحديث وفتح شجرة الأسانيد وسلسلة الإسناد والتخريج المترابط,Verified,READER-DEEP-DIVE.md
+SCR-075,screenshots/reader/22-hadith-inline-narrator.png,HAD-004,Hadith Services,نقر اسم راوٍ أزرق داخل المتن وفتح ترجمته فورا أسفل القارئ,Verified,READER-DEEP-DIVE.md
+SCR-076,screenshots/reader/23-quran-tafsir-edit-list.png,QRN-003,Quran Reader,قائمة اختيار كتب التفسير المطلوب عرضها عند النقر على تحرير القائمة,Verified,READER-DEEP-DIVE.md
+SCR-077,screenshots/reader/24-quran-search-results.png,QRN-004,Quran Reader,البحث في الآيات مع جدول النتائج وتمييز الآية المطابقة في المصحف,Verified,SEARCH-BEHAVIOR.md
+SCR-078,screenshots/reader/25-hadith-tarajim-fulltab.png,HAD-003,Hadith Services,فتح ترجمة الراوي في تبويب مستقل يعرض جميع رواة الحديث والتبويبات الخمسة,Verified,READER-DEEP-DIVE.md
+SCR-079,screenshots/search/01-search-results-ijmali.png,SRCH-007,Search Results,شاشة نتائج البحث الإجمالي مع المعاينة السريعة وشريط البحث المصغر أسفل اليمين,Verified,SEARCH-BEHAVIOR.md
+SCR-080,screenshots/search/02-search-results-filter.png,SRCH-008,Search Results,استخدام زر تصفية نتائج البحث,Verified,SEARCH-BEHAVIOR.md
+SCR-081,screenshots/search/03-search-info-popup.png,SRCH-007,Search Results,نافذة بيانات البحث المنبثقة لشرح معلمات الاستعلام الحالي,Verified,SEARCH-BEHAVIOR.md
+SCR-082,screenshots/search/04-search-within-results.png,SRCH-008,Search Results,البحث داخل النتائج الحالية وتقليص جدول النتائج,Verified,SEARCH-BEHAVIOR.md
+SCR-083,screenshots/search/05-search-categories.png,SRCH-005,Search Dialog,تبويب التصنيف لتحديد أقسام الكتب في مجال البحث,Verified,SEARCH-BEHAVIOR.md
+SCR-084,screenshots/search/06-search-period.png,SRCH-005,Search Dialog,تبويب فترة لتحديد النطاق الزمني لوفيات المؤلفين,Verified,SEARCH-BEHAVIOR.md
+SCR-085,screenshots/search/07-search-scopes.png,SRCH-005,Search Dialog,تبويب المجالات لحفظ واستدعاء مجالات البحث المخصصة,Verified,SEARCH-BEHAVIOR.md
+SCR-086,screenshots/search/08-search-history.png,SRCH-006,Search Dialog,تبويب السجلات لعرض عمليات البحث السابقة,Verified,SEARCH-BEHAVIOR.md
+SCR-087,screenshots/search/09-search-similar-mode.png,SRCH-002,Search Dialog,وضع البحث المتشابه (مشابهة) في نافذة البحث,Verified,SEARCH-BEHAVIOR.md
+SCR-088,screenshots/search/10-search-boolean-groups.png,SRCH-004,Search Dialog,منشئ المجموعات المنطقية وعلامة تبويب أو (يلزم وجود عبارة أو أكثر),Verified,SEARCH-BEHAVIOR.md
+SCR-089,screenshots/settings/01-appearance.png,SET-001,Settings,إعدادات الخيارات — صفحة المظهر,Verified,SETTINGS-IMPACT-MAP.md
+SCR-090,screenshots/settings/02-colors.png,SET-002,Settings,إعدادات الخيارات — صفحة الألوان ومنتقي الألوان QColorDialog,Verified,SETTINGS-IMPACT-MAP.md
+SCR-091,screenshots/settings/03-fonts.png,SET-002,Settings,إعدادات الخيارات — صفحة الخطوط وتباعد الأسطر لـ 8 عناصر نصية,Verified,SETTINGS-IMPACT-MAP.md
+SCR-092,screenshots/settings/04-quran-font.png,SET-002,Settings,إعدادات الخيارات — صفحة خط القرآن الكريم (المجمع، الأميري، الإملائي، العزو),Verified,SETTINGS-IMPACT-MAP.md
+SCR-093,screenshots/settings/05-copy-citation.png,SET-003,Settings,إعدادات الخيارات — صفحة النسخ والعزو ومنشئ القوالب السحبي,Verified,SETTINGS-IMPACT-MAP.md
+SCR-094,screenshots/settings/06-book-display.png,SET-003,Settings,إعدادات الخيارات — صفحة عرض الكتاب واتجاه تقسيم الخدمات الخمس,Verified,SETTINGS-IMPACT-MAP.md
+SCR-095,screenshots/settings/07-search-options.png,SET-004,Settings,إعدادات الخيارات — صفحة خيارات البحث (7 خيارات سلوكية),Verified,SETTINGS-IMPACT-MAP.md
+SCR-096,screenshots/settings/08-download-options.png,SET-004,Settings,إعدادات الخيارات — صفحة خيارات التحميل التلقائي,Verified,SETTINGS-IMPACT-MAP.md
+SCR-097,screenshots/settings/09-other-settings.png,SET-004,Settings,إعدادات الخيارات — صفحة إعدادات أخرى (تلميحات التأشير ومتفرقات والاسترجاع),Verified,SETTINGS-IMPACT-MAP.md
+SCR-098,screenshots/settings/10-scanned-folder.png,SET-004,Settings,إعدادات الخيارات — صفحة مجلد المصورات,Verified,SETTINGS-IMPACT-MAP.md
+SCR-099,screenshots/settings/11-your-data.png,SET-005,Settings,إعدادات الخيارات — صفحة بياناتك وتصدير/استيراد 12 فئة من بيانات المستخدم,Verified,DATA-PERSISTENCE.md
+SCR-100,screenshots/submenus/01-sessions-open-single-tab-submenu.png,WIN-005,Submenus,القائمة الفرعية المتداخلة: فتح تبويب واحد من جلسة العمل ضمن جلسات العمل السابقة,Verified,MENU-INVENTORY.md

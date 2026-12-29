@@ -1,0 +1,62 @@
+Feature ID,Category,Feature Name,UI Entry Point,Shortcut,Verification Status,Screenshot IDs,Primary Document
+LIB-001,Library & Books,نافذة اختيار كتاب,كتاب (F10),F10,Verified,"SCR-019,SCR-049,SCR-050,SCR-018",FEATURE-CATALOG.md
+LIB-002,Library & Books,تصفح الأقسام والمؤلفين في اختيار كتاب,اختيار كتاب -> التصنيف / المؤلفون,None,Verified,"SCR-023,SCR-024",FEATURE-CATALOG.md
+LIB-003,Library & Books,المفضلة ومؤخرا والتنزيلات,اختيار كتاب -> المفضلة / مؤخرا / التنزيلات,None,Verified,"SCR-025,SCR-026,SCR-027",FEATURE-CATALOG.md
+LIB-004,Library & Books,بيانات المؤلفين والكتب (المراجع),المراجع (المؤلفون / الكتب / النبذات),None,Verified,"SCR-020,SCR-021,SCR-022,SCR-045",FEATURE-CATALOG.md
+LIB-005,Library & Books,لوحة التحكم في الكتب والمفضلة,التحكم (F2),F2,Verified,"SCR-028,SCR-029,SCR-046,SCR-051",FEATURE-CATALOG.md
+LIB-006,Library & Books,تصدير الكتب المحددة,لوحة التحكم -> تصدير الكتب المحددة,None,Not Verified,SCR-029,LIMITATIONS-AND-UNKNOWN.md
+LIB-007,Library & Books,حذف الكتب المحددة,لوحة التحكم -> حذف الكتب المحددة,None,Not Verified,SCR-029,LIMITATIONS-AND-UNKNOWN.md
+LIB-008,Library & Books,بطاقة بيانات الكتاب,قارئ الكتاب -> عرض بطاقة الكتاب / اختيار كتاب,None,Verified,"SCR-054,SCR-019",READER-DEEP-DIVE.md
+LIB-009,Library & Books,التحقق من التحديثات,شريط الأدوات العلوي -> شارة التحديثات (!),Ctrl+U,Not Verified,SCR-037,ERRORS-AND-EDGE-CASES.md
+READ-001,Book Reader,قارئ الكتب المتصل/المصفح,فتح كتاب / تبويب القارئ,None,Verified,SCR-053,READER-DEEP-DIVE.md
+READ-002,Book Reader,شجرة العناوين والبحث في العناوين,الشريط الجانبي -> العناوين,None,Verified,"SCR-053,SCR-069",READER-DEEP-DIVE.md
+READ-003,Book Reader,التنقل بالجزء والصفحة والرقم والموضع السابق/التالي,أسفل القارئ (الجزء/الصفحة، الرقم، الأسهم),"F5, F6, Backspace, Shift+Backspace",Verified,SCR-065,READER-DEEP-DIVE.md
+READ-004,Book Reader,الشريط الجانبي متعدد الألسنة للقارئ,أعلى يمين القارئ -> الشريط الجانبي,Ctrl+B,Verified,"SCR-060,SCR-061,SCR-062,SCR-063,SCR-064,SCR-069",READER-DEEP-DIVE.md
+READ-005,Book Reader,البحث داخل الكتاب والبحث في الصفحة,شريط البحث في الصفحة / أيقونة البحث الجانبية,None,Verified,"SCR-059,SCR-068",READER-DEEP-DIVE.md
+READ-006,Book Reader,إظهار/إخفاء التشكيل في النص,شريط القارئ العلوي -> التشكيل,None,Verified,SCR-067,READER-DEEP-DIVE.md
+READ-007,Book Reader,عرض الكتاب الحالي في تبويب جديد,شريط القارئ العلوي / المعاينة -> عرض في تبويب جديد,Ctrl+D,Verified,SCR-053,READER-DEEP-DIVE.md
+READ-008,Book Reader,تحديد النص والنسخ المجرد واختيار الكل,قائمة سياق القارئ / لوحة المفاتيح,Ctrl+C,Verified,"SCR-004,SCR-005",READER-DEEP-DIVE.md
+READ-009,Book Reader,نسخ النص مع العزو المنسق,شريط القارئ العلوي / قائمة السياق -> نسخ مع العزو,Ctrl+Shift+C,Verified,"SCR-005,SCR-093",READER-DEEP-DIVE.md
+READ-010,Book Reader,وضع علامة على الصفحة,شريط القارئ العلوي -> علامة على الصفحة,None,Inferred,SCR-053,LIMITATIONS-AND-UNKNOWN.md
+READ-011,Book Reader,عارض النسخ المصورة PDF المدمج,شريط القارئ العلوي -> عرض النسخة المصورة,"F11, PgUp, PgDn",Verified,SCR-056,READER-DEEP-DIVE.md
+READ-012,Book Reader,منزلق تكبير وتصغير حجم القراءة,أسفل القارئ -> QSlider,None,Verified,SCR-070,READER-DEEP-DIVE.md
+HAD-001,Hadith Services,شريط خدمات الحديث السياقي بالبطاقة,متن كتب الحديث المخدومة (التخريج/التراجم/طرق الحديث),None,Verified,SCR-066,READER-DEEP-DIVE.md
+HAD-002,Hadith Services,التخريج المضمن والتبويب المستقل,زر التخريج -> عرض التخريج في تبويب مستقل,None,Verified,"SCR-071,SCR-072",READER-DEEP-DIVE.md
+HAD-003,Hadith Services,تراجم الرواة المضمنة والتبويب المستقل,زر التراجم / عرض الترجمة في تبويب مستقل,None,Verified,"SCR-073,SCR-078",READER-DEEP-DIVE.md
+HAD-004,Hadith Services,روابط الرواة الزرقاء المباشرة في السند,نقر اسم الراوي الأزرق داخل الحديث,None,Verified,SCR-075,READER-DEEP-DIVE.md
+HAD-005,Hadith Services,شجرة الأسانيد وطرق الحديث,زر طرق الحديث -> شجرة الرواة والأدوات الخمس,None,Verified,SCR-074,READER-DEEP-DIVE.md
+QRN-001,Quran & Tafsir,المصحف الشريف وتنقل السور والآيات والأجزاء والصفحات,القرآن (Ctrl+Q) -> المصحف,"Ctrl+Q, F5, F6",Verified,SCR-057,READER-DEEP-DIVE.md
+QRN-002,Quran & Tafsir,التبديل بين خطوط القرآن ونسخ الرسم الإملائي,قائمة خط القرآن الكريم / قائمة السياق,None,Verified,"SCR-052,SCR-007",READER-DEEP-DIVE.md
+QRN-003,Quran & Tafsir,وضع التفسير وتحرير قائمة كتب التفسير,تبويب القرآن -> التفسير / تحرير القائمة,None,Verified,"SCR-058,SCR-076",READER-DEEP-DIVE.md
+QRN-004,Quran & Tafsir,البحث المتقدم في الآيات القرآنية,تبويب القرآن -> بحث في الآيات,Ctrl+F,Verified,SCR-077,SEARCH-BEHAVIOR.md
+QRN-005,Quran & Tafsir,عرض المصحف المصور من الشبكة,شريط القرآن -> عرض النسخة المصورة من الشبكة,None,Not Verified,SCR-057,LIMITATIONS-AND-UNKNOWN.md
+SRCH-001,Search Engine,البحث السريع في الشريط العلوي وتغيير نمطه,شريط التحديث والبحث السريع -> Enter,None,Verified,"SCR-036,SCR-015,SCR-017",SEARCH-BEHAVIOR.md
+SRCH-002,Search Engine,نافذة البحث الشامل والأهداف الثلاثة,البحث (F3),F3,Verified,"SCR-048,SCR-087,SCR-016",SEARCH-BEHAVIOR.md
+SRCH-003,Search Engine,البحث الصرفي واللواصق وخيارات المطابقة الدقيقة,نافذة البحث -> بحث صرفي / باللواصق / مراعاة...,None,Verified,"SCR-079,SCR-088",SEARCH-BEHAVIOR.md
+SRCH-004,Search Engine,منشئ المجموعات والعوامل المنطقية (و/أو/ليس),نافذة البحث -> إضافة مجموعة / و / أو / ليس,None,Verified,SCR-088,SEARCH-BEHAVIOR.md
+SRCH-005,Search Engine,تحديد نطاقات البحث (قسم/مؤلف/فترة/مفضلة/مجالات),نافذة البحث -> الشريط الجانبي للنطاقات,None,Verified,"SCR-083,SCR-084,SCR-085",SEARCH-BEHAVIOR.md
+SRCH-006,Search Engine,سجلات عمليات البحث وإدارتها,نافذة البحث -> السجلات,None,Verified,"SCR-086,SCR-016",SEARCH-BEHAVIOR.md
+SRCH-007,Search Engine,جدول نتائج البحث والمعاينة وتحميل المزيد وDEL,تبويب نتائج البحث (WidgetResults),"DEL, Ctrl+D",Verified,"SCR-079,SCR-081",SEARCH-BEHAVIOR.md
+SRCH-008,Search Engine,تصفية النتائج والبحث فيها وحفظها والبحث في جوجل,أسفل نتائج البحث / قائمة سياق القارئ,None,Verified,"SCR-080,SCR-082,SCR-005",SEARCH-BEHAVIOR.md
+ANNOT-001,Annotations & Memos,التظليل بالألوان الأربعة في نص الكتاب,تحديد نص -> نقر أيمن -> دوائر التظليل,None,Inferred,"SCR-005,SCR-001",FEATURE-CATALOG.md
+ANNOT-002,Annotations & Memos,التعليقات السفلية المضمنة وحفظها وتثبيتها,نقر أيمن -> تعليق... / زر التعليقات,Ctrl+S,Verified,SCR-055,READER-DEEP-DIVE.md
+ANNOT-003,Annotations & Memos,إدارة وتصفية ونسخ التقييدات,الشريط الرئيسي -> تقييدات,None,Verified,"SCR-001,SCR-043",FEATURE-CATALOG.md
+ANNOT-004,Annotations & Memos,منظم المذكرات والمجلدات ومحرر النصوص,الشريط الرئيسي -> مذكرات,None,Verified,"SCR-002,SCR-008,SCR-044",FEATURE-CATALOG.md
+ANNOT-005,Annotations & Memos,مراقبة الحافظة والتقاط النصوص تلقائيا إلى مذكرات,مذكرات -> مربع اختيار مراقبة الحافظة,None,Inferred,SCR-002,LIMITATIONS-AND-UNKNOWN.md
+ANNOT-006,Annotations & Memos,تصدير مجلد المذكرات وفروعه إلى HTML,مذكرات -> شريط المجلدات -> تصدير إلى HTML,None,Not Verified,SCR-002,LIMITATIONS-AND-UNKNOWN.md
+AI-001,AI Assistant,المساعد الذكي (اسأل الشاملة) والأرصدة,الشريط الرئيسي -> الذكاء,None,Inferred,SCR-047,FEATURE-CATALOG.md
+AI-002,AI Assistant,إدارة سجل محادثات الذكاء الاصطناعي,الذكاء -> الشريط الجانبي للمحادثات,None,Verified,"SCR-006,SCR-047",FEATURE-CATALOG.md
+AI-003,AI Assistant,ربط خادم MCP الرسمي وإدارة الحساب,الذكاء -> رابط MCP / إدارة الحساب / تسجيل الخروج,None,Not Verified,SCR-047,LIMITATIONS-AND-UNKNOWN.md
+WIN-001,Windows & Sessions,إدارة التبويبات وقائمة الزاوية وتثبيت التبويب,شريط التبويبات / قائمة ▼ / قائمة سياق التبويب,"Alt+T, Esc, Shift+Esc",Verified,"SCR-003,SCR-014,SCR-035,SCR-030",NAVIGATION-MAP.md
+WIN-002,Windows & Sessions,تقسيم مساحة العمل (رأسيا / أفقيا / واحدة),الشريط الرئيسي -> النوافذ,None,Verified,"SCR-032,SCR-039,SCR-040,SCR-041",NAVIGATION-MAP.md
+WIN-003,Windows & Sessions,النوافذ المستقلة المتعددة وقائمة النظام,النوافذ -> نافذة جديدة / شريط العنوان,"Ctrl+N, Alt+Space, Alt+F4",Verified,"SCR-033,SCR-034",NAVIGATION-MAP.md
+WIN-004,Windows & Sessions,إدارة جلسات العمل السابقة والمحفوظة والنتائج المحفوظة,الشريط الرئيسي -> جلسات (Ctrl+L),Ctrl+L,Verified,"SCR-010,SCR-011,SCR-012,SCR-042,SCR-009",DATA-PERSISTENCE.md
+WIN-005,Windows & Sessions,فتح تبويب واحد من جلسة عمل سابقة أو محفوظة,المحفوظات -> نقر أيمن -> قائمة فرعية,None,Verified,SCR-100,MENU-INVENTORY.md
+SET-001,Settings & Preferences,تفضيلات المظهر والوضع الداكن والفاتح,الخيارات (Ctrl+O) -> المظهر,Ctrl+O,Verified,SCR-089,SETTINGS-IMPACT-MAP.md
+SET-002,Settings & Preferences,تفضيلات الألوان والخطوط وخطوط القرآن,الخيارات -> ألوان / خطوط / خط القرآن الكريم,Ctrl+O,Verified,"SCR-090,SCR-091,SCR-092",SETTINGS-IMPACT-MAP.md
+SET-003,Settings & Preferences,منشئ قوالب النسخ والعزو وإعدادات عرض الكتاب,الخيارات -> النسخ والعزو / عرض الكتاب,Ctrl+O,Verified,"SCR-093,SCR-094",SETTINGS-IMPACT-MAP.md
+SET-004,Settings & Preferences,خيارات البحث والتحميل وإعدادات أخرى ومجلد المصورات,الخيارات -> خيارات البحث / التحميل / أخرى / المصورات,Ctrl+O,Verified,"SCR-095,SCR-096,SCR-097,SCR-098",SETTINGS-IMPACT-MAP.md
+SET-005,Settings & Preferences,تصدير واستيراد بيانات المستخدم الـ 12,الخيارات -> بياناتك,Ctrl+O,Not Verified,SCR-099,DATA-PERSISTENCE.md
+SYS-001,About & Outreach,نافذة عن البرنامج والتواصل والإحصاءات,الشريط الرئيسي -> راسلنا,None,Verified,SCR-038,APPLICATION-OVERVIEW.md
+SYS-002,About & Outreach,عارض جديد الإصدارات وسجل التاريخ,راسلنا -> جديد الإصدارات / بدء التشغيل,None,Verified,SCR-013,APPLICATION-OVERVIEW.md
+SYS-003,About & Outreach,زر المساهمة والدعم,الشريط الرئيسي -> ساهم,None,Not Verified,SCR-030,LIMITATIONS-AND-UNKNOWN.md

@@ -1,0 +1,25 @@
+flowchart TD
+    Startup["تشغيل التطبيق (shamela.exe)"] -->|"أول تشغيل للإصدار"| ReleaseNotes["نافذة: جديد الإصدارات"]
+    ReleaseNotes -->|"إغلاق X"| MainWin["النافذة الرئيسية (MainWindow)"]
+    Startup -->|"جلسة مسترجعة أو فارغة"| MainWin
+
+    MainWin -->|"كتاب F10"| SelectBook["نافذة: اختيار كتاب (SelectBook)"]
+    SelectBook -->|"فتح كتاب / مؤخرا / المفضلة"| ReaderTab["تبويب قارئ الكتاب (DisplayBook)"]
+    MainWin -->|"القرآن Ctrl+Q"| QuranTab["تبويب: القرآن الكريم (QuranWidget)"]
+    MainWin -->|"البحث F3"| SearchWin["نافذة: البحث (SearchWindow)"]
+    SearchWin -->|"تنفيذ البحث"| ResultsTab["تبويب نتائج البحث (WidgetResults)"]
+    ResultsTab -->|"فتح موضع"| ReaderTab
+    MainWin -->|"شريط البحث السريع + Enter"| ResultsTab
+    MainWin -->|"الذكاء"| AiTab["تبويب: الذكاء (اسأل الشاملة)"]
+    MainWin -->|"التحكم F2"| CtrlWin["نافذة: لوحة التحكم (ControlWindow)"]
+    MainWin -->|"المراجع"| RefTab["تبويب: بيانات المؤلفين والكتب"]
+    MainWin -->|"مذكرات"| MemoTab["تبويب: مذكرات"]
+    MainWin -->|"تقييدات"| AnnotTab["تبويب: تقييدات"]
+    MainWin -->|"جلسات Ctrl+L"| SavedWin["نافذة: المحفوظات (Saved)"]
+    MainWin -->|"النوافذ"| SplitMenu["قائمة: النوافذ وتقسيم المساحة"]
+    SplitMenu -->|"Ctrl+N"| NewWin["نافذة رئيسية جديدة (MainWindow #2)"]
+    MainWin -->|"الخيارات Ctrl+O"| OptWin["نافذة: الخيارات (OptionsWindow)"]
+    MainWin -->|"راسلنا"| EmailWin["نافذة: راسل المكتبة الشاملة"]
+    EmailWin -->|"رابط: جديد الإصدار"| ReleaseNotes
+    MainWin -->|"التبويبات المفتوحة Alt+T"| TabMenu["قائمة التبويبات المفتوحة"]
+    TabMenu -->|"اختيار تبويب"| ReaderTab
