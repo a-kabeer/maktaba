@@ -13,7 +13,12 @@ import {
   WebAccountSyncController,
   type WebAccountStateSnapshot,
 } from '../lib/webAccountState';
-import { getWebUiStrings, type WebUiLang } from '../lib/webUiStrings';
+import {
+  getWebUiStrings,
+  readStoredWebUiLang,
+  writeStoredWebUiLang,
+  type WebUiLang,
+} from '../lib/webUiStrings';
 import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
 
 const BOOK_PREVIEWS: Record<
@@ -44,6 +49,15 @@ export default function HomePage() {
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
+
+  useEffect(() => {
+    setUiLang(readStoredWebUiLang());
+  }, []);
+
+  const handleChangeUiLang = (next: WebUiLang) => {
+    setUiLang(next);
+    writeStoredWebUiLang(next);
+  };
 
   const accountController = useMemo(() => {
     let ctrlRef: WebAccountSyncController | null = null;
@@ -394,7 +408,7 @@ export default function HomePage() {
         controller={accountController}
         state={accountState}
         lang={uiLang}
-        onChangeLang={setUiLang}
+        onChangeLang={handleChangeUiLang}
       />
     </div>
   );

@@ -34,7 +34,11 @@ import {
   type WebSearchHit,
   type WebSearchMode,
 } from '../lib/webSearch';
-import type { WebUiLang } from '../lib/webUiStrings';
+import {
+  readStoredWebUiLang,
+  writeStoredWebUiLang,
+  type WebUiLang,
+} from '../lib/webUiStrings';
 
 export interface WebSearchClientProps {
   initialQuery?: string;
@@ -58,6 +62,15 @@ export function WebSearchClient({
 }: WebSearchClientProps) {
   const router = useRouter();
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
+
+  useEffect(() => {
+    setUiLang(readStoredWebUiLang());
+  }, []);
+
+  const handleChangeUiLang = (next: WebUiLang) => {
+    setUiLang(next);
+    writeStoredWebUiLang(next);
+  };
   const [theme, setTheme] = useState<WebThemeName>('light');
   const [draftQuery, setDraftQuery] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery.trim());
@@ -293,7 +306,7 @@ export function WebSearchClient({
             <select
               aria-label="Language"
               value={uiLang}
-              onChange={(e) => setUiLang(e.target.value as WebUiLang)}
+              onChange={(e) => handleChangeUiLang(e.target.value as WebUiLang)}
               style={{
                 padding: '6px 8px',
                 borderRadius: 6,
