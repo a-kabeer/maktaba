@@ -317,9 +317,10 @@ export function WebReaderClient({
             <h1
               style={{
                 margin: 0,
+                paddingTop: 4,
                 fontFamily: readingFont,
                 fontSize: 20,
-                lineHeight: 1.4,
+                lineHeight: 1.9,
               }}
             >
               {bookDetail.data?.title ?? bookId}
