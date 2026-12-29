@@ -115,13 +115,22 @@ export function WebReaderClient({
       pageNo,
       isPdfOnlyFormat,
     ],
-    queryFn: () =>
-      getBookPassages(bookId, resolvedEditionId, {
+    queryFn: async () => {
+      const primary = await getBookPassages(bookId, resolvedEditionId, {
         volumeNo: isPdfOnlyFormat ? undefined : volumeNo,
         printedPageNo: isPdfOnlyFormat ? undefined : pageNo,
         pdfPageNo: isPdfOnlyFormat ? pageNo : undefined,
         limit: 25,
-      }),
+      });
+      if (!isPdfOnlyFormat && primary.passages.length === 0) {
+        return getBookPassages(bookId, resolvedEditionId, {
+          volumeNo,
+          pdfPageNo: pageNo,
+          limit: 25,
+        });
+      }
+      return primary;
+    },
     enabled: Boolean(resolvedEditionId && bookDetail.data),
     retry: 1,
   });
