@@ -46,11 +46,13 @@ services:
       SQLITE3_BIN: sqlite3
       TANTIVY_SEARCH_BIN: ${TANTIVY_SEARCH_BIN:-/usr/local/bin/maktaba-search}
       TANTIVY_INDEX_DIR: /srv/maktaba/index/passages
+      TANTIVY_DICT_INDEX_DIR: ${TANTIVY_DICT_INDEX_DIR:-/srv/maktaba/index/dict}
       SERVER_OTP_PEPPER: ${SERVER_OTP_PEPPER:?SERVER_OTP_PEPPER is required}
       JWT_ED25519_PRIVATE_KEY_B64: ${JWT_ED25519_PRIVATE_KEY_B64:?JWT_ED25519_PRIVATE_KEY_B64 is required}
       JWT_KEY_ID: ${JWT_KEY_ID:?JWT_KEY_ID is required}
       BACKUP_TOMBSTONE_PEPPER: ${BACKUP_TOMBSTONE_PEPPER:?BACKUP_TOMBSTONE_PEPPER is required}
       REFRESH_TOMBSTONE_PEPPER: ${REFRESH_TOMBSTONE_PEPPER:?REFRESH_TOMBSTONE_PEPPER is required}
+      TOMBSTONE_LEDGER_PATH: ${TOMBSTONE_LEDGER_PATH:-/srv/maktaba/index/tombstones.ndjson}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -58,7 +60,7 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-noreply@maktabatulkabeer.example.org}
     volumes:
       - ${HOST_DATA_DIR:-/srv/maktaba/data}:/srv/maktaba/data:ro
-      - ${HOST_INDEX_DIR:-/srv/maktaba/index}:/srv/maktaba/index:ro
+      - ${HOST_INDEX_DIR:-/srv/maktaba/index}:/srv/maktaba/index
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/health | grep -q '\"status\":\"ok\"'"]
       interval: 15s
