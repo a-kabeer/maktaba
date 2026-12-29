@@ -1,0 +1,890 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maktabatulkabeer.app/schemas/ocr-provenance.schema.json",
+  "title": "Maktabatul Kabeer OCR Provenance Sidecar (v1.2 Frozen M0 Contract)",
+  "description": "Sidecar provenance.json stored alongside (never inside) validated OCR page JSONL for each (book_id, edition_id, version). Enforces the three-zone promotion boundary, sacred-text/needs_review public publishing gate, M1B per-page CER/WER distribution metrics, worker lease_generation fencing, and language-aware M2 preflight signals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "book_id",
+    "edition_id",
+    "version",
+    "language",
+    "source_pdf_sha256",
+    "source_pdf_bytes",
+    "page_count",
+    "pipeline_version",
+    "run_id",
+    "created_at_utc",
+    "host_arch",
+    "network_egress_disabled",
+    "promotion_channel",
+    "rights_authorization",
+    "publishing_gate",
+    "engine",
+    "output_jsonl_sha256",
+    "output_jsonl_schema_version",
+    "pages"
+  ],
+  "if": {
+    "properties": {
+      "promotion_channel": {
+        "enum": [
+          "public_candidate",
+          "public"
+        ]
+      }
+    },
+    "required": [
+      "promotion_channel"
+    ]
+  },
+  "then": {
+    "properties": {
+      "rights_authorization": {
+        "properties": {
+          "distribution_authorization": {
+            "const": "public_distribution_allowed"
+          }
+        }
+      },
+      "publishing_gate": {
+        "properties": {
+          "public_promotion_blocked": {
+            "const": false
+          },
+          "unresolved_sacred_text_count": {
+            "const": 0
+          },
+          "unresolved_sacred_text_pages": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "book_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "edition_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "ur",
+        "ar",
+        "en"
+      ],
+      "description": "Authoritative book language passed into the language-aware M2 preflight classifier."
+    },
+    "source_pdf_sha256": {
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "source_pdf_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "page_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pipeline_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "host_arch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g., x86_64-pc-windows-msvc, aarch64-unknown-linux-gnu."
+    },
+    "network_egress_disabled": {
+      "type": "boolean",
+      "const": true,
+      "description": "Runtime offline guarantee: inference MUST execute with outbound network disabled."
+    },
+    "promotion_channel": {
+      "type": "string",
+      "enum": [
+        "staging_review",
+        "public_candidate",
+        "public"
+      ],
+      "description": "staging_review is allowed internally when needs_review or unresolved sacred-text markers exist; public_candidate/public hard-block promotion if any sacred-text verification remains unresolved."
+    },
+    "rights_authorization": {
+      "$ref": "#/$defs/rightsAuthorization",
+      "description": "Separates offline digitization permission from distribution/publication authorization and explicit permitted destinations."
+    },
+    "zone_handoff": {
+      "$ref": "#/$defs/zoneHandoff",
+      "description": "Three-zone promotion boundary digests between (a) Offline Ingestion Workstation, (b) Controlled Offline Ed25519 Signer, and (c) Online R2 Promoter (zero private-key access)."
+    },
+    "publishing_gate": {
+      "$ref": "#/$defs/publishingGate"
+    },
+    "engine": {
+      "$ref": "#/$defs/engineInfo"
+    },
+    "preprocessing_config_hash": {
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "m1b_metrics": {
+      "$ref": "#/$defs/m1bBenchmarkSummary",
+      "description": "Optional reference to the M1B benchmark qualification metrics backing the selected engine configuration."
+    },
+    "output_jsonl_sha256": {
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "output_jsonl_schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/pageProvenance"
+      }
+    }
+  },
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rightsAuthorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digitization_basis",
+        "distribution_authorization",
+        "permitted_destinations"
+      ],
+      "properties": {
+        "digitization_basis": {
+          "type": "string",
+          "enum": [
+            "public_domain",
+            "written_permission",
+            "open_license",
+            "internal_research_only",
+            "unverified"
+          ],
+          "description": "Basis authorizing offline digitization/OCR (distinct from public distribution)."
+        },
+        "distribution_authorization": {
+          "type": "string",
+          "enum": [
+            "public_distribution_allowed",
+            "internal_staging_only",
+            "prohibited"
+          ],
+          "description": "Explicit authorization governing whether artifacts may be distributed beyond internal staging."
+        },
+        "permitted_destinations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "offline_workstation_only",
+              "staging_review",
+              "public_catalog",
+              "public_r2"
+            ]
+          },
+          "description": "Explicit allow-list of destinations cleared for this book/edition."
+        },
+        "evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Optional reference to permission dossier, license record, or review ticket."
+        }
+      }
+    },
+    "zoneHandoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ingestion_workstation",
+        "handoff_manifest_sha256"
+      ],
+      "properties": {
+        "ingestion_workstation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "has_private_key",
+            "has_r2_credentials",
+            "completed_at_utc"
+          ],
+          "properties": {
+            "zone": {
+              "const": "offline_ingestion_workstation"
+            },
+            "has_private_key": {
+              "const": false
+            },
+            "has_r2_credentials": {
+              "const": false
+            },
+            "completed_at_utc": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "host_id": {
+              "type": "string"
+            }
+          }
+        },
+        "handoff_manifest_sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "offline_signer": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "key_id",
+            "manifest_version",
+            "manifest_sha256",
+            "signature_sha256",
+            "verified_handoff_manifest_sha256",
+            "signed_at_utc"
+          ],
+          "properties": {
+            "zone": {
+              "const": "controlled_offline_ed25519_signer"
+            },
+            "key_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "manifest_version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "manifest_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "signature_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "verified_handoff_manifest_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "signed_at_utc": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "r2_promoter": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "has_private_key",
+            "verified_manifest_sha256",
+            "verified_signature_sha256",
+            "verified_handoff_manifest_sha256",
+            "promoted_at_utc"
+          ],
+          "properties": {
+            "zone": {
+              "const": "online_r2_promoter"
+            },
+            "has_private_key": {
+              "const": false
+            },
+            "verified_manifest_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "verified_signature_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "verified_handoff_manifest_sha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "r2_bucket_prefix": {
+              "type": "string"
+            },
+            "promoted_at_utc": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    },
+    "publishingGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staging_review_allowed",
+        "public_promotion_blocked",
+        "unresolved_sacred_text_count",
+        "unresolved_needs_review_count",
+        "unresolved_sacred_text_pages",
+        "unresolved_needs_review_pages",
+        "blocking_reasons"
+      ],
+      "properties": {
+        "staging_review_allowed": {
+          "type": "boolean"
+        },
+        "public_promotion_blocked": {
+          "type": "boolean",
+          "description": "MUST be true whenever unresolved_sacred_text_count > 0 (any unresolved ⟦AR?...?⟧ or flagged Quran/Hadith passage)."
+        },
+        "unresolved_sacred_text_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_needs_review_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_sacred_text_pages": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "unresolved_needs_review_pages": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "blocking_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "engineInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine_id",
+        "model_name",
+        "model_revision",
+        "model_manifest_hash",
+        "license_manifest_ref",
+        "license_approval_state"
+      ],
+      "properties": {
+        "engine_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_manifest_hash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "artifact_sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "license_manifest_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license_approval_state": {
+          "type": "string",
+          "enum": [
+            "approved_prod",
+            "research_only",
+            "rejected"
+          ]
+        }
+      }
+    },
+    "distributionMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "p50",
+        "p90",
+        "max",
+        "mean"
+      ],
+      "properties": {
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p50": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p90": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mean": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "scriptCategoryMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_count",
+        "gt_char_count",
+        "cer",
+        "wer"
+      ],
+      "properties": {
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "gt_char_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cer": {
+          "$ref": "#/$defs/distributionMetrics"
+        },
+        "wer": {
+          "$ref": "#/$defs/distributionMetrics"
+        }
+      }
+    },
+    "m1bBenchmarkSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ur_nastaliq",
+        "ar_naskh",
+        "mixed_ur_ar",
+        "distinct_book_count"
+      ],
+      "properties": {
+        "distinct_book_count": {
+          "type": "integer",
+          "minimum": 5
+        },
+        "ur_nastaliq": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/scriptCategoryMetrics"
+            },
+            {
+              "properties": {
+                "page_count": {
+                  "minimum": 15
+                },
+                "gt_char_count": {
+                  "minimum": 10000
+                }
+              }
+            }
+          ]
+        },
+        "ar_naskh": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/scriptCategoryMetrics"
+            },
+            {
+              "properties": {
+                "page_count": {
+                  "minimum": 10
+                },
+                "gt_char_count": {
+                  "minimum": 8000
+                }
+              }
+            }
+          ]
+        },
+        "mixed_ur_ar": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/scriptCategoryMetrics"
+            },
+            {
+              "properties": {
+                "page_count": {
+                  "minimum": 15
+                },
+                "gt_char_count": {
+                  "minimum": 10000
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "classifierSignals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authoritative_language",
+        "classifier_profile",
+        "page_class",
+        "arabic_script_ratio",
+        "latin_script_ratio",
+        "pua_ratio",
+        "control_char_count",
+        "replacement_char_count",
+        "embedded_font_count",
+        "tounicode_missing_font_count"
+      ],
+      "properties": {
+        "authoritative_language": {
+          "type": "string",
+          "enum": [
+            "ur",
+            "ar",
+            "en"
+          ]
+        },
+        "classifier_profile": {
+          "type": "string",
+          "enum": [
+            "urdu_arabic_v1",
+            "english_latin_v1"
+          ],
+          "description": "Prevents valid English Unicode PDFs from being misclassified as legacy InPage gibberish due to low Arabic-script ratio."
+        },
+        "page_class": {
+          "type": "string",
+          "enum": [
+            "valid_unicode_text",
+            "legacy_or_garbled_text",
+            "image_only",
+            "mixed_or_uncertain"
+          ]
+        },
+        "arabic_script_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "latin_script_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pua_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "control_char_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replacement_char_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "embedded_font_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tounicode_missing_font_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "legacy_font_hint": {
+          "type": "boolean"
+        },
+        "lexical_warning": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Advisory only; never rejects valid classical vocabulary, poetry, or Arabic quotes."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "authoritative_language": {
+                "const": "en"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "classifier_profile": {
+                "const": "english_latin_v1"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authoritative_language": {
+                "enum": [
+                  "ur",
+                  "ar"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "classifier_profile": {
+                "const": "urdu_arabic_v1"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "pageProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pdf_page_no",
+        "route",
+        "state",
+        "lease_generation",
+        "classifier_signals",
+        "ocr_uncertain_count",
+        "sacred_text_flagged",
+        "sacred_text_review_status",
+        "review_status"
+      ],
+      "if": {
+        "properties": {
+          "sacred_text_flagged": {
+            "const": true
+          }
+        },
+        "required": [
+          "sacred_text_flagged"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sacred_text_review_status": {
+            "enum": [
+              "pending_human_review",
+              "approved",
+              "rejected"
+            ]
+          }
+        }
+      },
+      "properties": {
+        "pdf_page_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "printed_page_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dpi": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 72,
+          "description": "300 DPI default, 400 DPI controlled retry; null when routed directly via valid_unicode_text."
+        },
+        "preprocessing": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "route": {
+          "type": "string",
+          "enum": [
+            "valid_unicode_text",
+            "ocr",
+            "mixed",
+            "manual_review"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "preflighted",
+            "ocr_running",
+            "ocr_complete",
+            "needs_review",
+            "validated",
+            "failed"
+          ],
+          "description": "Valid_unicode_text pages transition directly preflighted -> validated without ocr_running/ocr_complete."
+        },
+        "lease_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonic fencing token incremented on every worker claim and verified on SQLite CAS commit to reject stale writes from expired workers."
+        },
+        "classifier_signals": {
+          "$ref": "#/$defs/classifierSignals"
+        },
+        "confidence": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "granularity",
+            "value"
+          ],
+          "properties": {
+            "granularity": {
+              "type": "string",
+              "enum": [
+                "page",
+                "line",
+                "word",
+                "char"
+              ],
+              "description": "True granularity reported by engine; never fabricate finer-grained scores."
+            },
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "ocr_uncertain_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sacred_text_flagged": {
+          "type": "boolean",
+          "description": "True if page contains any ⟦AR?...?⟧ marker or flagged Quran/Hadith passage."
+        },
+        "sacred_text_review_status": {
+          "type": "string",
+          "enum": [
+            "not_applicable",
+            "pending_human_review",
+            "approved",
+            "rejected"
+          ]
+        },
+        "review_status": {
+          "type": "string",
+          "enum": [
+            "auto_accepted",
+            "needs_review",
+            "human_approved",
+            "human_rejected"
+          ]
+        },
+        "record_sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "raw_ocr_artifact_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attempt",
+              "classification",
+              "message",
+              "timestamp_utc"
+            ],
+            "properties": {
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "classification": {
+                "type": "string",
+                "enum": [
+                  "retryable",
+                  "permanent",
+                  "lease_stale_rejected"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "timestamp_utc": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

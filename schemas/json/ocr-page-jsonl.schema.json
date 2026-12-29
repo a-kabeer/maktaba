@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maktabatulkabeer.app/schemas/ocr-page-jsonl.schema.json",
+  "title": "Maktabatul Kabeer OCR Page JSONL Record (v1.2 Frozen M0 Contract)",
+  "description": "Strict per-page intermediate JSONL record emitted by the offline OCR pipeline before ingestion via tools/maktaba-ingest. Provenance belongs exclusively in the sidecar provenance.json (ocr-provenance.schema.json). All offsets are 0-based half-open Unicode scalar offsets [scalar_start, scalar_end) over NFC-normalized body_display, matching crates/tantivy-index/src/normalizer.rs and docs/08_domain_workflows_and_state_machines.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "book_id",
+    "edition_id",
+    "version",
+    "language",
+    "book_format",
+    "pdf_page_no",
+    "volume_no",
+    "printed_page_no",
+    "body_display",
+    "headings",
+    "footnotes",
+    "uncertain_tokens",
+    "ocr_uncertain_count",
+    "is_print_verified",
+    "rights_status"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Locked OCR page JSONL schema version."
+    },
+    "book_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "Matches books.book_id and validate_identifier() in tools/maktaba-ingest/src/ingest.rs."
+    },
+    "edition_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "Matches books.edition_id and validate_identifier() in tools/maktaba-ingest/src/ingest.rs."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Edition artifact version (>= 1)."
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "ur",
+        "ar",
+        "en"
+      ],
+      "description": "Authoritative book language from catalog metadata; never overwritten by script heuristics."
+    },
+    "book_format": {
+      "type": "string",
+      "enum": [
+        "unicode",
+        "pdf_only",
+        "hybrid_pdf_unicode",
+        "pdf_with_toc_index"
+      ],
+      "description": "Canonical book format enum matching schemas/sqlite/001_catalog.sql and 002_book.sql. Defaults to hybrid_pdf_unicode for scanned/OCR PDFs."
+    },
+    "pdf_page_no": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based physical PDF page number."
+    },
+    "volume_no": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Integer volume coordinate (>= 1) or null. Never a string."
+    },
+    "printed_page_no": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Integer printed page number (>= 1) or null. Never a string. Non-numeric printed labels (e.g., Roman numerals or Arabic abjad front-matter) belong in printed_page_label."
+    },
+    "printed_page_label": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "Optional non-numeric or literal printed page label (NFC, e.g. 'iv', 'أ', 'مقدمہ ۱', '12-a'). Preserved by M6 inside passages.content_json and provenance.json with zero changes to schemas/sqlite/001_catalog.sql or 002_book.sql."
+    },
+    "body_display": {
+      "type": "string",
+      "description": "Primary NFC-normalized page display text. Heading text MUST remain inside body_display. Footnote anchors are canonicalized as (¬N) matching tools/maktaba-ingest/src/parser.rs. Never emit a 'text' key."
+    },
+    "headings": {
+      "type": "array",
+      "description": "Required structural heading annotations (use [] when a page has no headings) referencing 0-based half-open Unicode scalar offsets [scalar_start, scalar_end) inside NFC body_display. Heading text is NOT stripped from body_display.",
+      "items": {
+        "$ref": "#/$defs/headingSpan"
+      }
+    },
+    "footnotes": {
+      "type": "array",
+      "description": "Separated footnotes (حواشی) aligned 1:1 with canonical (¬N) markers in body_display and retaining original printed anchors.",
+      "items": {
+        "$ref": "#/$defs/footnoteItem"
+      }
+    },
+    "uncertain_tokens": {
+      "type": "array",
+      "description": "Verbatim list of every locked proofreading marker appearing in body_display or footnotes. Allowed grammars: ⟦?word?⟧, ⟦MISSING⟧, ⟦AR?visible_text?⟧, ⟦FN?⟧.",
+      "items": {
+        "type": "string",
+        "pattern": "^(⟦\\?[^⟦⟧]+\\?⟧|⟦MISSING⟧|⟦AR\\?[^⟦⟧]+\\?⟧|⟦FN\\?⟧)$"
+      }
+    },
+    "ocr_uncertain_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Must strictly equal len(uncertain_tokens) (enforced by validator in addition to JSON Schema)."
+    },
+    "is_print_verified": {
+      "type": "boolean",
+      "const": false,
+      "description": "AMD-02 fail-closed guardrail: OCR output MUST always be false. May only become true after independent human proofreading and full 6-condition provenance verification."
+    },
+    "rights_status": {
+      "type": "string",
+      "enum": [
+        "public_domain",
+        "authorized_partner",
+        "open_license",
+        "restricted_hidden"
+      ],
+      "description": "Authoritative rights classification matching schemas/sqlite/001_catalog.sql and 002_book.sql."
+    }
+  },
+  "$defs": {
+    "headingSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "scalar_start",
+        "scalar_end",
+        "text"
+      ],
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Hierarchical heading level (1 = top chapter/bab heading)."
+        },
+        "scalar_start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0-based inclusive Unicode scalar offset into NFC body_display."
+        },
+        "scalar_end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "0-based exclusive Unicode scalar offset into NFC body_display (must satisfy scalar_end > scalar_start)."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact NFC substring matching body_display[scalar_start..scalar_end] in Unicode scalars."
+        }
+      }
+    },
+    "footnoteItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marker_index",
+        "original_anchor",
+        "body_display"
+      ],
+      "properties": {
+        "marker_index": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based index matching canonical (¬N) marker in body_display (e.g., marker_index=1 corresponds to '(¬1)')."
+        },
+        "original_anchor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Literal printed footnote anchor before canonicalization to (¬N) (e.g., '۱', '(1)', '*', 'حاشیہ ۳'), or null when unrecovered/flagged with ⟦FN?⟧."
+        },
+        "anchor_scalar_start": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Optional 0-based inclusive Unicode scalar offset of the canonical '(¬N)' marker inside NFC body_display (or null if unaligned/⟦FN?⟧)."
+        },
+        "anchor_scalar_end": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Optional 0-based exclusive Unicode scalar offset of the canonical '(¬N)' marker inside NFC body_display (or null if unaligned/⟦FN?⟧; must satisfy anchor_scalar_end > anchor_scalar_start when both are non-null)."
+        },
+        "body_display": {
+          "type": "string",
+          "description": "NFC-normalized footnote body text (حاشیہ). Never emit a 'text' key."
+        }
+      }
+    }
+  }
+}
