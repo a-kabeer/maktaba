@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net/http"
+	"net/mail"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,9 +145,11 @@ type AuthSyncHandler struct {
 	secureCookies bool
 	nowFn         func() time.Time
 
-	// OTPSender delivers the 6-digit code out-of-band (SMTP in production, test hook in unit tests).
-	// Codes are never written to logs or HTTP responses.
-	OTPSender func(email, code string) error
+	// OTPSender delivers the 6-digit code out-of-band (test hook in unit tests).
+	// When nil, smtpSender is used if configured. Codes are never written to logs or HTTP responses.
+	OTPSender       func(email, code string) error
+	smtpSender      *auth.SMTPSender
+	smtpUnavailable bool
 
 	mu                 sync.Mutex
 	activeChallengeByE map[string]string
@@ -202,6 +206,26 @@ func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *Aut
 	if kid == "" {
 		kid = "jwt-dev-1"
 	}
+	var smtpSender *auth.SMTPSender
+	var smtpUnavailable bool
+	if cfg.SMTPConfigured() {
+		s, err := auth.NewSMTPSender(auth.SMTPConfig{
+			Host: cfg.SMTPHost,
+			Port: cfg.SMTPPort,
+			User: cfg.SMTPUser,
+			Pass: cfg.SMTPPass,
+			From: cfg.EmailFrom,
+		})
+		if err != nil {
+			log.Printf("WARN: SMTP sender initialization failed: %v", err)
+			smtpUnavailable = cfg.Env == "production"
+		} else {
+			smtpSender = s
+		}
+	} else if cfg.Env == "production" {
+		log.Printf("WARN: SMTP is not configured in production; /api/v1/auth/otp/request will return 503 OTP_DELIVERY_UNAVAILABLE")
+		smtpUnavailable = true
+	}
 	return &AuthSyncHandler{
 		otpService:         auth.NewOTPService(pepper, nowFn),
 		refreshStore:       auth.NewRefreshTokenStore(nowFn),
@@ -211,7 +235,9 @@ func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *Aut
 		jwtKeyID:           kid,
 		secureCookies:      cfg.Env == "production",
 		nowFn:              nowFn,
-		OTPSender:          func(string, string) error { return nil },
+		OTPSender:          nil,
+		smtpSender:         smtpSender,
+		smtpUnavailable:    smtpUnavailable,
 		activeChallengeByE: make(map[string]string),
 		userIDByEmail:      make(map[string]string),
 		devicesByUser:      make(map[string]map[string]*deviceRecord),
@@ -467,12 +493,17 @@ func (h *AuthSyncHandler) handleOTPRequest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(body.Email))
-	if email == "" || !strings.Contains(email, "@") || strings.ContainsAny(email, " \t\r\n") {
+	parsedEmail, err := mail.ParseAddress(email)
+	if err != nil || strings.ContainsAny(email, " \t\r\n") || !strings.EqualFold(parsedEmail.Address, email) {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "valid email is required", nil)
 		return
 	}
 	if body.Locale != "" && body.Locale != "ur" && body.Locale != "ar" && body.Locale != "en" {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "unsupported locale", nil)
+		return
+	}
+	if h.OTPSender == nil && h.smtpUnavailable {
+		writeAPIError(w, http.StatusServiceUnavailable, "OTP_DELIVERY_UNAVAILABLE", "verification email delivery is currently unavailable", nil)
 		return
 	}
 
@@ -512,6 +543,12 @@ func (h *AuthSyncHandler) handleOTPRequest(w http.ResponseWriter, r *http.Reques
 
 	if h.OTPSender != nil {
 		if err := h.OTPSender(email, code); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to deliver verification code", nil)
+			return
+		}
+	} else if h.smtpSender != nil {
+		if err := h.smtpSender.SendOTP(email, code, body.Locale); err != nil {
+			log.Printf("ERROR: SMTP OTP delivery failed: %v", err)
 			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to deliver verification code", nil)
 			return
 		}
