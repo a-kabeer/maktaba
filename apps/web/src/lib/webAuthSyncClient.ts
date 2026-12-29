@@ -495,6 +495,34 @@ export class WebAuthSyncClient {
     return this.parseExportRecord(data);
   }
 
+  async downloadAccountExport(downloadUrl: string, hasRetried = false): Promise<{ blob: Blob; filename: string }> {
+    const targetUrl = downloadUrl.startsWith('/') ? `${this.baseUrl}${downloadUrl}` : downloadUrl;
+    const res = await this.fetchImpl(targetUrl, {
+      method: 'GET',
+      credentials: 'include',
+      headers: this.buildHeaders(false),
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const cd = res.headers?.get('content-disposition') ?? '';
+      const match = /filename="?([^";]+)"?/i.exec(cd);
+      return {
+        blob,
+        filename: match?.[1] || 'maktaba-export.json',
+      };
+    }
+    const body = await this.safeParseJson(res);
+    const code = this.extractErrorCode(body, res.status);
+    const message = this.extractErrorMessage(body, `Download failed with HTTP ${res.status}`);
+    if (res.status === 401 && code === 'TOKEN_EXPIRED' && !hasRetried) {
+      const refreshed = await this.refreshToken();
+      if (refreshed) {
+        return this.downloadAccountExport(downloadUrl, true);
+      }
+    }
+    throw new WebApiError(res.status, code, message);
+  }
+
   async deleteAccount(): Promise<void> {
     await this.authorizedJsonRequest('/api/v1/account', {
       method: 'DELETE',

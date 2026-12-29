@@ -752,26 +752,40 @@ export function WebAccountSyncPanel({
                     )}
 
                     {state.exportRecord?.status === 'ready' && state.exportRecord.download_url && (
-                      <a
-                        href={state.exportRecord.download_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        disabled={state.exportBusy}
+                        onClick={() => {
+                          void controller.downloadDataExport().then((file) => {
+                            if (!file) return;
+                            const objUrl = URL.createObjectURL(file.blob);
+                            const link = document.createElement('a');
+                            link.href = objUrl;
+                            link.download = file.filename;
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+                            URL.revokeObjectURL(objUrl);
+                          });
+                        }}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 6,
                           padding: '7px 12px',
                           borderRadius: 6,
+                          border: '1px solid var(--mk-accent)',
                           backgroundColor: 'var(--mk-footnote-bg)',
                           color: 'var(--mk-accent)',
-                          textDecoration: 'none',
+                          cursor: state.exportBusy ? 'wait' : 'pointer',
+                          fontFamily: t.uiFont,
                           fontSize: 12,
                           fontWeight: 600,
                         }}
                       >
                         <Download size={13} />
                         <span>{t.exportDownloadButton}</span>
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>

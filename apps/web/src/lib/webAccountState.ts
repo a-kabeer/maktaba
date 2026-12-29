@@ -390,6 +390,25 @@ export class WebAccountSyncController {
     }
   }
 
+  async downloadDataExport(): Promise<{ blob: Blob; filename: string } | null> {
+    const url = this.exportRecord?.download_url;
+    if (this.status !== 'signed_in' || !url) {
+      return null;
+    }
+    this.exportBusy = true;
+    this.lastErrorCode = null;
+    this.emit();
+    try {
+      const file = await this.client.downloadAccountExport(url);
+      this.exportBusy = false;
+      this.emit();
+      return file;
+    } catch (err) {
+      this.handleError(err);
+      return null;
+    }
+  }
+
   async deleteAccount(): Promise<'deleted' | 'reauth_required' | 'failed'> {
     if (this.status !== 'signed_in') {
       return 'failed';
