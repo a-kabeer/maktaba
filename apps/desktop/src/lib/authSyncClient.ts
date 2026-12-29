@@ -781,13 +781,16 @@ export class DesktopAuthSyncClient {
 
   private parseExportRecord(data: unknown): AccountExportRecord {
     const rec = (data ?? {}) as Record<string, unknown>;
+    const rawUrl =
+      typeof rec.download_url === 'string' && rec.download_url.trim()
+        ? rec.download_url.trim()
+        : null;
+    const downloadUrl =
+      rawUrl && rawUrl.startsWith('/') ? `${this.baseUrl}${rawUrl}` : rawUrl;
     return {
       export_id: String(rec.export_id ?? ''),
       status: parseExportStatus(rec.status),
-      download_url:
-        typeof rec.download_url === 'string' && rec.download_url.trim()
-          ? rec.download_url.trim()
-          : null,
+      download_url: downloadUrl,
       expires_at:
         typeof rec.expires_at === 'string' && rec.expires_at.trim()
           ? rec.expires_at.trim()

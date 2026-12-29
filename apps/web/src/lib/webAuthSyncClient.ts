@@ -504,13 +504,16 @@ export class WebAuthSyncClient {
 
   private parseExportRecord(data: unknown): WebAccountExportRecord {
     const rec = asRecord(data);
+    const rawUrl =
+      typeof rec.download_url === 'string' && rec.download_url.trim()
+        ? rec.download_url.trim()
+        : null;
+    const downloadUrl =
+      rawUrl && rawUrl.startsWith('/') ? `${this.baseUrl}${rawUrl}` : rawUrl;
     return {
       export_id: asString(rec.export_id),
       status: parseExportStatus(rec.status),
-      download_url:
-        typeof rec.download_url === 'string' && rec.download_url.trim()
-          ? rec.download_url.trim()
-          : null,
+      download_url: downloadUrl,
       expires_at:
         typeof rec.expires_at === 'string' && rec.expires_at.trim()
           ? rec.expires_at.trim()
