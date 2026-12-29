@@ -295,6 +295,31 @@ const STRINGS: Record<WebUiLang, WebUiStrings> = {
   },
 };
 
+export const WEB_UI_LANG_STORAGE_KEY = 'mk-ui-lang';
+
+export function isWebUiLang(value: string | null | undefined): value is WebUiLang {
+  return value === 'ur' || value === 'ar' || value === 'en';
+}
+
+export function readStoredWebUiLang(): WebUiLang {
+  if (typeof window === 'undefined') return 'ur';
+  try {
+    const raw = window.localStorage.getItem(WEB_UI_LANG_STORAGE_KEY);
+    return isWebUiLang(raw) ? raw : 'ur';
+  } catch {
+    return 'ur';
+  }
+}
+
+export function writeStoredWebUiLang(lang: WebUiLang): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WEB_UI_LANG_STORAGE_KEY, lang);
+  } catch {
+    // Ignore storage quota/privacy-mode errors.
+  }
+}
+
 export function getWebUiStrings(lang: WebUiLang): WebUiStrings {
   return STRINGS[lang] ?? STRINGS.ur;
 }
