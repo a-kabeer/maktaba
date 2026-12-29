@@ -40,7 +40,7 @@ const BOOK_PREVIEWS: Record<
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string>('sample-ar-001');
+  const [selectedId, setSelectedId] = useState<string>('sample-ur-002');
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
@@ -99,7 +99,7 @@ export default function HomePage() {
 
   const activeBook = catalogBooks.find((b) => b.book_id === selectedId) ?? books[0];
   const activeMeta =
-    (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ar-001'];
+    (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ur-002'];
 
   const activeBookDetail = useQuery({
     queryKey: ['web-book-detail', activeBook?.book_id, activeBook?.edition_id],
@@ -129,7 +129,7 @@ export default function HomePage() {
         activeMeta.page,
         activeBook.edition_id,
       )
-    : buildBookDeepLink('sample-ar-001', 1, 3);
+    : buildBookDeepLink('sample-ur-002', 1, 12);
 
   const onlineSearchHref = buildWebSearchRouteUrl({ query });
 
