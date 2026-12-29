@@ -1,4 +1,5 @@
-# Production Oracle Cloud Always Free ARM64 (A1) Stack (`O-03`)
+# Production Oracle Cloud micro-1 (Primary API + PG16 + Caddy + Local Artifacts)
+# & micro-2 (Encrypted Backup / Secondary Replica) Stack (`O-03`)
 # Active SSOT: docs/03_deployment_and_ops_runbook.md & docs/10_release_readiness_and_device_qa.md
 # Usage:
 #   cp infra/prod/.env.prod.example infra/prod/.env.prod   # fill real secrets (never commit .env.prod)
