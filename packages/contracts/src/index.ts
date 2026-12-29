@@ -65,3 +65,6 @@ export function isStrictlyPrintVerified(input: Amd02VerificationInput): boolean 
     input.sourceHashVerified
   );
 }
+
+export * from './v12_quran_hadith';
+export * from './v12_grounded_ai';
