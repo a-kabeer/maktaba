@@ -155,6 +155,19 @@ export interface DesktopAuthSyncClientOptions {
 }
 
 const AUTH_SESSION_STORAGE_KEY = 'mk_desktop_auth_session_v1';
+const DEVICE_ID_STORAGE_KEY = 'mk_desktop_device_id_v1';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function generateUuidV4(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 const PLURAL_TO_SINGULAR_ENTITY_MAP: Record<string, SyncEntityType> = {
   bookmark: 'bookmark',
@@ -267,6 +280,7 @@ export class DesktopAuthSyncClient {
   private readonly deviceName: string;
   private readonly nowMs: () => number;
   private session: AuthSession | null = null;
+  private cachedDeviceId: string | null = null;
 
   constructor(options: DesktopAuthSyncClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? resolveDefaultBaseUrl()).replace(/\/+$/, '');
@@ -281,6 +295,37 @@ export class DesktopAuthSyncClient {
 
   getSession(): AuthSession | null {
     return this.session;
+  }
+
+  getOrCreateDeviceId(): string {
+    if (this.session?.deviceId && UUID_PATTERN.test(this.session.deviceId)) {
+      this.cachedDeviceId = this.session.deviceId;
+      return this.session.deviceId;
+    }
+    if (this.cachedDeviceId) {
+      return this.cachedDeviceId;
+    }
+    if (this.storage) {
+      try {
+        const stored = this.storage.getItem(DEVICE_ID_STORAGE_KEY)?.trim();
+        if (stored && UUID_PATTERN.test(stored)) {
+          this.cachedDeviceId = stored;
+          return stored;
+        }
+      } catch {
+        // Ignore restricted storage errors.
+      }
+    }
+    const next = generateUuidV4();
+    this.cachedDeviceId = next;
+    if (this.storage) {
+      try {
+        this.storage.setItem(DEVICE_ID_STORAGE_KEY, next);
+      } catch {
+        // Ignore restricted storage errors.
+      }
+    }
+    return next;
   }
 
   clearSession(): void {
@@ -405,28 +450,35 @@ export class DesktopAuthSyncClient {
     });
     const obj = (data ?? {}) as Record<string, unknown>;
     return {
-      accepted: obj.accepted !== false,
+      accepted: obj.status === 'accepted' || obj.accepted !== false,
       cooldownSeconds: typeof obj.cooldown_seconds === 'number' ? obj.cooldown_seconds : 60,
     };
   }
 
   async verifyOtp(email: string, otp: string, deviceName?: string): Promise<AuthSession> {
     const cleanEmail = email.trim().toLowerCase();
+    const deviceId = this.getOrCreateDeviceId();
     const { data } = await this.requestJson('/api/v1/auth/otp/verify', {
       method: 'POST',
       body: {
         email: cleanEmail,
-        otp: otp.trim(),
+        code: otp.trim(),
+        device_id: deviceId,
         device_name: deviceName ?? this.deviceName,
         platform: 'desktop',
       },
     });
     const obj = (data ?? {}) as Record<string, unknown>;
-    const expiresInSec = typeof obj.expires_in_sec === 'number' ? obj.expires_in_sec : 900;
+    const expiresInSec =
+      typeof obj.expires_in_seconds === 'number'
+        ? obj.expires_in_seconds
+        : typeof obj.expires_in_sec === 'number'
+          ? obj.expires_in_sec
+          : 900;
     const session: AuthSession = {
       userId: String(obj.user_id ?? ''),
       email: cleanEmail,
-      deviceId: String(obj.device_id ?? ''),
+      deviceId: String(obj.device_id ?? deviceId),
       accessToken: String(obj.access_token ?? ''),
       refreshToken: String(obj.refresh_token ?? ''),
       expiresAtIso: new Date(this.nowMs() + expiresInSec * 1000).toISOString(),
@@ -452,7 +504,12 @@ export class DesktopAuthSyncClient {
       },
     });
     const obj = (data ?? {}) as Record<string, unknown>;
-    const expiresInSec = typeof obj.expires_in_sec === 'number' ? obj.expires_in_sec : 900;
+    const expiresInSec =
+      typeof obj.expires_in_seconds === 'number'
+        ? obj.expires_in_seconds
+        : typeof obj.expires_in_sec === 'number'
+          ? obj.expires_in_sec
+          : 900;
     const updated: AuthSession = {
       userId: String(obj.user_id ?? current.userId),
       email: current.email,

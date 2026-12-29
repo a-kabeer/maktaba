@@ -237,7 +237,7 @@ export class WebAccountSyncController {
   }
 
   async verifyEmailOtp(code: string, deviceName = 'Web Browser'): Promise<boolean> {
-    if (!this.pendingChallengeId || !this.pendingEmail) {
+    if (!this.pendingEmail) {
       this.lastErrorCode = 'MISSING_CHALLENGE';
       this.emit();
       return false;
@@ -247,7 +247,7 @@ export class WebAccountSyncController {
     this.emit();
     try {
       const session = await this.client.verifyOtp({
-        challengeId: this.pendingChallengeId,
+        challengeId: this.pendingChallengeId ?? undefined,
         email: this.pendingEmail,
         code: code.trim(),
         deviceName,
@@ -440,7 +440,7 @@ export class WebAccountSyncController {
     if (
       this.status !== 'signed_in' ||
       !this.session?.email ||
-      !this.deleteReauthChallengeId
+      !this.deleteReauthRequired
     ) {
       this.lastErrorCode = 'MISSING_CHALLENGE';
       this.emit();
@@ -451,9 +451,10 @@ export class WebAccountSyncController {
     this.emit();
     try {
       const freshSession = await this.client.verifyOtp({
-        challengeId: this.deleteReauthChallengeId,
+        challengeId: this.deleteReauthChallengeId ?? undefined,
         email: this.session.email,
         code: code.trim(),
+        deviceId: this.session.deviceId || undefined,
         deviceName: this.session.deviceName || 'Web Browser',
       });
       this.session = freshSession;

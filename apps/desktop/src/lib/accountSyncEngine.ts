@@ -72,6 +72,7 @@ export interface DesktopAccountSyncEngineOptions {
   chunkSize?: number;
   nowIso?: () => string;
   onLocalDataApplied?: () => void;
+  onAccountDeletedCleanup?: (userId: string) => void | Promise<void>;
 }
 
 const SYNC_CURSOR_STORAGE_KEY = 'mk_desktop_sync_cursor_v1';
@@ -112,6 +113,7 @@ export class DesktopAccountSyncEngine {
   private readonly chunkSize: number;
   private readonly nowIso: () => string;
   private readonly onLocalDataApplied?: () => void;
+  private readonly onAccountDeletedCleanup?: (userId: string) => void | Promise<void>;
   private readonly listeners = new Set<(state: AccountSyncState) => void>();
   private readonly cloudShelfMap = new Map<string, CloudShelfItem>();
   private state: AccountSyncState;
@@ -123,6 +125,7 @@ export class DesktopAccountSyncEngine {
     this.chunkSize = Math.max(1, options.chunkSize ?? 25);
     this.nowIso = options.nowIso ?? (() => new Date().toISOString());
     this.onLocalDataApplied = options.onLocalDataApplied;
+    this.onAccountDeletedCleanup = options.onAccountDeletedCleanup;
 
     const existingSession = this.client.getSession();
     this.state = {
@@ -942,7 +945,20 @@ export class DesktopAccountSyncEngine {
   }
 
   private completeAccountDeletion(fromRemoteError: boolean): void {
-    // Offline-first: cloud account & tokens are cleared while local notes/bookmarks stay intact.
+    // Wipe only the deleted user's isolated metadata/cursor/migration journal;
+    // books/, catalog.db, and user_data_guest.db are strictly preserved.
+    const deletedUserId = this.state.userId ?? this.client.getSession()?.userId ?? null;
+    if (deletedUserId) {
+      this.clearUserStorageMetadata(deletedUserId);
+      try {
+        const res = this.onAccountDeletedCleanup?.(deletedUserId);
+        if (res && typeof (res as Promise<void>).catch === 'function') {
+          void (res as Promise<void>).catch(() => {});
+        }
+      } catch {
+        // Never block session teardown if host DB cleanup fails.
+      }
+    }
     this.client.clearSession();
     this.cloudShelfMap.clear();
     this.setState({
@@ -967,6 +983,37 @@ export class DesktopAccountSyncEngine {
       accountDeleted: true,
       errorKind: fromRemoteError ? 'accountDeleted' : null,
     });
+  }
+
+  private clearUserStorageMetadata(userId: string): void {
+    if (!this.storage) return;
+    try {
+      const rawCursor = this.storage.getItem(SYNC_CURSOR_STORAGE_KEY);
+      if (rawCursor) {
+        const parsed = JSON.parse(rawCursor) as Record<string, string>;
+        if (userId in parsed) {
+          delete parsed[userId];
+          this.storage.setItem(SYNC_CURSOR_STORAGE_KEY, JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    try {
+      const rawJournal = this.storage.getItem(GUEST_MIGRATION_JOURNAL_KEY);
+      if (rawJournal) {
+        const parsed = JSON.parse(rawJournal) as Partial<GuestMigrationJournal>;
+        if (parsed.userId === userId) {
+          if (typeof this.storage.removeItem === 'function') {
+            this.storage.removeItem(GUEST_MIGRATION_JOURNAL_KEY);
+          } else {
+            this.storage.setItem(GUEST_MIGRATION_JOURNAL_KEY, '');
+          }
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
   }
 
   private handleDeviceRevoked(): void {

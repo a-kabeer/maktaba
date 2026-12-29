@@ -193,12 +193,44 @@ export class WebAuthSyncClient {
   private readonly onDeviceRevoked?: () => void;
   private readonly onAccountDeleted?: () => void;
   private inMemoryAccessToken: string | null = null;
+  private cachedDeviceId: string | null = null;
 
   constructor(options: WebAuthSyncClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? defaultBaseUrl()).replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.onDeviceRevoked = options.onDeviceRevoked;
     this.onAccountDeleted = options.onAccountDeleted;
+  }
+
+  getOrCreateDeviceId(): string {
+    if (this.cachedDeviceId) {
+      return this.cachedDeviceId;
+    }
+    const storageKey = 'mk_web_device_id_v1';
+    try {
+      const existing = globalThis.localStorage?.getItem(storageKey)?.trim();
+      if (existing && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing)) {
+        this.cachedDeviceId = existing;
+        return existing;
+      }
+    } catch {
+      // Ignore storage access errors in SSR or restricted browser contexts.
+    }
+    const uuid =
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = Math.floor(Math.random() * 16);
+            const v = c === 'x' ? r : (r & 0x3) | 0x8;
+            return v.toString(16);
+          });
+    this.cachedDeviceId = uuid;
+    try {
+      globalThis.localStorage?.setItem(storageKey, uuid);
+    } catch {
+      // Ignore storage access errors.
+    }
+    return uuid;
   }
 
   getAccessToken(): string | null {
@@ -219,31 +251,40 @@ export class WebAuthSyncClient {
       body: JSON.stringify({ email: email.trim() }),
     });
     const rec = asRecord(data);
+    // Go API returns {"status":"accepted"} without a challenge_id.
+    const rawChallengeId = asString(rec.challenge_id);
+    const accepted = rec.status === 'accepted' || rec.accepted !== false;
     return {
-      challengeId: asString(rec.challenge_id),
+      challengeId: rawChallengeId || (accepted ? 'email-otp' : ''),
       expiresInSeconds: asNumber(rec.expires_in_seconds, 600),
       resendAfterSeconds: asNumber(rec.resend_after_seconds, 60),
     };
   }
 
   async verifyOtp(input: {
-    challengeId: string;
+    challengeId?: string;
     email: string;
     code: string;
+    deviceId?: string;
     deviceName?: string;
     appVersion?: string;
   }): Promise<WebAuthSession> {
+    const deviceId = input.deviceId?.trim() || this.getOrCreateDeviceId();
+    const payload: Record<string, unknown> = {
+      email: input.email.trim(),
+      code: input.code.trim(),
+      device_id: deviceId,
+      platform: 'web',
+      device_class: 'web',
+      device_name: input.deviceName?.trim() || 'Web Browser',
+      app_version: input.appVersion ?? '1.0.0-web',
+    };
+    if (input.challengeId && input.challengeId !== 'email-otp') {
+      payload.challenge_id = input.challengeId;
+    }
     const data = await this.rawJsonRequest('/api/v1/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({
-        challenge_id: input.challengeId,
-        email: input.email.trim(),
-        code: input.code.trim(),
-        platform: 'web',
-        device_class: 'web',
-        device_name: input.deviceName?.trim() || 'Web Browser',
-        app_version: input.appVersion ?? '1.0.0-web',
-      }),
+      body: JSON.stringify(payload),
     });
     const rec = asRecord(data);
     const user = asRecord(rec.user);

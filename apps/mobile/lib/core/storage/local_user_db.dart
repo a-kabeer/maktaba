@@ -938,15 +938,21 @@ class LocalUserDatabase {
     return rows.first['value'] as String;
   }
 
+  static final RegExp _uuidRegex = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
   String getOrCreateDeviceId() {
     final existing = getSetting('device_id');
-    if (existing != null && existing.isNotEmpty) return existing;
+    if (existing != null && _uuidRegex.hasMatch(existing)) return existing;
     final random = Random.secure();
-    final suffix = List.generate(
-      32,
-      (_) => random.nextInt(16).toRadixString(16),
-    ).join();
-    final deviceId = 'mobile-$suffix';
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    // RFC 4122 UUIDv4 version (4) and variant (10xx).
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final deviceId =
+        '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20, 32)}';
     setSetting('device_id', deviceId);
     return deviceId;
   }
