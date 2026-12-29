@@ -108,6 +108,15 @@ export interface AccountExportRecord {
   expires_at: string | null;
 }
 
+export interface AccountPreferences {
+  sync_annotations_enabled: boolean;
+  sync_history_enabled: boolean;
+  remember_downloads_enabled: boolean;
+  wifi_only_default: boolean;
+  auto_download_enabled: boolean;
+  preferred_restore_format: 'unicode' | 'pdf' | 'both';
+}
+
 export type AuthSyncErrorCode =
   | 'TOKEN_EXPIRED'
   | 'DEVICE_REVOKED'
@@ -681,6 +690,23 @@ export class DesktopAuthSyncClient {
     };
   }
 
+  async getPreferences(): Promise<AccountPreferences> {
+    const { data } = await this.requestJson('/api/v1/account/preferences', {
+      method: 'GET',
+      auth: true,
+    });
+    return this.parsePreferences(data);
+  }
+
+  async updatePreferences(patch: Partial<AccountPreferences>): Promise<AccountPreferences> {
+    const { data } = await this.requestJson('/api/v1/account/preferences', {
+      method: 'PATCH',
+      auth: true,
+      body: patch as Record<string, unknown>,
+    });
+    return this.parsePreferences(data);
+  }
+
   async listDevices(): Promise<DeviceRecord[]> {
     const { data } = await this.requestJson('/api/v1/account/devices', {
       method: 'GET',
@@ -736,6 +762,21 @@ export class DesktopAuthSyncClient {
       auth: true,
     });
     this.clearSession();
+  }
+
+  private parsePreferences(data: unknown): AccountPreferences {
+    const rec = (data ?? {}) as Record<string, unknown>;
+    const fmt = rec.preferred_restore_format;
+    const preferredFormat: 'unicode' | 'pdf' | 'both' =
+      fmt === 'pdf' || fmt === 'both' ? fmt : 'unicode';
+    return {
+      sync_annotations_enabled: typeof rec.sync_annotations_enabled === 'boolean' ? rec.sync_annotations_enabled : true,
+      sync_history_enabled: typeof rec.sync_history_enabled === 'boolean' ? rec.sync_history_enabled : true,
+      remember_downloads_enabled: typeof rec.remember_downloads_enabled === 'boolean' ? rec.remember_downloads_enabled : true,
+      wifi_only_default: typeof rec.wifi_only_default === 'boolean' ? rec.wifi_only_default : true,
+      auto_download_enabled: typeof rec.auto_download_enabled === 'boolean' ? rec.auto_download_enabled : false,
+      preferred_restore_format: preferredFormat,
+    };
   }
 
   private parseExportRecord(data: unknown): AccountExportRecord {

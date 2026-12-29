@@ -743,6 +743,27 @@ class HttpAuthSyncClient implements SyncTransport {
     return init.snapshotRevision;
   }
 
+  /// `GET /api/v1/account/preferences`.
+  Future<Map<String, dynamic>> getPreferences() async {
+    final response = await _sendAuthorized(
+      method: 'GET',
+      uri: _buildUri('/api/v1/account/preferences'),
+    );
+    return _decodeObject(response.body);
+  }
+
+  /// `PATCH /api/v1/account/preferences`.
+  Future<Map<String, dynamic>> updatePreferences(
+    Map<String, dynamic> patch,
+  ) async {
+    final response = await _sendAuthorized(
+      method: 'PATCH',
+      uri: _buildUri('/api/v1/account/preferences'),
+      body: jsonEncode(patch),
+    );
+    return _decodeObject(response.body);
+  }
+
   /// `GET /api/v1/account/devices`.
   Future<List<DeviceSummary>> listDevices() async {
     final response = await _sendAuthorized(
