@@ -2,28 +2,41 @@ package config
 
 import (
 	"errors"
+	"net/mail"
 	"os"
+	"strconv"
 	"strings"
 )
 
 // Config holds validated backend runtime configuration for Maktabatul Kabeer.
 type Config struct {
-	Env                   string
-	ListenAddr            string
-	CORSAllowedOrigins    []string
-	SearchBinary          string
-	TantivyIndexDir       string
-	AppDomain             string
-	DatabaseURL           string
-	ServerOTPPepper       string
-	BackupTombstonePepper string
-	JWTPrivateKeyB64      string
-	JWTKeyID              string
-	ObjectStorageMode     string
-	LocalCaddyBaseURL     string
-	R2BucketName          string
-	AppleBundleID         string
-	GoogleClientIDs       []string
+	Env                    string
+	ListenAddr             string
+	CORSAllowedOrigins     []string
+	SearchBinary           string
+	TantivyIndexDir        string
+	AppDomain              string
+	DatabaseURL            string
+	ServerOTPPepper        string
+	BackupTombstonePepper  string
+	RefreshTombstonePepper string
+	JWTPrivateKeyB64       string
+	JWTKeyID               string
+	SMTPHost               string
+	SMTPPort               int
+	SMTPUser               string
+	SMTPPass               string
+	EmailFrom              string
+	ObjectStorageMode      string
+	LocalCaddyBaseURL      string
+	R2BucketName           string
+	AppleBundleID          string
+	GoogleClientIDs        []string
+}
+
+// SMTPConfigured reports whether all required SMTP credentials are present.
+func (c Config) SMTPConfigured() bool {
+	return c.SMTPHost != "" && c.SMTPPort > 0 && c.SMTPUser != "" && c.SMTPPass != "" && c.EmailFrom != ""
 }
 
 // Load reads environment variables and fails closed if mandatory production secrets are missing.
@@ -34,12 +47,17 @@ func Load() (Config, error) {
 		SearchBinary:          envOrDefault("TANTIVY_SEARCH_BIN", "maktaba-search"),
 		TantivyIndexDir:       envOrDefault("TANTIVY_INDEX_DIR", "./data/books/tantivy_index/passages"),
 		AppDomain:             envOrDefault("APP_DOMAIN", "maktabatulkabeer.example.org"),
-		DatabaseURL:           os.Getenv("DATABASE_URL"),
-		ServerOTPPepper:       os.Getenv("SERVER_OTP_PEPPER"),
-		BackupTombstonePepper: os.Getenv("BACKUP_TOMBSTONE_PEPPER"),
-		JWTPrivateKeyB64:      os.Getenv("JWT_ED25519_PRIVATE_KEY_B64"),
-		JWTKeyID:              envOrDefault("JWT_KEY_ID", "api-2026-01"),
-		ObjectStorageMode:     envOrDefault("OBJECT_STORAGE_MODE", "local_caddy"),
+		DatabaseURL:            os.Getenv("DATABASE_URL"),
+		ServerOTPPepper:        os.Getenv("SERVER_OTP_PEPPER"),
+		BackupTombstonePepper:  os.Getenv("BACKUP_TOMBSTONE_PEPPER"),
+		RefreshTombstonePepper: os.Getenv("REFRESH_TOMBSTONE_PEPPER"),
+		JWTPrivateKeyB64:       os.Getenv("JWT_ED25519_PRIVATE_KEY_B64"),
+		JWTKeyID:               envOrDefault("JWT_KEY_ID", "api-2026-01"),
+		SMTPHost:               strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SMTPUser:               strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:               os.Getenv("SMTP_PASS"),
+		EmailFrom:              strings.TrimSpace(os.Getenv("EMAIL_FROM")),
+		ObjectStorageMode:      envOrDefault("OBJECT_STORAGE_MODE", "local_caddy"),
 		LocalCaddyBaseURL:     envOrDefault("LOCAL_CADDY_BASE_URL", "http://localhost:8090"),
 		R2BucketName:          os.Getenv("R2_BUCKET_NAME"),
 		AppleBundleID:         envOrDefault("APPLE_OAUTH_BUNDLE_ID", "com.maktabatulkabeer.app"),
@@ -68,6 +86,23 @@ func Load() (Config, error) {
 	}
 	if cfg.Env == "production" && containsString(cfg.CORSAllowedOrigins, "*") {
 		return Config{}, errors.New("production CORS_ALLOWED_ORIGINS must list exact origins; wildcard is not allowed")
+	}
+
+	smtpPortRaw := envOrDefault("SMTP_PORT", "587")
+	smtpPort, err := strconv.Atoi(smtpPortRaw)
+	if err != nil || smtpPort < 1 || smtpPort > 65535 {
+		return Config{}, errors.New("SMTP_PORT must be a valid TCP port (1-65535)")
+	}
+	cfg.SMTPPort = smtpPort
+
+	anySMTP := cfg.SMTPHost != "" || cfg.SMTPUser != "" || cfg.SMTPPass != "" || cfg.EmailFrom != ""
+	if anySMTP && !cfg.SMTPConfigured() {
+		return Config{}, errors.New("incomplete SMTP configuration: SMTP_HOST, SMTP_USER, SMTP_PASS, and EMAIL_FROM must all be set together")
+	}
+	if cfg.EmailFrom != "" {
+		if _, err := mail.ParseAddress(cfg.EmailFrom); err != nil {
+			return Config{}, errors.New("EMAIL_FROM must be a valid RFC 5322 email address")
+		}
 	}
 
 	if cfg.DatabaseURL == "" {

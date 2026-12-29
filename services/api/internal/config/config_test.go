@@ -62,3 +62,31 @@ func TestLoadProductionComposeContract(t *testing.T) {
 		t.Fatalf("JWTKeyID = %q, want jwt-prod-2026-01", cfg.JWTKeyID)
 	}
 }
+
+func TestLoadSMTPConfiguration(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test?sslmode=disable")
+	t.Setenv("SERVER_OTP_PEPPER", "0123456789abcdef0123456789abcdef")
+	t.Setenv("BACKUP_TOMBSTONE_PEPPER", "fedcba9876543210fedcba9876543210")
+	t.Setenv("JWT_ED25519_PRIVATE_KEY_B64", "dGVzdC1lZDI1NTE5LXByaXZhdGUta2V5")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "https://maktabatul-kabeer.vercel.app")
+
+	// Partial SMTP configuration must fail closed.
+	t.Setenv("SMTP_HOST", "smtp.gmail.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted incomplete SMTP configuration")
+	}
+
+	// Full Gmail STARTTLS configuration with display name must pass.
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_USER", "sender@gmail.com")
+	t.Setenv("SMTP_PASS", "abcd-efgh-ijkl-mnop")
+	t.Setenv("EMAIL_FROM", "Maktabatul Kabeer <sender@gmail.com>")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed with valid Gmail SMTP config: %v", err)
+	}
+	if !cfg.SMTPConfigured() {
+		t.Fatal("expected cfg.SMTPConfigured() == true")
+	}
+}
