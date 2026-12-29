@@ -894,7 +894,9 @@ class AccountSyncController extends ChangeNotifier {
     final items = <SyncOutboxItem>[];
 
     for (final b in db.listBookmarks(includeDeleted: true)) {
-      if (b.syncState == 'synced') continue;
+      if (b.syncState == 'synced' || b.syncState == 'paused_by_privacy') {
+        continue;
+      }
       items.add(
         SyncOutboxItem(
           changeId: _nextUuid(),
@@ -916,7 +918,9 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     for (final n in db.listNotes(includeDeleted: true)) {
-      if (n.syncState == 'synced') continue;
+      if (n.syncState == 'synced' || n.syncState == 'paused_by_privacy') {
+        continue;
+      }
       items.add(
         SyncOutboxItem(
           changeId: _nextUuid(),
@@ -938,7 +942,9 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     for (final h in db.listHighlights(includeDeleted: true)) {
-      if (h.syncState == 'synced') continue;
+      if (h.syncState == 'synced' || h.syncState == 'paused_by_privacy') {
+        continue;
+      }
       items.add(
         SyncOutboxItem(
           changeId: _nextUuid(),
@@ -963,7 +969,9 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     for (final s in db.listReadingSessions(includeDeleted: true)) {
-      if (s.syncState == 'synced') continue;
+      if (s.syncState == 'synced' || s.syncState == 'paused_by_privacy') {
+        continue;
+      }
       items.add(
         SyncOutboxItem(
           changeId: _nextUuid(),

@@ -1,5 +1,6 @@
 import type {
   AccountExportRecord,
+  AccountPreferences,
   AuthSession,
   AuthStorageLike,
   DesktopAuthSyncClient,
@@ -49,6 +50,7 @@ export interface AccountSyncState {
   accountDeleted: boolean;
   devices: DeviceRecord[];
   cloudShelf: CloudShelfItem[];
+  preferences: AccountPreferences;
   exportRecord: AccountExportRecord | null;
   exportBusy: boolean;
   deleteReauthRequired: boolean;
@@ -77,6 +79,14 @@ export interface DesktopAccountSyncEngineOptions {
 
 const SYNC_CURSOR_STORAGE_KEY = 'mk_desktop_sync_cursor_v1';
 const GUEST_MIGRATION_JOURNAL_KEY = 'mk_desktop_guest_migration_v1';
+const DEFAULT_PRIVACY_PREFERENCES: AccountPreferences = {
+  sync_annotations_enabled: true,
+  sync_history_enabled: true,
+  remember_downloads_enabled: true,
+  wifi_only_default: true,
+  auto_download_enabled: false,
+  preferred_restore_format: 'unicode',
+};
 
 function resolveStorage(storage?: AuthStorageLike | null): AuthStorageLike | null {
   if (storage !== undefined) return storage;
@@ -149,6 +159,7 @@ export class DesktopAccountSyncEngine {
       accountDeleted: false,
       devices: [],
       cloudShelf: [],
+      preferences: { ...DEFAULT_PRIVACY_PREFERENCES },
       exportRecord: null,
       exportBusy: false,
       deleteReauthRequired: false,
@@ -315,42 +326,44 @@ export class DesktopAccountSyncEngine {
     ]);
 
     const ops: SyncOperationPayload[] = [];
-    for (const bm of bookmarks) {
-      ops.push({
-        op_id: `bookmark:${bm.id}:${bm.updated_at}`,
-        entity_type: 'bookmarks',
-        entity_id: bm.id,
-        op_type: bm.deleted_at ? 'delete' : 'upsert',
-        payload: {
-          book_id: bm.book_id,
-          edition_id: bm.edition_id,
-          passage_id: bm.passage_id,
-          pdf_page_no: bm.pdf_page_no,
-          label: bm.label,
-        },
-        client_updated_at: bm.updated_at,
-      });
+    if (this.state.preferences.sync_annotations_enabled) {
+      for (const bm of bookmarks) {
+        ops.push({
+          op_id: `bookmark:${bm.id}:${bm.updated_at}`,
+          entity_type: 'bookmarks',
+          entity_id: bm.id,
+          op_type: bm.deleted_at ? 'delete' : 'upsert',
+          payload: {
+            book_id: bm.book_id,
+            edition_id: bm.edition_id,
+            passage_id: bm.passage_id,
+            pdf_page_no: bm.pdf_page_no,
+            label: bm.label,
+          },
+          client_updated_at: bm.updated_at,
+        });
+      }
+
+      for (const note of notes) {
+        ops.push({
+          op_id: `note:${note.id}:${note.updated_at}`,
+          entity_type: 'notes',
+          entity_id: note.id,
+          op_type: note.deleted_at ? 'delete' : 'upsert',
+          payload: {
+            book_id: note.book_id,
+            edition_id: note.edition_id,
+            passage_id: note.passage_id,
+            pdf_page_no: note.pdf_page_no,
+            body_markdown: note.body_markdown,
+            conflict_of_id: note.conflict_of_id,
+          },
+          client_updated_at: note.updated_at,
+        });
+      }
     }
 
-    for (const note of notes) {
-      ops.push({
-        op_id: `note:${note.id}:${note.updated_at}`,
-        entity_type: 'notes',
-        entity_id: note.id,
-        op_type: note.deleted_at ? 'delete' : 'upsert',
-        payload: {
-          book_id: note.book_id,
-          edition_id: note.edition_id,
-          passage_id: note.passage_id,
-          pdf_page_no: note.pdf_page_no,
-          body_markdown: note.body_markdown,
-          conflict_of_id: note.conflict_of_id,
-        },
-        client_updated_at: note.updated_at,
-      });
-    }
-
-    if (autosave) {
+    if (autosave && this.state.preferences.sync_history_enabled) {
       ops.push({
         op_id: `reading_session:${autosave.record.id}:${autosave.record.updated_at}`,
         entity_type: 'reading_sessions',
@@ -771,6 +784,37 @@ export class DesktopAccountSyncEngine {
     });
   }
 
+  async refreshPreferences(): Promise<AccountPreferences | null> {
+    if (!this.client.getSession() || this.state.deviceRevoked) {
+      return null;
+    }
+    try {
+      const preferences = await this.client.getPreferences();
+      this.setState({ preferences });
+      return preferences;
+    } catch (err) {
+      this.handleError(err, 'syncFailed');
+      return null;
+    }
+  }
+
+  async updatePrivacyPreference(
+    patch: Partial<AccountPreferences>,
+  ): Promise<boolean> {
+    if (!this.client.getSession() || this.state.deviceRevoked) {
+      return false;
+    }
+    this.setState({ busy: true, errorKind: null });
+    try {
+      const updated = await this.client.updatePreferences(patch);
+      this.setState({ busy: false, preferences: updated });
+      return true;
+    } catch (err) {
+      this.handleError(err, 'syncFailed');
+      return false;
+    }
+  }
+
   async refreshDevices(): Promise<DeviceRecord[]> {
     if (!this.client.getSession() || this.state.deviceRevoked) {
       return [];
@@ -932,6 +976,7 @@ export class DesktopAccountSyncEngine {
       otpRequested: false,
       devices: [],
       cloudShelf: [],
+      preferences: { ...DEFAULT_PRIVACY_PREFERENCES },
       exportRecord: null,
       exportBusy: false,
       deleteReauthRequired: false,
@@ -973,6 +1018,7 @@ export class DesktopAccountSyncEngine {
       otpEmail: '',
       devices: [],
       cloudShelf: [],
+      preferences: { ...DEFAULT_PRIVACY_PREFERENCES },
       exportRecord: null,
       deleteReauthRequired: false,
       deleteReauthOtpSent: false,
@@ -1030,6 +1076,7 @@ export class DesktopAccountSyncEngine {
       otpRequested: false,
       devices: [],
       cloudShelf: [],
+      preferences: { ...DEFAULT_PRIVACY_PREFERENCES },
       exportRecord: null,
       deleteReauthRequired: false,
       deleteReauthOtpSent: false,

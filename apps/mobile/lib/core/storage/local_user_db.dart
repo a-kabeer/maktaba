@@ -1035,5 +1035,47 @@ class LocalUserDatabase {
     return rows.map((r) => r['book_id'] as String).toSet();
   }
 
+  /// Idempotently marks unsynced annotation rows (`local_only` / `pending`) as
+  /// `paused_by_privacy` without deleting any local data (`F-118`).
+  int pauseAnnotationsForPrivacy() {
+    var changed = 0;
+    for (final table in const ['bookmarks', 'notes', 'highlights']) {
+      _db.execute(
+        "UPDATE $table SET sync_state = 'paused_by_privacy' "
+        "WHERE sync_state IN ('local_only', 'pending') AND deleted_at IS NULL",
+      );
+      changed += _db.updatedRows;
+    }
+    return changed;
+  }
+
+  /// Idempotently transitions `paused_by_privacy` rows back to `pending` so
+  /// they resume syncing on the next cycle without duplicating mutations (`F-118`).
+  int resumePausedPrivacyRows() {
+    var changed = 0;
+    for (final table in const [
+      'bookmarks',
+      'notes',
+      'highlights',
+      'reading_sessions',
+    ]) {
+      _db.execute(
+        "UPDATE $table SET sync_state = 'pending' "
+        "WHERE sync_state = 'paused_by_privacy'",
+      );
+      changed += _db.updatedRows;
+    }
+    return changed;
+  }
+
+  /// Idempotently pauses reading session history rows for privacy without deleting them.
+  int pauseHistoryForPrivacy() {
+    _db.execute(
+      "UPDATE reading_sessions SET sync_state = 'paused_by_privacy' "
+      "WHERE sync_state IN ('local_only', 'pending') AND deleted_at IS NULL",
+    );
+    return _db.updatedRows;
+  }
+
   void close() => _db.dispose();
 }
