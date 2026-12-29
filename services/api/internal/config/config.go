@@ -20,6 +20,7 @@ type Config struct {
 	ServerOTPPepper        string
 	BackupTombstonePepper  string
 	RefreshTombstonePepper string
+	TombstoneLedgerPath    string
 	JWTPrivateKeyB64       string
 	JWTKeyID               string
 	SMTPHost               string
@@ -51,6 +52,7 @@ func Load() (Config, error) {
 		ServerOTPPepper:        os.Getenv("SERVER_OTP_PEPPER"),
 		BackupTombstonePepper:  os.Getenv("BACKUP_TOMBSTONE_PEPPER"),
 		RefreshTombstonePepper: os.Getenv("REFRESH_TOMBSTONE_PEPPER"),
+		TombstoneLedgerPath:    strings.TrimSpace(os.Getenv("TOMBSTONE_LEDGER_PATH")),
 		JWTPrivateKeyB64:       os.Getenv("JWT_ED25519_PRIVATE_KEY_B64"),
 		JWTKeyID:               envOrDefault("JWT_KEY_ID", "api-2026-01"),
 		SMTPHost:               strings.TrimSpace(os.Getenv("SMTP_HOST")),

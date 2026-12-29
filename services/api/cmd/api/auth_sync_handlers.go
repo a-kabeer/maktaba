@@ -135,8 +135,9 @@ type jwtHeader struct {
 // AuthSyncHandler wires `internal/auth`, `internal/sync`, and `internal/pgstore`
 // to the OpenAPI 3.1 HTTP contract (`TB-1`).
 type AuthSyncHandler struct {
-	pg            *pgstore.Store
-	otpService    *auth.OTPService
+	pg              *pgstore.Store
+	tombstones      *pgstore.TombstoneLedger
+	otpService      *auth.OTPService
 	refreshStore  *auth.RefreshTokenStore
 	syncEngine    *syncengine.Engine
 	jwtPrivateKey ed25519.PrivateKey
@@ -157,6 +158,7 @@ type AuthSyncHandler struct {
 	devicesByUser      map[string]map[string]*deviceRecord
 	prefsByUser        map[string]pgstore.AccountPreferences
 	exportsByUser      map[string]map[string]pgstore.AccountExport
+	exportBytesByUser  map[string]map[string][]byte
 	deletedUsers       map[string]bool
 }
 
@@ -189,6 +191,7 @@ func NewAuthSyncHandlerWithPool(cfg config.Config, pool *pgxpool.Pool, nowFn fun
 			[]byte(cfg.BackupTombstonePepper),
 			h.nowFn,
 		)
+		h.pg.SetTombstoneLedger(h.tombstones)
 	}
 	return h
 }
@@ -226,7 +229,17 @@ func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *Aut
 		log.Printf("WARN: SMTP is not configured in production; /api/v1/auth/otp/request will return 503 OTP_DELIVERY_UNAVAILABLE")
 		smtpUnavailable = true
 	}
+	ledger, err := pgstore.NewTombstoneLedger(
+		cfg.TombstoneLedgerPath,
+		[]byte(cfg.BackupTombstonePepper),
+		[]byte(cfg.RefreshTombstonePepper),
+	)
+	if err != nil {
+		log.Printf("WARN: tombstone ledger initialization failed (falling back to in-memory): %v", err)
+		ledger, _ = pgstore.NewTombstoneLedger("", []byte(cfg.BackupTombstonePepper), []byte(cfg.RefreshTombstonePepper))
+	}
 	return &AuthSyncHandler{
+		tombstones:         ledger,
 		otpService:         auth.NewOTPService(pepper, nowFn),
 		refreshStore:       auth.NewRefreshTokenStore(nowFn),
 		syncEngine:         syncengine.NewEngine(nowFn),
@@ -243,6 +256,7 @@ func NewAuthSyncHandlerWithClock(cfg config.Config, nowFn func() time.Time) *Aut
 		devicesByUser:      make(map[string]map[string]*deviceRecord),
 		prefsByUser:        make(map[string]pgstore.AccountPreferences),
 		exportsByUser:      make(map[string]map[string]pgstore.AccountExport),
+		exportBytesByUser:  make(map[string]map[string][]byte),
 		deletedUsers:       make(map[string]bool),
 	}
 }
@@ -302,6 +316,7 @@ func (h *AuthSyncHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/account/preferences", h.handlePatchPreferences)
 	mux.HandleFunc("POST /api/v1/account/export", h.handleCreateExport)
 	mux.HandleFunc("GET /api/v1/account/export/{exportId}", h.handleGetExport)
+	mux.HandleFunc("GET /api/v1/account/export/{exportId}/download", h.handleDownloadExport)
 	mux.HandleFunc("DELETE /api/v1/account", h.handleDeleteAccount)
 }
 
@@ -394,6 +409,20 @@ func (h *AuthSyncHandler) verifyAccessJWT(ctx context.Context, token string) (ac
 	if err := json.Unmarshal(claimsBytes, &claims); err != nil || claims.Sub == "" || claims.Dev == "" {
 		return accessTokenClaims{}, "UNAUTHORIZED", errors.New("incomplete claims")
 	}
+	// Check durable deletion tombstone BEFORE token expiry so deleted accounts
+	// always receive 401 ACCOUNT_DELETED even with an expired JWT.
+	if h.pg != nil {
+		if h.pg.IsAccountDeleted(claims.Sub) {
+			return accessTokenClaims{}, "ACCOUNT_DELETED", pgstore.ErrAccountDeleted
+		}
+	} else {
+		h.mu.Lock()
+		deleted := h.deletedUsers[claims.Sub]
+		h.mu.Unlock()
+		if deleted || (h.tombstones != nil && h.tombstones.IsDeleted(claims.Sub)) {
+			return accessTokenClaims{}, "ACCOUNT_DELETED", errors.New("account deleted")
+		}
+	}
 	if h.nowFn().UTC().Unix() >= claims.Exp {
 		return accessTokenClaims{}, "TOKEN_EXPIRED", errors.New("access token expired")
 	}
@@ -408,12 +437,6 @@ func (h *AuthSyncHandler) verifyAccessJWT(ctx context.Context, token string) (ac
 			return accessTokenClaims{}, "UNAUTHORIZED", err
 		}
 		return claims, "", nil
-	}
-	h.mu.Lock()
-	deleted := h.deletedUsers[claims.Sub]
-	h.mu.Unlock()
-	if deleted {
-		return accessTokenClaims{}, "ACCOUNT_DELETED", errors.New("account deleted")
 	}
 	if h.syncEngine.IsDeviceRevoked(claims.Sub, claims.Dev) {
 		return accessTokenClaims{}, "DEVICE_REVOKED", errors.New("device revoked")
@@ -1353,17 +1376,63 @@ func (h *AuthSyncHandler) handlePatchPreferences(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, cur)
 }
 
+func (h *AuthSyncHandler) buildAccountExportJSON(ctx context.Context, userID string) ([]byte, error) {
+	now := h.nowFn().UTC()
+	bundle := map[string]any{
+		"schema_version": "export-v1",
+		"user_id":        userID,
+		"exported_at":    now.Format(time.RFC3339),
+	}
+	if h.pg != nil {
+		prefs, _ := h.pg.GetPreferences(ctx, userID)
+		devices, _ := h.pg.ListDevices(ctx, userID)
+		bundle["preferences"] = prefs
+		bundle["devices"] = devices
+	} else {
+		h.mu.Lock()
+		prefs, hasPrefs := h.prefsByUser[userID]
+		if !hasPrefs {
+			prefs = defaultAccountPreferences()
+		}
+		devices := make([]deviceRecord, 0, len(h.devicesByUser[userID]))
+		for _, d := range h.devicesByUser[userID] {
+			devices = append(devices, *d)
+		}
+		h.mu.Unlock()
+		bundle["preferences"] = prefs
+		bundle["devices"] = devices
+	}
+	return json.MarshalIndent(bundle, "", "  ")
+}
+
 func (h *AuthSyncHandler) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 	claims, ok := h.authenticate(w, r)
 	if !ok {
 		return
 	}
+	expiresAt := h.nowFn().UTC().Add(24 * time.Hour)
+	payload, err := h.buildAccountExportJSON(r.Context(), claims.Sub)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to generate export", nil)
+		return
+	}
+
 	if h.pg != nil {
 		exp, err := h.pg.CreateExport(r.Context(), claims.Sub)
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create export", nil)
 			return
 		}
+		downloadURL := "/api/v1/account/export/" + exp.ExportID + "/download"
+		if ready, merr := h.pg.MarkExportReady(r.Context(), claims.Sub, exp.ExportID, downloadURL, expiresAt); merr == nil {
+			exp = ready
+		}
+		h.mu.Lock()
+		if h.exportBytesByUser[claims.Sub] == nil {
+			h.exportBytesByUser[claims.Sub] = make(map[string][]byte)
+		}
+		h.exportBytesByUser[claims.Sub][exp.ExportID] = payload
+		h.mu.Unlock()
 		writeJSON(w, http.StatusAccepted, exp)
 		return
 	}
@@ -1373,15 +1442,22 @@ func (h *AuthSyncHandler) handleCreateExport(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create export", nil)
 		return
 	}
+	downloadURL := "/api/v1/account/export/" + exportID + "/download"
 	exp := pgstore.AccountExport{
-		ExportID: exportID,
-		Status:   "queued",
+		ExportID:    exportID,
+		Status:      "ready",
+		DownloadURL: &downloadURL,
+		ExpiresAt:   &expiresAt,
 	}
 	h.mu.Lock()
 	if h.exportsByUser[claims.Sub] == nil {
 		h.exportsByUser[claims.Sub] = make(map[string]pgstore.AccountExport)
 	}
+	if h.exportBytesByUser[claims.Sub] == nil {
+		h.exportBytesByUser[claims.Sub] = make(map[string][]byte)
+	}
 	h.exportsByUser[claims.Sub][exportID] = exp
+	h.exportBytesByUser[claims.Sub][exportID] = payload
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusAccepted, exp)
@@ -1426,6 +1502,35 @@ func (h *AuthSyncHandler) handleGetExport(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, exp)
 }
 
+func (h *AuthSyncHandler) handleDownloadExport(w http.ResponseWriter, r *http.Request) {
+	claims, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	exportID := strings.TrimSpace(r.PathValue("exportId"))
+	if exportID == "" {
+		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "exportId is required", nil)
+		return
+	}
+	h.mu.Lock()
+	exp, hasMeta := h.exportsByUser[claims.Sub][exportID]
+	payload, hasBytes := h.exportBytesByUser[claims.Sub][exportID]
+	h.mu.Unlock()
+
+	if !hasBytes {
+		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "export bundle not found", nil)
+		return
+	}
+	if hasMeta && exp.ExpiresAt != nil && h.nowFn().UTC().After(*exp.ExpiresAt) {
+		writeAPIError(w, http.StatusGone, "EXPORT_EXPIRED", "export link has expired", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="maktaba-export-%s.json"`, exportID))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
+}
+
 func (h *AuthSyncHandler) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	claims, ok := h.authenticate(w, r)
 	if !ok {
@@ -1445,12 +1550,22 @@ func (h *AuthSyncHandler) handleDeleteAccount(w http.ResponseWriter, r *http.Req
 			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete account", nil)
 			return
 		}
+		h.mu.Lock()
+		delete(h.exportBytesByUser, claims.Sub)
+		h.mu.Unlock()
 	} else {
+		if h.tombstones != nil {
+			if err := h.tombstones.Record(claims.Sub, now); err != nil {
+				writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to persist deletion tombstone", nil)
+				return
+			}
+		}
 		h.mu.Lock()
 		h.deletedUsers[claims.Sub] = true
 		delete(h.devicesByUser, claims.Sub)
 		delete(h.prefsByUser, claims.Sub)
 		delete(h.exportsByUser, claims.Sub)
+		delete(h.exportBytesByUser, claims.Sub)
 		h.mu.Unlock()
 		if claims.Fam != "" {
 			h.refreshStore.RevokeFamily(claims.Fam)
