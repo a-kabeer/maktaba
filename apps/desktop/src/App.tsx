@@ -47,6 +47,7 @@ import {
 import { CatalogTable } from './components/CatalogTable';
 import { NotesPanel } from './components/NotesPanel';
 import { AccountSyncPanel } from './components/AccountSyncPanel';
+import { BookChooserModal } from './components/BookChooserModal';
 
 const queryClient = new QueryClient();
 const desktopAuthSyncClient = new DesktopAuthSyncClient();
@@ -600,8 +601,56 @@ function WorkspaceShell() {
   }
   const syncEngine = syncEngineRef.current;
   const [accountState, setAccountState] = useState<AccountSyncState>(() => syncEngine.getState());
+  const [bookChooserOpen, setBookChooserOpen] = useState(false);
+  const [chooserBooks, setChooserBooks] = useState<BookRow[]>([]);
   const palette = themeTokens.palettes[theme];
   const t = getUiStrings(uiLocale);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F10') {
+        e.preventDefault();
+        setBookChooserOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!bookChooserOpen) return;
+    const cached = queryClient.getQueryData<{ manifest?: { books?: Array<{ book_id: string; edition_id: string; book_format: BookRow['bookFormat']; is_print_verified: boolean }> } }>(['verified-catalog']);
+    if (cached?.manifest?.books?.length) {
+      setChooserBooks(
+        cached.manifest.books.map((b) => {
+          const meta = BOOK_METADATA[b.book_id];
+          return {
+            bookId: b.book_id,
+            editionId: b.edition_id,
+            title: meta?.title ?? b.book_id,
+            author: meta?.author ?? '',
+            language: meta?.language ?? 'ur',
+            bookFormat: b.book_format,
+            isPrintVerified: b.is_print_verified,
+            hasProvenance: b.is_print_verified,
+          };
+        }),
+      );
+    } else {
+      setChooserBooks(
+        Object.entries(BOOK_METADATA).map(([bookId, meta]) => ({
+          bookId,
+          editionId: 'ed-1',
+          title: meta.title,
+          author: meta.author,
+          language: meta.language,
+          bookFormat: 'unicode',
+          isPrintVerified: false,
+          hasProvenance: false,
+        })),
+      );
+    }
+  }, [bookChooserOpen]);
 
   useEffect(() => {
     configureLocalPdfWorker();
@@ -870,6 +919,19 @@ function WorkspaceShell() {
           textColor={palette.textPrimary}
           secondaryTextColor={palette.textSecondary}
           accentColor={palette.accent}
+        />
+
+        <BookChooserModal
+          open={bookChooserOpen}
+          books={chooserBooks}
+          uiLocale={uiLocale}
+          backgroundColor={palette.background}
+          surfaceColor={palette.surface}
+          textColor={palette.textPrimary}
+          secondaryTextColor={palette.textSecondary}
+          accentColor={palette.accent}
+          onClose={() => setBookChooserOpen(false)}
+          onSelectBook={(book) => setSelectedBook(book)}
         />
       </div>
     </WorkspaceContext.Provider>
