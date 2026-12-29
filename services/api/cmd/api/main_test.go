@@ -120,6 +120,20 @@ func TestResolveBookDatabaseUsesManifestEditionAndVersion(t *testing.T) {
 	if _, status := resolveBookDatabase(root, "..", "ed-3"); status != http.StatusBadRequest {
 		t.Fatalf("invalid book ID status = %d, want 400", status)
 	}
+
+	// Canonical ADR-001 edition-scoped path takes precedence over legacy path.
+	editionDir := filepath.Join(root, "books", "sample-ur", "ed-3", "v3")
+	if err := os.MkdirAll(editionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	editionDbPath := filepath.Join(editionDir, "book.db")
+	if err := os.WriteFile(editionDbPath, []byte("edition-scoped"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotEdition, status := resolveBookDatabase(root, "sample-ur", "ed-3")
+	if status != 0 || gotEdition != editionDbPath {
+		t.Fatalf("resolveBookDatabase() edition-scoped = (%q, %d), want (%q, 0)", gotEdition, status, editionDbPath)
+	}
 }
 
 func TestDecodeJSONArrayJSONField(t *testing.T) {

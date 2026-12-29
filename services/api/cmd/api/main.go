@@ -416,9 +416,14 @@ func resolveBookDatabase(booksRoot, bookID, editionID string) (string, int) {
 		if entry.BookID != bookID || entry.EditionID != editionID || entry.Version < 1 {
 			continue
 		}
-		path := filepath.Join(booksRoot, "books", bookID, "v"+strconv.Itoa(entry.Version), "book.db")
-		if _, err := os.Stat(path); err == nil {
-			return path, 0
+		editionScopedPath := filepath.Join(booksRoot, "books", bookID, editionID, "v"+strconv.Itoa(entry.Version), "book.db")
+		if _, err := os.Stat(editionScopedPath); err == nil {
+			return editionScopedPath, 0
+		}
+		// Fallback for legacy pre-edition-scoped synthetic fixtures.
+		legacyPath := filepath.Join(booksRoot, "books", bookID, "v"+strconv.Itoa(entry.Version), "book.db")
+		if _, err := os.Stat(legacyPath); err == nil {
+			return legacyPath, 0
 		}
 		return "", http.StatusNotFound
 	}
