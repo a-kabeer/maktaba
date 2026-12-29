@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Automated Encrypted PostgreSQL 16 Backup & DR Scrubber Verification (`O-05`)
-# Requires: docker, age, sha256sum (optional: awscli configured for Cloudflare R2)
+# Topology: primary on `micro-1`, encrypted backup replication to `micro-2` (no Cloudflare R2 required).
+# Requires: docker, age, sha256sum (optional: rsync/ssh for micro-2 copy)
 #
 # Usage:
 #   ./infra/prod/scripts/backup_and_scrub.sh backup
@@ -39,10 +40,9 @@ case "$MODE" in
     sha256sum "$OUT_FILE" > "$SHA_FILE"
     echo "OK: created encrypted backup $OUT_FILE"
 
-    if [[ -n "${BACKUP_R2_BUCKET:-}" && -n "${R2_ENDPOINT:-}" ]] && command -v aws >/dev/null 2>&1; then
-      aws s3 cp "$OUT_FILE" "s3://${BACKUP_R2_BUCKET}/postgres/$(basename "$OUT_FILE")" --endpoint-url "$R2_ENDPOINT"
-      aws s3 cp "$SHA_FILE" "s3://${BACKUP_R2_BUCKET}/postgres/$(basename "$SHA_FILE")" --endpoint-url "$R2_ENDPOINT"
-      echo "OK: uploaded backup to R2 bucket ${BACKUP_R2_BUCKET}"
+    if [[ -n "${MICRO2_BACKUP_TARGET:-}" ]] && command -v scp >/dev/null 2>&1; then
+      scp "$OUT_FILE" "$SHA_FILE" "${MICRO2_BACKUP_TARGET}"
+      echo "OK: copied encrypted backup to micro-2 (${MICRO2_BACKUP_TARGET})"
     fi
     ;;
 
