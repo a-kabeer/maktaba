@@ -1,6 +1,7 @@
 import React from 'react';
 import '../styles/theme_tokens.g.css';
 import '../styles/global.css';
+import '../styles/design_system.css';
 import { Providers } from './providers';
 
 export const metadata = {
