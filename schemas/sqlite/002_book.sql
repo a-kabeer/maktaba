@@ -11,7 +11,25 @@ CREATE TABLE IF NOT EXISTS book_meta (
   language          TEXT NOT NULL,
   rtl_script        TEXT NOT NULL,
   book_format       TEXT NOT NULL CHECK (book_format IN ('unicode','pdf_only','hybrid_pdf_unicode','pdf_with_toc_index')),
-  is_print_verified INTEGER NOT NULL DEFAULT 0 CHECK (is_print_verified IN (0, 1)),
+  -- Legacy binary AMD-02 compatibility projection (1 iff effective_print_parity_status = 'VERIFIED')
+  is_print_verified            INTEGER NOT NULL DEFAULT 0 CHECK (is_print_verified IN (0, 1)),
+  -- MKB-83: 3-level text provenance & 4-state print parity (fail-closed defaults for additive compatibility)
+  text_provenance_level        TEXT NOT NULL DEFAULT 'LEVEL_2_DIGITIZED_UNICODE' CHECK (
+    text_provenance_level IN (
+      'LEVEL_1_PRINT_VERIFIED_PROOFREAD',
+      'LEVEL_2_DIGITIZED_UNICODE',
+      'LEVEL_3_MACHINE_OCR'
+    )
+  ),
+  print_parity_status          TEXT NOT NULL DEFAULT 'NOT_VERIFIED' CHECK (
+    print_parity_status IN ('VERIFIED', 'PARTIAL', 'NOT_VERIFIED', 'MISMATCH')
+  ),
+  print_parity_evidence_ref    TEXT NULL,
+  print_parity_coverage        TEXT NOT NULL DEFAULT 'NONE' CHECK (length(trim(print_parity_coverage)) > 0),
+  print_parity_verified_at_utc TEXT NULL CHECK (
+    print_parity_verified_at_utc IS NULL
+    OR print_parity_verified_at_utc GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'
+  ),
   is_dictionary     INTEGER NOT NULL DEFAULT 0,
   edition_label     TEXT NULL,
   publisher_id      TEXT NULL,
@@ -24,6 +42,24 @@ CREATE TABLE IF NOT EXISTS book_meta (
   CHECK (
     is_print_verified = 0
     OR (is_print_verified = 1 AND edition_label IS NOT NULL AND publisher_id IS NOT NULL AND length(trim(source_hash)) > 0)
+  ),
+  CHECK (
+    text_provenance_level != 'LEVEL_1_PRINT_VERIFIED_PROOFREAD'
+    OR print_parity_status = 'VERIFIED'
+  ),
+  CHECK (
+    print_parity_status = 'NOT_VERIFIED'
+    OR (
+      print_parity_evidence_ref IS NOT NULL
+      AND length(trim(print_parity_evidence_ref)) > 0
+      AND print_parity_verified_at_utc IS NOT NULL
+    )
+  ),
+  CHECK (
+    (print_parity_status = 'NOT_VERIFIED' AND print_parity_coverage = 'NONE')
+    OR (print_parity_status = 'VERIFIED' AND (print_parity_coverage = 'FULL_EDITION' OR print_parity_coverage LIKE 'FULL_EDITION:%'))
+    OR (print_parity_status = 'PARTIAL' AND print_parity_coverage LIKE 'PARTIAL:%' AND length(trim(substr(print_parity_coverage, 9))) > 0)
+    OR (print_parity_status = 'MISMATCH' AND print_parity_coverage LIKE 'MISMATCH:%' AND length(trim(substr(print_parity_coverage, 10))) > 0)
   )
 );
 

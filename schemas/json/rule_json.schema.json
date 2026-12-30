@@ -43,7 +43,32 @@
       "type": "integer"
     },
     "is_print_verified_only": {
-      "type": "boolean"
+      "type": "boolean",
+      "deprecated": true,
+      "description": "Legacy binary compatibility alias equivalent to print_parity_statuses: ['VERIFIED'] (fail-closed)."
+    },
+    "print_parity_statuses": {
+      "type": "array",
+      "description": "4-state print parity filter (MKB-83). Matches against runtime effective_print_parity_status.",
+      "items": {
+        "enum": [
+          "VERIFIED",
+          "PARTIAL",
+          "NOT_VERIFIED",
+          "MISMATCH"
+        ]
+      }
+    },
+    "text_provenance_levels": {
+      "type": "array",
+      "description": "3-level text provenance filter (MKB-83). Matches against runtime effective_text_provenance_level.",
+      "items": {
+        "enum": [
+          "LEVEL_1_PRINT_VERIFIED_PROOFREAD",
+          "LEVEL_2_DIGITIZED_UNICODE",
+          "LEVEL_3_MACHINE_OCR"
+        ]
+      }
     }
   }
 }
