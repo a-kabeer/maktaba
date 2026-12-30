@@ -1,6 +1,6 @@
 # Package Matrix, License, Privacy & Bundle-Size Audit (`com.maktabatulkabeer.app`)
 
-**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete; Reconciled 2026-12-30 via `MKB-88`, `MKB-87` & `MKB-85`)  
+**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete; Reconciled 2026-12-30 via `MKB-88`, `MKB-87`, `MKB-85` & `MKB-86`)  
 **License:** Private & Proprietary (Permissive third-party dependencies only; zero GPL/AGPL; SIL OFL 1.1 fonts only)
 
 ---
@@ -30,6 +30,8 @@
 | **Go Backend API** | `pgx/v5`, `google/uuid`, `net/http` | Go `1.22+` / `5.7.1` | MIT / Apache-2.0 / BSD | Zero third-party SaaS telemetry | None | `pgpassfile`, `pgservicefile` | ~14 MB static binary |
 
 > **Bundle-Size Qualification (`MKB-87`):** All per-package `Bundle-Size Impact` figures in Section 1 are pre-measurement architectural estimates (**`Proposed Engineering Target — Not Yet Benchmarked`**) until verified via `bundletool` and release-build size audits in Section 3 and `docs/10_release_readiness_and_device_qa.md` §6.4.5.
+>
+> **Privacy / Telemetry Qualification (`MKB-86`):** `Zero telemetry` and `Local-only` entries in Section 1 document Maktaba's intended direct-package selection only and **do not** authorize pre-promising `"No data collected"` store labels. Prior to any `O-07` Google Play or Apple App Store submission, the built release binary, full transitive dependency tree, conditional Apple `PrivacyInfo.xcprivacy` / binary SDK signature checks (required for Required Reason APIs, Apple's commonly used third-party SDK list, or declared tracking/data collection) + Xcode **Generate Privacy Report**, Google Play SDK Index checks, and active hosting/CDN logging stack MUST pass the 4-surface audit in `docs/03_deployment_and_ops_runbook.md` §8.2–§8.3 and `docs/10_release_readiness_and_device_qa.md` §8.
 
 ---
 
@@ -45,6 +47,7 @@
 - **Zero AGPL / GPL:** `MuPDF` (AGPL) is strictly excluded; **PDFium** (Mobile) and **`pdfjs-dist`** (Apache-2.0, Web/Desktop fallback) are used.
 - **Zero JVM Mobile Bloat & Zero SQLite FTS5:** `PdfBox-Android`, `Apache Tika`, `BouncyCastle` PQC, and SQLite `FTS5` are strictly prohibited (`ADR-001` Tantivy-only supersedes `v5.0.1` `SQLITE_ENABLE_FTS5`).
 - **Bundled Ed25519 Cross-API Lock (`MKB-85`):** Android platform JCA Ed25519 is API 33+ only; Android API 24–32 (and unified API 24–35 verification) MUST use bundled `crates/crypto-jcs` (`ed25519-dalek` via `flutter_rust_bridge`) without introducing JVM crypto libraries (`BouncyCastle` PQC remains prohibited). See `docs/05_ci_cd_and_release_signing.md` §2.2.
+- **No Pre-Promised `"No data collected"` Store Labels & Conditional Privacy Manifest / Transitive SDK Gate (`MKB-86`):** Store Data Safety (Google Play) and App Privacy Nutrition Labels (Apple App Store) MUST NOT be pre-promised prior to evidence-based verification of the built release binary, full transitive dependency tree (`pubspec.lock`, Gradle `:app:dependencies`, CocoaPods/SwiftPM, `Cargo.lock`, `package-lock.json`), Google Play SDK Index, active CDN/hosting request logs, and Apple's **conditional** `PrivacyInfo.xcprivacy` + binary SDK signature requirements (mandatory when accessing Required Reason APIs on iOS/iPadOS/tvOS/visionOS/watchOS, integrating any SDK on Apple's commonly used third-party SDK list, or declaring tracking/collected data; cross-checked via Xcode **Generate Privacy Report** — see `docs/03_deployment_and_ops_runbook.md` §8.2–§8.3 & `docs/10_release_readiness_and_device_qa.md` §8).
 - **Base Mobile ABI Target (Provisional — `MKB-88` / `MKB-87`):** **`< 30 MB` per `arm64-v8a` release ABI split** via `bundletool` *(provisional target, not a final commitment — `Proposed Engineering Target — Not Yet Benchmarked`, reconciling earlier `< 25 MB` estimate with `v5.0.1` `< 30 MB`; measurement protocol in §3 below and `docs/10_release_readiness_and_device_qa.md` §6.4.5)*.
 ---
 

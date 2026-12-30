@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85` & `MKB-89`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89` & `MKB-86`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -236,3 +236,23 @@ All `v1.0` release candidates MUST pass both accessibility gates below on physic
 - `[ ]` **Zero Clipping on `Mehr Nastaliq Web`:** At **200% OS font scale** in Urdu (`ur`, RTL) and Arabic (`ar`, RTL), line height scales proportionally so Nastaliq ascenders, descenders, and stacked ligatures are never clipped vertically or horizontally.
 - `[ ]` **Zero Overlapping Controls & Intact Touch Targets:** Navigation bar labels, Book Cards, `AMD-02` badges, Reader headers, Footnote drawers, and Citation buttons reflow cleanly without text overlap, horizontal truncation of primary actions, or touch targets shrinking below `48×48 dp` (Android) / `44×44 pt` (iOS).
 - `[ ]` **BiDi & Citation Integrity:** Mixed Urdu/Arabic/Latin/numeral `حوالہ` citations and volume/page indicators remain readable and properly isolated (`dir="auto"`) at 200% scale.
+
+---
+
+## 8. Pre-Submission Store Data Safety / App Privacy Audit & Rights Takedown Gate (`MKB-86`)
+
+> **Release Blocker (`O-07`):** No Google Play (closed, open, or production track) or Apple App Store submission may proceed until every gate below passes against the **actual built release binary, transitive dependency tree, and active production hosting/CDN stack**. Do **not** pre-promise `"No data collected"` store labels prior to completing this audit (`docs/03_deployment_and_ops_runbook.md` §8.2–§8.5).
+
+### 8.1 Four-Surface Privacy Audit Sign-Off
+- `[ ]` **Surface 1 — CDN / Hosting Request & IP Logs:** Audited Caddy JSON access logs (`micro-1`/`micro-2`), Go `log/slog` logs, SMTP relay logs, and (if enabled) Cloudflare R2 / target static CDN edge logs; verified retention window, IP redaction/anonymization behavior, and exact alignment with Google Play Data Safety & Apple App Privacy declarations.
+- `[ ]` **Surface 2 — Transitive Crash, Analytics & Third-Party SDK Tree:** Audited full transitive dependency graphs (`pubspec.lock`, Android `./gradlew :app:dependencies`, iOS `Podfile.lock`/SwiftPM, `Cargo.lock`, `package-lock.json`), verified zero hidden ad/tracking/analytics/crash SDKs, checked Google Play SDK Index status, verified Apple's conditional `PrivacyInfo.xcprivacy` and binary SDK signature requirements (Required Reason APIs, Apple's commonly used third-party SDK list, or declared tracking/data collection), and reconciled Xcode **Generate Privacy Report** against App Store Connect Privacy Nutrition Labels.
+- `[ ]` **Surface 3 — Download, Catalog & Typo-Report HTTP Headers & Payloads:** Captured release-build network traffic across `GET /api/v1/catalog`, `GET /api/v1/catalog/manifest`, `GET /books/{objectKey}`, `GET /api/v1/search`, and any enabled typo-report/feedback endpoint; confirmed TLS 1.2+/1.3 encryption in transit (`MKB-85`), zero persistent device IDs, and zero unexpected Guest Mode telemetry.
+- `[ ]` **Surface 4 — Optional Sync & Account Metadata (`MKB-88` / `P2-6`):** Confirmed Guest Mode operates 100% account-free with zero account/sync traffic; confirmed PG16 plaintext cloud sync remains disabled until `P2-6` client-side E2EE verification; verified that if optional accounts (Email OTP / `user_id` / `devices`) are enabled in the shipped build, every unencrypted account/auth field is accurately disclosed and off-DB HMAC tombstones (`TB-3`) are documented in the Privacy Policy.
+
+### 8.2 Store Policy & Account Deletion Sign-Off
+- `[ ]` **Public Privacy Policy URL:** Active, public, non-geofenced, non-editable HTML Privacy Policy URL (no PDF) published and linked in Play Console, App Store Connect, and inside the app UI.
+- `[ ]` **Account Deletion Parity (When Optional Accounts Are Enabled):** Verified both in-app permanent account deletion (Guideline `5.1.1(v)` & Play User Data Policy) and external web deletion URL registered in Play Console Data Safety (functional without re-downloading the app), with no deceptive deactivation-only fallback.
+
+### 8.3 Rights Attribution & 72-Hour Takedown Readiness Sign-Off
+- `[ ]` **Public Copyright Attribution & Contact Channel:** Verified work/edition attribution in catalog/book screens and confirmed live rights-holder contact channel and public takedown notice page.
+- `[ ]` **72-Hour Takedown Runbook Drill:** Verified end-to-end operational readiness for intake (`T+0h`), acknowledgement (`<= 24h`), temporary suspension (`RESTRICTED`, `policy_version + 1`, `is_hidden = 1`, manifest re-sign, public search removal, and `micro-1`/CDN/R2 purge within `<= 72h`), HTTP probe verification (`404`/`403`/`410`/`451` + catalog/manifest/search/Web absence), all five UTC purge/verification timestamps (`manifest_resigned_at_utc`, `micro1_removed_at_utc`, `mirror_deleted_at_utc`, `cdn_purge_requested_at_utc`, `public_block_verified_at_utc`), emergency edge-block fallback (Caddy / Cloudflare WAF URL-deny rule if purge lags or fails), distinction from final legal determination (`REVOKED` / reinstatement), external WORM audit export, user-annotation preservation, and honest offline-copy non-deletion boundary (`docs/03_deployment_and_ops_runbook.md` §8.5).
