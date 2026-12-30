@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { getVerifiedCatalogManifest } from '../lib/api';
+import { getCatalogBooks, getVerifiedCatalogManifest } from '../lib/api';
 import {
   WEB_THEMES,
   formatWebHawalaCitation,
@@ -47,12 +47,7 @@ export interface WebSearchClientProps {
   initialPrintVerifiedOnly?: boolean;
 }
 
-const KNOWN_BOOK_TITLES: Record<string, string> = {
-  'sample-ar-001': 'مختصر الحديث التجريبي',
-  'sample-ur-002': 'نمونہ اردو شرح و لغت',
-};
-
-const EXAMPLE_QUERIES = ['النيات', 'علم اور کتاب', 'سنة حسنة'] as const;
+const EXAMPLE_QUERIES = ['النيات', 'علم اور کتاب', 'تحقیق'] as const;
 
 export function WebSearchClient({
   initialQuery = '',
@@ -92,6 +87,23 @@ export function WebSearchClient({
     queryFn: getVerifiedCatalogManifest,
     retry: 1,
   });
+
+  const catalogBooksMeta = useQuery({
+    queryKey: ['web-catalog-books'],
+    queryFn: getCatalogBooks,
+    retry: 1,
+  });
+
+  const bookTitleByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of catalogBooksMeta.data?.books ?? []) {
+      map.set(`${b.book_id}::${b.edition_id}`, b.title);
+      if (!map.has(b.book_id)) {
+        map.set(b.book_id, b.title);
+      }
+    }
+    return map;
+  }, [catalogBooksMeta.data]);
 
   const bookFormatByKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -224,7 +236,10 @@ export function WebSearchClient({
 
     const citation = formatWebHawalaCitation({
       quoteText: hit.snippet,
-      bookTitle: KNOWN_BOOK_TITLES[hit.book_id] ?? hit.book_id,
+      bookTitle:
+        bookTitleByKey.get(`${hit.book_id}::${hit.edition_id}`) ??
+        bookTitleByKey.get(hit.book_id) ??
+        hit.book_id,
       bookFormat,
       volumeNo: hit.volume_no ?? 1,
       printedPageNo: hit.printed_page_no ?? 1,
@@ -687,7 +702,10 @@ export function WebSearchClient({
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 12 }}>
               {hits.map((hit) => {
                 const hitKey = `${hit.book_id}:${hit.passage_id}`;
-                const bookTitle = KNOWN_BOOK_TITLES[hit.book_id] ?? hit.book_id;
+                const bookTitle =
+                  bookTitleByKey.get(`${hit.book_id}::${hit.edition_id}`) ??
+                  bookTitleByKey.get(hit.book_id) ??
+                  hit.book_id;
                 const urduSnippet = isLikelyUrduText(hit.snippet);
                 const segments = splitSnippetWithHighlights(
                   hit.snippet,

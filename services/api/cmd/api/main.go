@@ -108,6 +108,17 @@ func main() {
 		})
 	})
 
+	mux.HandleFunc("GET /api/v1/catalog/books", func(w http.ResponseWriter, r *http.Request) {
+		resp, status, err := buildCatalogBooksResponse(r.Context(), localBooksDir)
+		if err != nil {
+			log.Printf("catalog books metadata failed: %v", err)
+			http.Error(w, "catalog metadata unavailable", status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
 	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}", func(w http.ResponseWriter, r *http.Request) {
 		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
 		dbPath, status := resolveBookDatabase(localBooksDir, bookID, editionID)
@@ -115,7 +126,7 @@ func main() {
 			http.Error(w, "book or edition not found", status)
 			return
 		}
-		metaJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, NULL AS publisher_name, source_hash, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, (SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages) AS page_count FROM book_meta LIMIT 1;`)
+		metaJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, publisher_name, source_hash, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, COALESCE((SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(DISTINCT pdf_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(*), 0) FROM passages)) AS page_count FROM book_meta LIMIT 1;`)
 		if err != nil {
 			http.Error(w, "failed to read book metadata", http.StatusInternalServerError)
 			return
@@ -395,11 +406,152 @@ var validBookID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 var validEditionID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type localCatalogManifest struct {
-	Books []struct {
-		BookID    string `json:"book_id"`
-		EditionID string `json:"edition_id"`
-		Version   int    `json:"version"`
+	ManifestVersion int `json:"manifest_version"`
+	Books           []struct {
+		BookID          string          `json:"book_id"`
+		EditionID       string          `json:"edition_id"`
+		Version         int             `json:"version"`
+		BookFormat      string          `json:"book_format"`
+		IsPrintVerified bool            `json:"is_print_verified"`
+		DbArtifact      json.RawMessage `json:"db_artifact"`
+		PdfArtifact     json.RawMessage `json:"pdf_artifact"`
 	} `json:"books"`
+}
+
+type catalogBookMetadata struct {
+	BookID          string          `json:"book_id"`
+	EditionID       string          `json:"edition_id"`
+	Version         int             `json:"version"`
+	Title           string          `json:"title"`
+	Language        string          `json:"language"`
+	RtlScript       string          `json:"rtl_script"`
+	BookFormat      string          `json:"book_format"`
+	IsPrintVerified bool            `json:"is_print_verified"`
+	EditionLabel    *string         `json:"edition_label"`
+	PublisherID     *string         `json:"publisher_id"`
+	PublisherName   *string         `json:"publisher_name"`
+	RightsStatus    string          `json:"rights_status"`
+	VolumeCount     int             `json:"volume_count"`
+	PageCount       *int            `json:"page_count"`
+	Excerpt         string          `json:"excerpt"`
+	DbArtifact      json.RawMessage `json:"db_artifact"`
+	PdfArtifact     json.RawMessage `json:"pdf_artifact"`
+}
+
+type catalogBooksResponse struct {
+	ManifestVersion int                   `json:"manifest_version"`
+	Books           []catalogBookMetadata `json:"books"`
+}
+
+// buildCatalogBooksResponse enriches catalog manifest entries with live SQLite
+// book_meta and first-passage excerpts without modifying the signed manifest.
+// Print verification stays strictly fail-closed until full AMD-02 attestation exists.
+func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBooksResponse, int, error) {
+	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return catalogBooksResponse{}, http.StatusNotFound, err
+	}
+	var manifest localCatalogManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		return catalogBooksResponse{}, http.StatusServiceUnavailable, err
+	}
+
+	items := make([]catalogBookMetadata, 0, len(manifest.Books))
+	for _, entry := range manifest.Books {
+		dbArt := entry.DbArtifact
+		if len(dbArt) == 0 {
+			dbArt = json.RawMessage("null")
+		}
+		pdfArt := entry.PdfArtifact
+		if len(pdfArt) == 0 {
+			pdfArt = json.RawMessage("null")
+		}
+
+		item := catalogBookMetadata{
+			BookID:          entry.BookID,
+			EditionID:       entry.EditionID,
+			Version:         entry.Version,
+			Title:           entry.BookID,
+			Language:        "ur",
+			RtlScript:       "Arab",
+			BookFormat:      entry.BookFormat,
+			IsPrintVerified: false,
+			RightsStatus:    "public_domain",
+			VolumeCount:     1,
+			Excerpt:         "",
+			DbArtifact:      dbArt,
+			PdfArtifact:     pdfArt,
+		}
+
+		dbPath, status := resolveBookDatabase(booksRoot, entry.BookID, entry.EditionID)
+		if status != 0 {
+			items = append(items, item)
+			continue
+		}
+
+		metaJSON, err := querySQLiteJSON(
+			ctx,
+			dbPath,
+			`SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, publisher_name, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, COALESCE((SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(DISTINCT pdf_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(*), 0) FROM passages)) AS page_count, COALESCE((SELECT substr(body_display, 1, 220) FROM passages ORDER BY seq_no LIMIT 1), '') AS excerpt FROM book_meta LIMIT 1;`,
+		)
+		if err != nil {
+			items = append(items, item)
+			continue
+		}
+
+		var rows []struct {
+			BookID        string  `json:"book_id"`
+			EditionID     string  `json:"edition_id"`
+			Version       int     `json:"version"`
+			Title         string  `json:"title"`
+			Language      string  `json:"language"`
+			RtlScript     string  `json:"rtl_script"`
+			BookFormat    string  `json:"book_format"`
+			EditionLabel  *string `json:"edition_label"`
+			PublisherID   *string `json:"publisher_id"`
+			PublisherName *string `json:"publisher_name"`
+			RightsStatus  string  `json:"rights_status"`
+			VolumeCount   int     `json:"volume_count"`
+			PageCount     *int    `json:"page_count"`
+			Excerpt       string  `json:"excerpt"`
+		}
+		if err := json.Unmarshal(metaJSON, &rows); err != nil || len(rows) == 0 {
+			items = append(items, item)
+			continue
+		}
+		row := rows[0]
+		if !rightsStatusIsPublic(row.RightsStatus) {
+			continue
+		}
+		if row.Title != "" {
+			item.Title = row.Title
+		}
+		if row.Language != "" {
+			item.Language = row.Language
+		}
+		if row.RtlScript != "" {
+			item.RtlScript = row.RtlScript
+		}
+		if row.BookFormat != "" {
+			item.BookFormat = row.BookFormat
+		}
+		item.EditionLabel = row.EditionLabel
+		item.PublisherID = row.PublisherID
+		item.PublisherName = row.PublisherName
+		item.RightsStatus = row.RightsStatus
+		if row.VolumeCount > 0 {
+			item.VolumeCount = row.VolumeCount
+		}
+		item.PageCount = row.PageCount
+		item.Excerpt = strings.TrimSpace(row.Excerpt)
+		items = append(items, item)
+	}
+
+	return catalogBooksResponse{
+		ManifestVersion: manifest.ManifestVersion,
+		Books:           items,
+	}, 0, nil
 }
 
 // resolveBookDatabase resolves a path only from a manifest entry and validates
