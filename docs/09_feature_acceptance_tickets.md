@@ -33,7 +33,9 @@
 | **`F-117`** | Explicit Cloud Shelf (M/D Full, Web Read-Only), On-Demand Restore & Web Sessions/Ignore | `v1.0 — Gated` | D7 | `10`, `15` | `ACT-14`, `ACT-15`, `ACT-20` | `Schema Ready` (M/D) / `Planned — TB-1` (W/sync) | `Gate 1`, `TB-1`, `TB-2` |
 | **`F-118`** | Privacy Toggles (`v1.0` Fields Only) & Idempotent `paused_by_privacy` Reactivation | `v1.0 — Gated` | D9 | `16` | `ACT-22` | `Planned — TB-1` | `TB-1` *(independent of Gate 1)* |
 | **`F-119`** | Manage & Revoke Devices (`401 DEVICE_REVOKED` Safe Sign-Out) | `v1.0 — Gated` | D9 | `16` | `ACT-23` | `Planned — TB-1` | `TB-1` *(independent of Gate 1)* |
-| **`F-120`** | Data Export & In-App Account Deletion (Indefinite HMAC Tombstones & `401 ACCOUNT_DELETED`) | `v1.0 — Gated` | D9 | `16` | `ACT-24` | `Planned — TB-1` | `TB-1`, `TB-3` *(independent of Gate 1)* |
+| **`F-120`** | Cloud Data Export & In-App Account Deletion (Indefinite HMAC Tombstones & `401 ACCOUNT_DELETED`) | `v1.0 — Gated` | D9 | `16` | `ACT-24` | `Planned — TB-1` | `TB-1`, `TB-3` *(independent of Gate 1)* |
+| **`F-120A`** | Account-Free Local SAF Backup & Restore (JSON / Markdown / SQLite, Atomic Rollback — `MKB-90`) | `v1.0` | `docs/12` | `11A` | `ACT-24A` | `Spec Locked — MKB-90` | `None` *(Offline & Guest-Accessible)* |
+| **`F-120B`** | 4-Category Local Data Reset Controls (User Data, Books, Indexes/Caches, Prefs — `MKB-90`) | `v1.0` | `docs/12` | `11A` | `ACT-24B` | `Spec Locked — MKB-90` | `None` *(Offline & Guest-Accessible)* |
 | **`F-121`** | Google & Apple OAuth Sign-In | `v1.1` | D8 | `17` | `ACT-25` | `Planned — TB-1` | `TB-1` (`v1.1` OAuth) |
 | **`F-122`** | Multi-Account Switching (`db_identity` Guard) & Smart/Selective Bulk Restore | `v1.1` | D8, D9 | `18`, `19` | `ACT-26` | `Schema Ready` | `TB-1`, `TB-4` |
 | **`F-123`** | Saved Search Scopes (`مجال البحث`) & Desktop Search Preview Pane | `v1.1` | D4 | `21` | `ACT-27` | `Schema Ready` (M/D) / `Planned — TB-1` (W) | `TB-1` (W), `TB-2` |
@@ -307,6 +309,36 @@
   2. **Given** a user completes deletion on Device A (with 30-day backup expiry and offline-device disclosures shown), **When** deletion runs, **Then** keyed HMAC tombstones for `user_id` and active opaque refresh tokens/families are recorded **before** hard-delete and retained indefinitely, Device A wipes its local `user_data_{U}.db` and tokens while keeping `books/`, and a DR restore of a 7-day-old PostgreSQL backup scrubs the deleted user cleanly via the off-DB ledger.
   3. **Given** the deleted account's PostgreSQL rows were hard-deleted >30 days ago and offline Device B reconnects with an expired access JWT and its opaque refresh token, **When** Device B calls either an authenticated endpoint or `POST /api/v1/auth/token/refresh`, **Then** the server matches the indefinitely retained keyed HMAC tombstone (never storing raw `user_id`, never treating an expired JWT as valid, and never resurrecting the account), returns `401 ACCOUNT_DELETED` (distinct from `401 DEVICE_REVOKED`), and Device B clears its credentials and local `user_data_{U}.db` while preserving `books/`.
   4. **Given** a signed-in user requests `اپنا ڈیٹا حاصل کریں` (`POST /api/v1/account/export`), **When** the export completes, **Then** the generated JSON/ZIP bundle contains all permitted user data (annotations, bookmarks, reading progress, Cloud Shelf, preferences) in the required schema structure and does NOT delete, revoke, or mutate the account or any active session.
+
+### `F-120A` — Account-Free Local SAF Backup & Restore (JSON / Markdown / SQLite, Atomic Rollback — `MKB-90`)
+- **Release:** `v1.0`
+- **Platform:** Mobile (`Available`), Desktop (`Available`), Web (`Not Supported` — no client SQLite DB)
+- **Traceability:** Local Backup/Reset (`docs/12`) | PRD Feature `11A` | `ACT-24A`
+- **Entry Points:** Mobile Tab 4 `ترتیبات → اسٹوریج اور بیک اپ` (`مقامی بیک اپ بنائیں`, `بیک اپ بحال کریں`); Desktop `فائل → مقامی بیک اپ بنائیں` / `بیک اپ بحال کریں`
+- **Implementation Status:** `Spec Locked — MKB-90`
+- **Dependencies:** Android SAF (`ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT`), iOS `UIDocumentPickerViewController`, Tauri native file dialogs, `schemas/sqlite/004_user_data.sql`, `docs/12_local_backup_restore_and_data_reset.md`, `docs/03` §7 atomic migration/rollback policy
+- **Track B Gates:** `None` *(100% offline & Guest-accessible; zero dependency on `Gate 1` or `P2-6` E2EE sync)*
+- **Acceptance Criteria (Given/When/Then):**
+  1. **Given** an offline Guest Mode user on Android (API 24+–35) with zero runtime storage permissions granted, **When** they create a JSON, Markdown, or SQLite backup via Android SAF (`ACTION_CREATE_DOCUMENT`), **Then** the app shows the unencrypted-export disclosure, stages and validates the artifact locally before streaming to the user-selected SAF URI with default name `maktaba-backup-YYYYMMDD-HHMMSS.{json|md|db}`, requires zero `READ/WRITE/MANAGE_EXTERNAL_STORAGE` permissions, and leaves live `user_data_*.db` untouched if cancelled.
+  2. **Given** a user exports a Markdown (`.md`) backup and selects it in `بیک اپ بحال کریں`, **When** pre-restore validation runs, **Then** the app rejects `.md` cleanly (preserving existing local data) and explains in plain Urdu that Markdown is a human-readable reference export and `.json` or `.db` is required for full relational restore.
+  3. **Given** a user selects a corrupt, truncated, checksum-mismatched, FK-broken (`workspace_items.workspace_id` missing parent), or newer unsupported `schema_version` `.json`/`.db` file, **When** staged validation (`PRAGMA integrity_check;`, `PRAGMA foreign_key_check;`, JSON schema/SHA-256 check) runs, **Then** the restore fails closed before touching `user_data_*.db` and displays a plain-Urdu rejection message.
+  4. **Given** a valid `.db` or `.json` backup fails mid-swap due to an I/O error or transaction failure, **When** error handling runs, **Then** the app rolls back atomically (restoring `user_data_*.db.pre_restore.bak` or issuing SQLite `ROLLBACK`), verifies `PRAGMA quick_check;`, and preserves 100% of pre-existing user data.
+  5. **Given** a valid `.json` backup is restored in Merge Mode (`ملا کر بحال کریں`) with a modified duplicate note `id`, **When** restore commits, **Then** both versions are preserved via `conflict_of_id` (zero silent overwrite), identical rows are skipped idempotently, and the plain-Urdu completion summary reports exact restored/skipped/conflict counts.
+
+### `F-120B` — 4-Category Local Data Reset Controls (`MKB-90`)
+- **Release:** `v1.0`
+- **Platform:** Mobile (`Available`), Desktop (`Available`), Web (`Not Supported` — no local SQLite/offline book store)
+- **Traceability:** Local Backup/Reset (`docs/12`) | PRD Feature `11A` | `ACT-24B`
+- **Entry Points:** Mobile Tab 4 `ترتیبات → اسٹوریج اور بیک اپ → مقامی ڈیٹا صاف کریں`; Desktop `فائل / ترتیبات → مقامی ڈیٹا صاف کریں`
+- **Implementation Status:** `Spec Locked — MKB-90`
+- **Dependencies:** `schemas/sqlite/004_user_data.sql`, `schemas/sqlite/003_local_downloads.sql`, `books/`, `crates/tantivy-index`, `staging/`, local preferences store, `docs/12_local_backup_restore_and_data_reset.md` §4
+- **Track B Gates:** `None` *(100% offline & Guest-accessible)*
+- **Acceptance Criteria (Given/When/Then):**
+  1. **Given** a user opens `مقامی ڈیٹا صاف کریں`, **When** the screen renders, **Then** four separate, clearly labelled controls are shown—(1) User-Created Data (`ذاتی نوٹس اور محفوظات صاف کریں`), (2) Downloaded Books & Offline Content (`ڈاؤن لوڈ شدہ کتابیں صاف کریں`), (3) Search Indexes & Disposable Caches (`تلاش کا اشاریہ اور عارضی کیش صاف کریں`), and (4) Application Preferences & Settings (`ایپ کی ترتیبات بحال کریں`)—along with the explicit boundary notice that local reset never deletes remote cloud copies or previously exported SAF/local backup files.
+  2. **Given** a user taps Control 1 or Control 2 and cancels at the 2-step destructive confirmation modal, **When** dismissed, **Then** zero files or database rows are deleted.
+  3. **Given** a user confirms Control 2 (`ڈاؤن لوڈ شدہ کتابیں صاف کریں`), **When** reset completes, **Then** `books/` and `local_downloads.db` are cleared and disk space is reclaimed, while `user_data_*.db` annotations, app preferences, and previously exported SAF backup files remain intact.
+  4. **Given** a user confirms Control 1 (`ذاتی نوٹس اور محفوظات صاف کریں`), **When** reset completes, **Then** all 10 user-created tables in `user_data_*.db` are emptied, post-reset `PRAGMA quick_check;` passes with a valid `db_identity` row, and `books/`, app preferences, and previously exported SAF backup files remain untouched.
+  5. **Given** a user confirms Control 3 (Search Indexes & Caches) or Control 4 (App Preferences), **When** reset completes, **Then** only that targeted category is cleared/re-initialized (`staging/` + Tantivy index + render caches for Control 3; UI/reading prefs to defaults for Control 4) while all other categories remain intact.
 
 ---
 
