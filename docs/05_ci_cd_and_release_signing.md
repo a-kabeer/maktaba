@@ -16,6 +16,6 @@ Every push/PR to `main`/`master` runs **8 read-only jobs** with **zero secrets**
    - Fail if forbidden font names (`Noto Nastaliq Urdu`, `Jameel Noori`) appear in `config/` or active app source/config.
 
 ## 2. Release Signing Checklist
-- **Android (`com.maktabatulkabeer.app`):** Sign release `.aab` with upload keystore stored outside Git (GitHub Secrets / offline vault). Verify with `apksigner` / `jarsigner`.
+- **Android (`com.maktabatulkabeer.app`):** Sign release `.aab` with upload keystore stored outside Git (GitHub Secrets / offline vault). Verify with `apksigner` / `jarsigner`. *(Cloud Android APK build workflow added in PR #70; `< 30 MB` `arm64-v8a` base split via `bundletool` is a provisional target governed by `MKB-87`.)*
 - **Desktop (Tauri 2):** Code-sign installers on release branch with platform certificates stored outside Git.
-- **Catalog Manifest:** Sign `catalog-v{N}.json` using offline Ed25519 production key (`kid` rollover supported); verify signature before uploading to Cloudflare R2.
+- **Catalog Manifest:** Sign `catalog-v{N}.json` using offline Ed25519 production key (`kid` rollover supported); verify signature before publishing to the active artifact host (current `micro-1` local storage, optional Cloudflare R2, or target static CDN).

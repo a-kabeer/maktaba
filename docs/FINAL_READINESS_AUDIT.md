@@ -1,11 +1,12 @@
-# Maktabatul Kabeer — Final Readiness Audit (Reconciled 2026-12-23)
+# Maktabatul Kabeer — Final Readiness Audit (Reconciled 2026-12-30 via `MKB-88`)
 
 - **Active SSOT:** [ADR-001_v1.3_unified.md](ADR-001_v1.3_unified.md) | **Milestone Tracker:** [PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)
 - **Archived:** `docs/archive/` (superseded `ADR-001 v1.2`, `stage2/`, and `2026-12-19` audit snapshot)
-- **Database Locked:** **PostgreSQL 16 LTS**
+- **Database & Sync Gate:** **PostgreSQL 16 LTS** — **plaintext cloud sync remains disabled in production until `P2-6` client-side E2EE verification** (`MKB-88`)
 - **Desktop PDF Locked:** **PDF.js (`pdfjs-dist`)**
-- **Fonts Locked:** Direct-bundled SIL OFL 1.1 (`Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, `Inter`; zero `Noto Nastaliq Urdu`, zero `Jameel Noori Nastaleeq`)
-- **Search Locked:** Rust **Tantivy** (`crates/tantivy-index`, fields `text_exact` / `text_broad`; zero SQLite FTS5)
+- **Fonts Locked:** Direct-bundled SIL OFL 1.1 (`Mehr Nastaliq Web` mandatory Urdu default with zero silent fallback; explicit user-controlled Urdu Naskh toggle proposing `Amiri` gated on `MKB-96` Urdu glyph/`ZWNJ` verification; `Noto Sans Arabic` UI sans-serif distinct from unbundled `Noto Naskh Arabic`; `Inter`; zero `Noto Nastaliq Urdu`, zero `Jameel Noori Nastaleeq`)
+- **Search Locked:** Rust **Tantivy** (`crates/tantivy-index`, fields `text_exact` / `text_broad`; zero SQLite FTS5 — explicitly supersedes `v5.0.1` `SQLITE_ENABLE_FTS5`)
+- **Infra Separation:** Current production topology is Oracle Cloud `micro-1` + `micro-2` (PR #69, optional R2), explicitly separated from target long-term static CDN / account-free / `P2-6` E2EE architecture.
 
 ## 1. Live Verified Test & Build Results (2026-12-23)
 
@@ -19,10 +20,10 @@
 | **Desktop (`apps/desktop`)** | `npm run build` | PASS (verified `2026-12-22` & PR #1 CI) | `Unit-Verified` |
 | **Web (`apps/web`)** | `npm run build` | PASS (verified `2026-12-22` & PR #1 CI) | `Unit-Verified` |
 
-## 2. Not Yet Production-Verified (Pending Before Launch)
+## 2. Not Yet Production-Verified (Reconciled 2026-12-30, Through PR #74)
 
-1. **Mobile Wave 1 & Device QA (`M-02`, `M-03`, `M-06`/`M-07` UI wiring):** `M-06` local annotation persistence and `M-07` reading-session persistence are `Unit-Verified` in the 40/40 Flutter suite; Reader/lifecycle UI wiring, remaining screen Urdu copy pass (`M-02`), and physical Android device QA + 5 GB Gate E benchmark (`M-03`) remain pending.
+1. **Physical Android Device QA & `MKB-87` Benchmarks (`M-03`, `MKB-30`):** `M-02` zero-jargon Urdu copy (PR #2) and cloud APK build workflow (PR #70) are merged, but physical `arm64-v8a` device QA, `< 30 MB` provisional base ABI measurement (`bundletool`), and 5 GB Gate E benchmarks (`< 10 ms` / `< 300 ms` — **`Proposed Engineering Target — Not Yet Benchmarked`**, requiring `N >= 100` runs for `p50`/`p95`, CPU/SoC + thermal state, and fresh-process vs. genuine OS cold-cache separation) remain pending.
 2. **Real Urdu Corpus Ingest (`C-05`):** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption — needs authorized unencrypted export (never bypass).
-3. **Go API HTTP Wiring (`TB-1`):** Wire `internal/auth`, `internal/sync`, and `internal/account` handlers to live PostgreSQL 16 against `docs/openapi.yaml` (catalog, manifest, book detail, passages, and Go→Rust `maktaba-search` are already live-smoke-verified).
-4. **Gate 1 End-to-End Verification (`F-115`):** Implement and verify crash-safe Guest-to-Single-Account migration before activating cloud sync or Cloud Shelf writes in `v1.0`.
-5. **Production Infra & Signing (`O-03`–`O-07`):** Remote 8-job CI (`O-01`, `O-02`) is green on `main`; provisioning Oracle A1 + Caddy TLS + Cloudflare R2, configuring off-DB HMAC DR scrubber + SMTP (`TB-3`), and generating offline production Ed25519 signing keys remain pending.
+3. **PG16 Plaintext Sync Gate (`P2-6` E2EE, `MKB-88`):** Go API HTTP/PG16 `pgstore` wiring (PR #24/#29), Gate 1 Guest migration (PR #30), SMTP OTP (PR #56), and durable NDJSON HMAC tombstones (PR #58/#68) are `Unit-Verified` in CI; however, **PG16 plaintext cloud sync remains disabled in production until `P2-6` client-side E2EE verification** is complete.
+4. **`Amiri` Urdu Glyph & `ZWNJ` Verification (`MKB-96`):** Must be verified on Android/Desktop/Web before locking `Amiri` for the explicit user-controlled Urdu Naskh performance toggle.
+5. **Production Cutover & Offline Signing (`O-03`, `O-05`, `O-06`, `O-07`):** Current production topology (`micro-1` + `micro-2`, PR #69; optional R2) and GHCR deploy workflow (PR #47) are in place; live `micro-2` DR scrubber drill, offline production Ed25519 manifest keys (`O-06`), and final store submission (`O-07`) remain pending.
