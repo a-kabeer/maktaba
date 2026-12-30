@@ -1,6 +1,6 @@
 # Package Matrix, License, Privacy & Bundle-Size Audit (`com.maktabatulkabeer.app`)
 
-**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete; Reconciled 2026-12-30 via `MKB-88`)  
+**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete; Reconciled 2026-12-30 via `MKB-88` & `MKB-87`)  
 **License:** Private & Proprietary (Permissive third-party dependencies only; zero GPL/AGPL; SIL OFL 1.1 fonts only)
 
 ---
@@ -29,6 +29,8 @@
 | **Rust Ingest CLI** | `rusqlite` (`bundled`), `zstd`, `clap` | `0.32` / `0.13` / `4.5` | MIT | Offline publisher workstation only | None | `libsqlite3-sys`, `zstd-sys` | Publisher CLI only (not in client) |
 | **Go Backend API** | `pgx/v5`, `google/uuid`, `net/http` | Go `1.22+` / `5.7.1` | MIT / Apache-2.0 / BSD | Zero third-party SaaS telemetry | None | `pgpassfile`, `pgservicefile` | ~14 MB static binary |
 
+> **Bundle-Size Qualification (`MKB-87`):** All per-package `Bundle-Size Impact` figures in Section 1 are pre-measurement architectural estimates (**`Proposed Engineering Target — Not Yet Benchmarked`**) until verified via `bundletool` and release-build size audits in Section 3 and `docs/10_release_readiness_and_device_qa.md` §6.4.5.
+
 ---
 
 ## 2. Explicit Prohibitions & Section 10 Guardrails
@@ -42,4 +44,19 @@
 - **Zero External Font/JS CDNs:** All fonts, PDF.js workers, and assets are bundled locally or served from the active first-party artifact host (current `micro-1`, optional Cloudflare R2, or target static CDN) with SHA-256 + Ed25519 verification.
 - **Zero AGPL / GPL:** `MuPDF` (AGPL) is strictly excluded; **PDFium** (Mobile) and **`pdfjs-dist`** (Apache-2.0, Web/Desktop fallback) are used.
 - **Zero JVM Mobile Bloat & Zero SQLite FTS5:** `PdfBox-Android`, `Apache Tika`, `BouncyCastle` PQC, and SQLite `FTS5` are strictly prohibited (`ADR-001` Tantivy-only supersedes `v5.0.1` `SQLITE_ENABLE_FTS5`).
-- **Base Mobile ABI Target (Provisional — `MKB-88` / `MKB-87`):** **`< 30 MB` per `arm64-v8a` release ABI split** via `bundletool` *(provisional target, not a final commitment — `Proposed Engineering Target — Not Yet Benchmarked`, superseding earlier `< 25 MB` estimate)*.
+- **Base Mobile ABI Target (Provisional — `MKB-88` / `MKB-87`):** **`< 30 MB` per `arm64-v8a` release ABI split** via `bundletool` *(provisional target, not a final commitment — `Proposed Engineering Target — Not Yet Benchmarked`, reconciling earlier `< 25 MB` estimate with `v5.0.1` `< 30 MB`; measurement protocol in §3 below and `docs/10_release_readiness_and_device_qa.md` §6.4.5)*.
+
+---
+
+## 3. Per-ABI Binary-Size & Bundle-Budget Measurement Protocol (`MKB-87`)
+
+All binary-size budgets below are **`Proposed Engineering Target — Not Yet Benchmarked`** until measured from signed release artifacts on the canonical hardware/OS tiers defined in `docs/10_release_readiness_and_device_qa.md` §6.1:
+
+| Platform / Artifact | Target Budget | Reconciliation & Measurement Method |
+| :--- | :--- | :--- |
+| **Android `arm64-v8a` Base Split** | **`< 30 MB` (Provisional)** — `Proposed Engineering Target — Not Yet Benchmarked` | Reconciles earlier `< 25 MB` estimate with `v5.0.1` `< 30 MB` (provisional, not a final commitment). Measured via `flutter build appbundle --release` → `bundletool build-apks` → `bundletool get-size total --dimensions=ABI` (report both **download** and **on-device install** size). |
+| **Android `armeabi-v7a` / `x86_64` Splits** | Logged per release — `Proposed Engineering Target — Not Yet Benchmarked` | Extracted from the same `.aab` via `bundletool get-size total --dimensions=ABI` with itemized component deltas (Flutter engine, Rust FRB/Tantivy `.so`, `pdfrx`/PDFium `.so`, `sqlite3`, 4 SIL OFL 1.1 fonts). |
+| **Desktop (`apps/desktop`, Tauri 2)** | Logged per release — `Proposed Engineering Target — Not Yet Benchmarked` | Release installer size (`cargo build --release` + prod Vite) logged per OS (`Windows`, `macOS`, `Linux`). |
+| **Web (`apps/web`, Next.js 15)** | Logged per release — `Proposed Engineering Target — Not Yet Benchmarked` | Production `next build` first-load gzipped client JS and lazy-loaded `pdfjs-dist` / TipTap chunk sizes. |
+
+- **Font-Fallback Size Gate (`MKB-96`):** `Mehr Nastaliq Web`, `Amiri`, `Noto Sans Arabic`, and `Inter` are already direct-bundled (~2.2 MB estimated). If `Amiri` fails Urdu glyph/`ZWNJ` shaping verification in `MKB-96` and `Noto Naskh Arabic` is added for the explicit user-controlled Urdu Naskh toggle, its compressed and uncompressed delta MUST be measured via `bundletool` against the `< 30 MB` provisional `arm64-v8a` budget before merging.
