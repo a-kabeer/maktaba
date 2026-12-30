@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Master Progress Tracker (A-to-Z)
 
-Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`)* | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\MaktabatulKabeer\`
 
 > **Rule:** Update this file whenever a task or milestone is completed. Keep rows deliverable-level (concise, scannable, linked to commits/docs).
 > **Active SSOT:** `docs/ADR-001_v1.3_unified.md` + root `docs/*.md` (`docs/archive/` holds superseded historical records only; legacy `stage2/` removed).
@@ -54,6 +54,16 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | **GitHub Actions CI (PR #29)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (squash-merged to `main` as `7bf6631`) | **8/8 jobs PASS** (`Go API` `TB-1` PostgreSQL 16 persistence cutover in `services/api/internal/pgstore` for Auth OTP/refresh/devices & Sync push/pull/snapshot, `PostgreSQL DDL Conformance`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `Rust Workspace`, `Desktop (Vite + React)`, `Web (Next.js)`, `Mobile (Flutter)`) |
 | **GitHub Actions CI (PR #30)** | Remote workflow `.github/workflows/ci.yml` on `a-kabeer/maktaba` (run `51536754811`, HEAD `b81ecea`, squash-merged to `main` as `e8792e4`) | **8/8 jobs PASS** (`Gate 1` / `F-115` crash-safe Guest-to-Account migration & `AUTHENTICATED_LOCAL_ONLY` isolation in `apps/mobile` (`guest_migration_executor.dart`, `gate1_guest_migration_test.dart`) & `crates/desktop-core` (`migration.rs`), `Mobile (Flutter)`, `Rust Workspace`, `Go API`, `PostgreSQL DDL Conformance`, `API / OpenAPI Contract Conformance`, `Compliance Guardrails`, `Desktop (Vite + React)`, `Web (Next.js)`) |
 
+## Milestone & Baseline Reconciliation Addendum (2026-12-24 – 2026-12-30, PRs #31–#74)
+| PR Range / Ref | Scope Merged on `main` | Reconciliation Note |
+| :--- | :--- | :--- |
+| **PR #40–#44** | Desktop/Mobile Account Export & Deletion UI, Cloud Shelf & Selective Restore UI, Online Web Search (`/search`) | `Unit-Verified` in CI; **PG16 plaintext cloud sync remains disabled in production until `P2-6` E2EE verification (`MKB-88`)** |
+| **PR #45–#47** | `C-05`/`O-06` ingest & Ed25519 keygen CLI, Step 4b prod cutover hardening, GHCR deploy workflow for `micro-1` API | Active deployment pipeline targets `micro-1` |
+| **PR #48–#49** | Shamila KB reference import & OCR M0/M0.5 contracts (`M1 NO-GO` smoke recorded) | Reference & OCR governance contracts frozen |
+| **PR #50–#67** | Mobile/Web/Desktop polish (`MKB-23`, `32`–`44`), SMTP OTP (`MKB-34`), privacy `paused_by_privacy` (`MKB-35`), durable HMAC tombstone ledger (`MKB-37`), Tantivy `/api/v1/dictionary` (`MKB-40`), OAuth claims/4-state restore/PDF quote helpers (`MKB-38`/`39`/`41`), headless `v1.2` AI/Quran guardrails (`MKB-17`/`18`) | Core app & contract slices merged; `v1.2` features remain headless/deferred |
+| **PR #68–#69** | Writable index/dict/tombstone envs, NDJSON HMAC scrubber (`MKB-26`/`28`), and Oracle Cloud `micro-1` + `micro-2` topology (`6583117`) | Active production topology (`micro-1`/`micro-2`, optional R2) separated from target static CDN / E2EE architecture |
+| **PR #70–#74** | Cloud Android APK build workflow, Web reader `pdf_page_no` fallback, enriched catalog metadata API (`MKB-54`), RTL design system & App Shell (`MKB-55`/`56`, HEAD `bcb219d`) | Latest merged `main` state prior to `MKB-88` SSOT docs PR |
+
 ---
 
 ## 1. Foundation & Governance
@@ -77,7 +87,7 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | C-01 | Offline CLI ingest (`tools/maktaba-ingest`) & Zstd packing | ✅ Unit-Verified | Dual SHA-256 + `PRAGMA quick_check` |
 | C-02 | RFC 8785 JCS + Ed25519 manifest signing (`crates/crypto-jcs`) | ✅ Unit-Verified | `AMD-02` `is_print_verified` enforced |
 | C-03 | Rust Tantivy search & dictionary index (`crates/tantivy-index`) | ✅ Unit-Verified | Rust `maktaba-search` CLI reads the persisted index; metadata fields stored; zero SQLite FTS5 |
-| C-04 | End-to-end synthetic vertical slice (`sample-ar-001`, `sample-ur-002`) | ✅ Unit-Verified | Verified `<3 ms` cold, `<0.2 ms` warm |
+| C-04 | End-to-end synthetic vertical slice (`sample-ar-001`, `sample-ur-002`) | ✅ Unit-Verified | 2-book synthetic smoke only (`<3 ms` / `<0.2 ms`); **not** a production corpus benchmark (`<10 ms` / `<300 ms` targets remain `Proposed Engineering Target — Not Yet Benchmarked`, governed by `MKB-87`) |
 | C-05 | Bulk real Urdu corpus ingest | ⛔ Blocked | `E:\جبرئیل\MaktabaJibreel.mdbx` is RC4-encrypted; needs authorized unencrypted export (runbook in `docs/10_release_readiness_and_device_qa.md`) |
 
 ## 3. Backend API, Auth & Sync (`services/api`)
@@ -118,8 +128,8 @@ Last updated: 2026-12-24 | Package ID: `com.maktabatulkabeer.app` | Repo: `E:\Ma
 | :--- | :--- | :---: | :--- |
 | O-01 | GitHub Actions CI workflow (`.github/workflows/ci.yml`) | ✅ Unit-Verified | 8-job workflow (API/OpenAPI contract conformance, PostgreSQL 16 DDL conformance, Compliance Guardrails, Go/Rust/Flutter/Desktop/Web) verified green on GitHub Actions (`1b81e23`) |
 | O-02 | Verify CI runs green on GitHub remote | ✅ Unit-Verified | All 8/8 GitHub Actions CI jobs green on remote `a-kabeer/maktaba` (PR #1–#30 all 8/8 PASS) |
-| O-03 | Provision Oracle Cloud A1 (`Caddy` TLS, Docker Compose) | 🏗️ Scaffolded | Production `infra/prod/docker-compose.prod.yml`, `Caddyfile`, `.env.prod.example` & runbook (`docs/10_release_readiness_and_device_qa.md`) ready; live Oracle A1 provisioning pending |
-| O-04 | Provision Cloudflare R2 bucket for `.db.zst` / `.pdf` artifacts | ⬜ Pending | Immutable versioned keys (`books/{book_id}/{edition_id}/v{ver}/...`); config template in `infra/prod/.env.prod.example` |
-| O-05 | Automated encrypted PostgreSQL backups + restore test | 🏗️ Scaffolded | Automated `pg_dump` + `age` backup & off-DB HMAC DR scrubber script (`infra/prod/scripts/backup_and_scrub.sh`) ready; live cron & DR drill pending |
+| O-03 | Provision current prod topology (`micro-1` API/PG16/Caddy/Artifacts + `micro-2` Backup/Standby) | 🏗️ Scaffolded | Updated in PR #69 (`6583117`) & GHCR deploy (PR #47); current infra documented separately from target static CDN/E2EE architecture (`MKB-88`) |
+| O-04 | Optional Cloudflare R2 / Target Static CDN artifact distribution | ⬜ Pending *(Optional)* | Optional for current `micro-1`/`micro-2` topology; immutable versioned keys (`books/{book_id}/{edition_id}/v{ver}/...`) preserved for future static CDN |
+| O-05 | Automated encrypted PostgreSQL backups (`micro-2` `scp`) + NDJSON HMAC scrubber drill | 🏗️ Scaffolded | `infra/prod/scripts/backup_and_scrub.sh` updated for `MICRO2_BACKUP_TARGET` & NDJSON `tombstones.ndjson` (PR #68/#69); live cron & DR drill pending |
 | O-06 | Production Ed25519 signing keys & secret rotation setup | ⬜ Pending | Offline vault/HSM backup with `kid` rollover; checklist in `docs/10_release_readiness_and_device_qa.md` |
 | O-07 | Final release build & store submission | ⬜ Pending | Android AAB, Desktop installer, Web deploy |

@@ -113,11 +113,17 @@ cannot start rollback.
 This bridge was validated against a disposable clone of the audited legacy
 schema, not applied to the persistent local volume.
 
-## 2. Production Target Architecture (Oracle Cloud Always Free A1)
-- **Host:** ARM64, 2 OCPU, 12 GB RAM running Docker Compose.
-- **Reverse Proxy:** **Caddy** with automatic HTTPS/TLS and strict CORS restricted to production origins.
-- **Database:** PostgreSQL 16 LTS (`schemas/postgres/001_initial.sql`) with automated daily encrypted backups (`pg_dump` + age/GPG) and independent off-site retention.
-- **Object Storage:** **Cloudflare R2** for immutable versioned `.db.zst` and `.pdf` artifacts (`books/{book_id}/{edition_id}/v{ver}/...`, zero egress fees).
+## 2. Current Production Infrastructure vs. Target Long-Term Architecture
+
+### 2.1 Current Production Infrastructure (Active Topology — PR #69)
+- **Primary Host (`micro-1`):** Oracle Cloud host running Docker Compose (`services/api`, PostgreSQL 16 LTS, Caddy automatic HTTPS/TLS with strict CORS, and local immutable book artifacts under `books/{book_id}/{edition_id}/v{ver}/...`).
+- **Backup / Standby Host (`micro-2`):** Secondary Oracle Cloud host receiving daily `age`-encrypted PostgreSQL backups (`pg_dump` + `.sha256`) over SSH/`scp` via `MICRO2_BACKUP_TARGET` (`infra/prod/scripts/backup_and_scrub.sh`).
+- **Optional Object Storage:** Cloudflare R2 remains an optional artifact/backup mirror (not required for `micro-1`/`micro-2` operation and **not locked** as permanent long-term infrastructure).
+- **PG16 Cloud Sync Gate (`MKB-88`):** Plaintext PostgreSQL 16 user-data sync remains **disabled in production until `P2-6` client-side E2EE verification** is complete.
+
+### 2.2 Target Long-Term Architecture (`v5.0.1` Direction — Decoupled)
+- **Static CDN Artifact Delivery:** Immutable versioned `.db.zst` / `.pdf` bundles and signed manifests served from provider-agnostic static CDN storage with strong `ETag` + HTTP `Range`/`If-Range` support.
+- **Account-Free Local-First + `P2-6` E2EE Sync:** Core reading, search, and annotations remain 100% local and account-free; optional cloud sync activates only after client-side E2EE verification (`P2-6`).
 
 ## 3. Secrets, Environment Inventory & Key Rotation
 - Never commit `.env`, database passwords, `SERVER_OTP_PEPPER`, Ed25519 access-JWT signing keys, or Ed25519 manifest private keys to Git.
@@ -133,7 +139,9 @@ schema, not applied to the persistent local volume.
 | `JWT_ED25519_PRIVATE_KEY` / `JWT_KEY_ID` | Go API (`internal/auth`) | Ed25519 signing key & `kid` for 10–15 min access JWTs |
 | `BACKUP_TOMBSTONE_PEPPER` | Go API & DR Scrubber | Keyed `HMAC-SHA256` pepper for off-DB `deleted_user_ids` ledger |
 | `REFRESH_TOMBSTONE_PEPPER` | Go API (`internal/auth`) | Keyed `HMAC-SHA256` pepper for opaque refresh-token deletion tombstones |
+| `TOMBSTONE_LEDGER_PATH` | Go API / DR Scrubber | Writable off-DB NDJSON tombstone ledger path (e.g., `/srv/maktaba/index/tombstones.ndjson`) |
 | `BACKUP_AGE_PUBLIC_KEY` | Backup Cron | `age` public key encrypting daily `pg_dump` archives |
+| `MICRO2_BACKUP_TARGET` | Backup Cron (`O-05`) | Optional SSH/`scp` destination on `micro-2` (e.g., `ubuntu@<micro-2-ip>:/srv/maktaba/backups/postgres/`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Go API (`internal/auth`) | Provider-agnostic STARTTLS (`587`) Email OTP relay |
 
 ## 4. Health & Rollback Checklist
@@ -152,7 +160,7 @@ schema, not applied to the persistent local volume.
   - **Subject:** `مکتبۃ الکبیر — تصدیقی کوڈ`
   - **Body:** `آپ کا تصدیقی کوڈ: {CODE} — یہ کوڈ 10 منٹ کے لیے کارآمد ہے۔ اگر آپ نے یہ درخواست نہیں کی تو اس ای میل کو نظرانداز کریں۔`
 
-## 6. Observability, Backups & Recovery (Oracle A1)
+## 6. Observability, Backups & Recovery (Current `micro-1` / `micro-2` Topology)
 - **Structured Logging:** Go `log/slog` JSON logs (no secrets/PII/OTP codes) + Caddy JSON access logs.
 - **Disk Usage Alerts:** **75% warning**, **85% critical** (page/alert immediately before PostgreSQL WAL fills disk).
 - **RPO / RTO Targets:** **RPO ≤ 24 hours** (daily encrypted dumps; tighten to WAL archiving later), **RTO ≤ 2 hours**.
@@ -162,11 +170,11 @@ schema, not applied to the persistent local volume.
   ```
 - **Off-DB Keyed HMAC `deleted_user_ids` & Refresh-Token Tombstone Ledger (`TB-3`):**
   - Before hard-deleting PostgreSQL `users`, `devices`, and `refresh_tokens`, the API records two fixed-size, non-PII keyed HMAC tombstones (zero raw `user_id`, zero raw tokens, retained **indefinitely**):
-    1. `HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id)` appended to an **off-DB** `deleted_user_ids` ledger (e.g., isolated Cloudflare R2 bucket, never stored solely inside the restored PG dump) and exposed to auth middleware.
+    1. `HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id)` appended to an **off-DB** `deleted_user_ids` NDJSON ledger (`TOMBSTONE_LEDGER_PATH`, replicated off-host to `micro-2` or optional external object storage — never stored solely inside the restored PG dump) and exposed to auth middleware.
     2. `HMAC-SHA256(REFRESH_TOMBSTONE_PEPPER, token_hash)` (or `family_id` hash) written to the refresh-tombstone store so `POST /api/v1/auth/token/refresh` returns `401 ACCOUNT_DELETED` even after PostgreSQL hard-deletion.
 - **Post-Restore Off-DB `deleted_user_ids` Scrubber Drill:**
   ```sql
-  -- 1. Load the off-DB R2 ledger into a temporary staging table (columns: user_id_hmac TEXT).
+  -- 1. Load the off-DB tombstone ledger (`tombstones.ndjson` from `micro-2` / off-host store) into a temporary staging table (columns: user_id_hmac TEXT).
   -- 2. Run immediately after restoring a PostgreSQL backup before opening public traffic:
   CREATE EXTENSION IF NOT EXISTS pgcrypto;
   DELETE FROM users u
