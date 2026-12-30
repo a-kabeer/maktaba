@@ -18,7 +18,6 @@ import {
 import { getCatalogBooks, getVerifiedCatalogManifest } from '../lib/api';
 import {
   formatWebHawalaCitation,
-  type WebThemeName,
 } from '../lib/reader';
 import { AppShellHeader } from './AppShellHeader';
 import {
@@ -65,7 +64,6 @@ export function WebSearchClient({
     setUiLang(next);
     writeStoredWebUiLang(next);
   };
-  const [theme, setTheme] = useState<WebThemeName>('light');
   const [draftQuery, setDraftQuery] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery.trim());
   const [mode, setMode] = useState<WebSearchMode>(initialMode);
@@ -74,10 +72,6 @@ export function WebSearchClient({
     initialPrintVerifiedOnly,
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
 
   const t = getWebSearchStrings(uiLang);
 
@@ -277,8 +271,6 @@ export function WebSearchClient({
     >
       <AppShellHeader
         activeNav="search"
-        theme={theme}
-        onChangeTheme={setTheme}
         initialSearchQuery={draftQuery}
         trailingControls={
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>

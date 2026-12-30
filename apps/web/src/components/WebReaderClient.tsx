@@ -32,7 +32,6 @@ import {
   stripHarakatForDisplay,
   type WebBookFormat,
   type WebReaderMode,
-  type WebThemeName,
 } from '../lib/reader';
 
 export interface WebReaderClientProps {
@@ -49,7 +48,6 @@ export function WebReaderClient({
   initialEditionId,
 }: WebReaderClientProps) {
   const router = useRouter();
-  const [theme, setTheme] = useState<WebThemeName>('light');
   const [hideHarakat, setHideHarakat] = useState(false);
   const [activeMode, setActiveMode] = useState<WebReaderMode>('unicode');
   const [showToc, setShowToc] = useState(false);
@@ -57,10 +55,6 @@ export function WebReaderClient({
   const [selectedPassageId, setSelectedPassageId] = useState<string | null>(null);
   const [copiedCitation, setCopiedCitation] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
 
   const catalog = useQuery({
     queryKey: ['web-verified-catalog'],
@@ -267,69 +261,65 @@ export function WebReaderClient({
         color: 'var(--mk-text-primary)',
       }}
     >
-      <AppShellHeader
-        activeNav="reader"
-        theme={theme}
-        onChangeTheme={setTheme}
-      />
+      <AppShellHeader activeNav="reader" />
 
-      <header
+      <div
+        role="toolbar"
+        aria-label="مطالعہ کے اختیارات"
         style={{
           backgroundColor: 'var(--mk-surface)',
           borderBottom: '1px solid var(--mk-border)',
-          padding: '10px 20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
+          padding: '6px 18px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div>
-            <h1
+        <div
+          style={{
+            maxWidth: 1280,
+            margin: '0 auto',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
+          <h1
+            style={{
+              margin: 0,
+              paddingTop: 2,
+              fontFamily: readingFont,
+              fontSize: 17,
+              lineHeight: 1.75,
+            }}
+          >
+            {bookDetail.data?.title ?? bookId}
+          </h1>
+          <div
+            style={{
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              fontFamily: 'var(--mk-font-arabic-ui)',
+              fontSize: 11.5,
+              color: 'var(--mk-text-secondary)',
+            }}
+          >
+            <span>{formatBookTypeLabel(bookFormat)}</span>
+            <span>·</span>
+            <span
               style={{
-                margin: 0,
-                paddingTop: 4,
-                fontFamily: readingFont,
-                fontSize: 20,
-                lineHeight: 1.9,
-              }}
-            >
-              {bookDetail.data?.title ?? bookId}
-            </h1>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: 8,
-                fontFamily: 'var(--mk-font-arabic-ui)',
-                fontSize: 12,
-                color: 'var(--mk-text-secondary)',
+                gap: 4,
+                color: attestation.verified ? 'var(--mk-accent)' : 'var(--mk-text-secondary)',
+                fontWeight: attestation.verified ? 600 : 400,
               }}
             >
-              <span>{formatBookTypeLabel(bookFormat)}</span>
-              <span>·</span>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  color: attestation.verified ? 'var(--mk-accent)' : 'var(--mk-text-secondary)',
-                  fontWeight: attestation.verified ? 600 : 400,
-                }}
-              >
-                <ShieldCheck size={13} />
-                {attestation.badgeLabelUr}
-              </span>
-              {bookDetail.data?.edition_label && (
-                <>
-                  <span>·</span>
-                  <span>{bookDetail.data.edition_label}</span>
-                </>
-              )}
-            </div>
+              <ShieldCheck size={12} />
+              {attestation.badgeLabelUr}
+            </span>
           </div>
         </div>
 
@@ -443,7 +433,8 @@ export function WebReaderClient({
             <span>{copiedLink ? 'ربط کاپی ہو گیا' : 'ربط کاپی کریں'}</span>
           </button>
         </div>
-      </header>
+        </div>
+      </div>
 
       <div
         style={{
