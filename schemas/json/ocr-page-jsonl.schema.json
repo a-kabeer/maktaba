@@ -136,7 +136,7 @@
         "open_license",
         "restricted_hidden"
       ],
-      "description": "Authoritative rights classification matching schemas/sqlite/001_catalog.sql and 002_book.sql."
+      "description": "Legacy flat rights projection aligned with schemas/sqlite/001_catalog.sql and 002_book.sql; public distribution requires fail-closed clearance in rights_manifest + distribution_gate.sql (MKB-84)."
     },
     "text_provenance_level": {
       "type": "string",
@@ -156,6 +156,40 @@
     "print_parity_evidence_ref": {
       "type": "null",
       "description": "Must be null for unproofread OCR records (print_parity_status == 'NOT_VERIFIED')."
+    },
+    "rights_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Optional reference to immutable rights_manifest.rights_id (MKB-84)."
+    },
+    "territory_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^(GLOBAL|[A-Z]{2})$",
+      "description": "Optional registered jurisdictions.territory_code evaluated by distribution_gate.sql (MKB-84)."
+    },
+    "distribution_clearance": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "CLEARED",
+        "RESTRICTED",
+        "UNKNOWN",
+        "EXPIRED",
+        "REVOKED",
+        null
+      ],
+      "description": "Optional rights_manifest.distribution_clearance state (MKB-84)."
+    },
+    "critical_edition_apparatus_cleared": {
+      "type": "boolean",
+      "description": "Optional flag confirming modern critical-edition apparatus clearance (MKB-84)."
     }
   },
   "$defs": {
