@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS books (
   pdf_sha256            TEXT NULL,
   source_library        TEXT NOT NULL,
   source_hash           TEXT NULL,
-  -- Legacy flat catalog projection derived from fail-closed rights_manifest + distribution_gate.sql (MKB-84)
+  -- Legacy flat catalog projection derived from fail-closed rights_manifest + schemas/sqlite/queries/distribution_gate.sql (MKB-84)
   rights_status         TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
   -- MKB-84: Optional link to abstract intellectual work (separating works from editions)
   work_id               TEXT NULL REFERENCES works(work_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -273,11 +273,15 @@ CREATE TABLE IF NOT EXISTS font_packs (
 --   access). Authoritative legal evidence documents and immutable compliance
 --   audit exports MUST be stored outside SQLite (WORM / immutable object
 --   storage + externally signed audit log exports).
--- Migration Contract:
+-- Migration Contract & PRAGMA user_version Consistency Invariant:
 --   Forward-only additive migrations MUST run inside an explicit atomic
 --   BEGIN IMMEDIATE transaction (with PRAGMA foreign_keys = ON set prior to
---   BEGIN IMMEDIATE), paired atomically with PRAGMA user_version and
---   schema_migrations (never via executescript()).
+--   BEGIN IMMEDIATE), inserting the migration row into schema_migrations and
+--   setting PRAGMA user_version = <version> in the SAME transaction before
+--   COMMIT (never via executescript()).
+--   Post-migration consistency invariant (verified before/after every run):
+--     PRAGMA user_version == COALESCE((SELECT MAX(version) FROM schema_migrations), 0)
+--   Canonical distribution-gate query: schemas/sqlite/queries/distribution_gate.sql
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -286,6 +290,18 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   checksum_sha256  TEXT    NOT NULL CHECK (length(checksum_sha256) = 64 AND checksum_sha256 NOT GLOB '*[^0-9a-f]*'),
   applied_at_utc   TEXT    NOT NULL CHECK (applied_at_utc GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_schema_migrations_no_delete
+BEFORE DELETE ON schema_migrations
+BEGIN
+  SELECT RAISE(ABORT, 'schema_migrations is append-only; DELETE is forbidden');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_schema_migrations_no_update
+BEFORE UPDATE ON schema_migrations
+BEGIN
+  SELECT RAISE(ABORT, 'schema_migrations is append-only; UPDATE is forbidden');
+END;
 
 CREATE TABLE IF NOT EXISTS works (
   work_id                TEXT    PRIMARY KEY CHECK (length(trim(work_id)) > 0 AND work_id = lower(work_id) AND work_id NOT GLOB '*[^a-z0-9_-]*'),
