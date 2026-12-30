@@ -23,6 +23,7 @@ import {
   getVerifiedCatalogManifest,
 } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
+import { recordRecentRead } from '../lib/readingShelf';
 import {
   buildBookDeepLink,
   formatBookTypeLabel,
@@ -85,6 +86,14 @@ export function WebReaderClient({
     enabled: Boolean(resolvedEditionId),
     retry: 1,
   });
+
+  useEffect(() => {
+    if (!bookId || !resolvedEditionId) return;
+    recordRecentRead(
+      { bookId, editionId: resolvedEditionId, volumeNo, pageNo },
+      typeof window !== 'undefined' ? window.localStorage : null,
+    );
+  }, [bookId, resolvedEditionId, volumeNo, pageNo]);
 
   const bookFormat: WebBookFormat = bookDetail.data?.book_format ?? 'unicode';
   const isPdfOnlyFormat =

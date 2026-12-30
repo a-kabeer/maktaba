@@ -10,9 +10,17 @@ import {
   LayoutGrid,
   List,
   ShieldCheck,
+  Star,
 } from 'lucide-react';
 import { getCatalogBooks, type WebCatalogBookMetadata } from '../lib/api';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
+import {
+  makeBookShelfKey,
+  readFavoriteKeys,
+  readRecentReads,
+  toggleFavoriteKey,
+  type RecentReadEntry,
+} from '../lib/readingShelf';
 import {
   DEFAULT_LIBRARY_FILTERS,
   filterLibraryBooks,
@@ -44,6 +52,9 @@ export default function HomePage() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
   const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
+  const [shelfTab, setShelfTab] = useState<'all' | 'recent' | 'favorites'>('all');
+  const [recentReads, setRecentReads] = useState<RecentReadEntry[]>([]);
+  const [favoriteKeys, setFavoriteKeys] = useState<string[]>([]);
   const [filters, setFilters] = useState<LibraryFilterState>(
     DEFAULT_LIBRARY_FILTERS,
   );
@@ -51,7 +62,14 @@ export default function HomePage() {
   useEffect(() => {
     setUiLang(readStoredWebUiLang());
     setViewMode(readStoredLibraryViewMode(window.localStorage));
+    setRecentReads(readRecentReads(window.localStorage));
+    setFavoriteKeys(readFavoriteKeys(window.localStorage));
   }, []);
+
+  const handleToggleFavorite = (bookId: string, editionId: string) => {
+    const next = toggleFavoriteKey(bookId, editionId, window.localStorage);
+    setFavoriteKeys(next);
+  };
 
   const handleChangeUiLang = (next: WebUiLang) => {
     setUiLang(next);
@@ -97,9 +115,46 @@ export default function HomePage() {
   });
 
   const allBooks: WebCatalogBookMetadata[] = catalogBooksQuery.data?.books ?? [];
+  const favoriteSet = useMemo(() => new Set(favoriteKeys), [favoriteKeys]);
+  const recentByKey = useMemo(() => {
+    const map = new Map<string, RecentReadEntry>();
+    for (const r of recentReads) {
+      map.set(makeBookShelfKey(r.bookId, r.editionId), r);
+    }
+    return map;
+  }, [recentReads]);
+
+  const continueEntry = useMemo(() => {
+    for (const r of recentReads) {
+      const match = allBooks.find(
+        (b) => b.book_id === r.bookId && b.edition_id === r.editionId,
+      );
+      if (match) return { book: match, recent: r };
+    }
+    return null;
+  }, [recentReads, allBooks]);
+
+  const shelfScopedBooks = useMemo(() => {
+    if (shelfTab === 'favorites') {
+      return allBooks.filter((b) =>
+        favoriteSet.has(makeBookShelfKey(b.book_id, b.edition_id)),
+      );
+    }
+    if (shelfTab === 'recent') {
+      return recentReads
+        .map((r) =>
+          allBooks.find(
+            (b) => b.book_id === r.bookId && b.edition_id === r.editionId,
+          ),
+        )
+        .filter((b): b is WebCatalogBookMetadata => Boolean(b));
+    }
+    return allBooks;
+  }, [allBooks, shelfTab, favoriteSet, recentReads]);
+
   const filteredBooks = useMemo(
-    () => filterLibraryBooks(allBooks, filters),
-    [allBooks, filters],
+    () => filterLibraryBooks(shelfScopedBooks, filters),
+    [shelfScopedBooks, filters],
   );
 
   const urduCount = useMemo(
@@ -171,6 +226,76 @@ export default function HomePage() {
               <Badge variant="neutral">عربی: {arabicCount}</Badge>
             </div>
           )}
+        </div>
+
+        {continueEntry && (
+          <SurfaceCard
+            variant="elevated"
+            style={{
+              padding: '14px 18px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              borderInlineStart: '4px solid var(--mk-accent)',
+            }}
+          >
+            <div style={{ display: 'grid', gap: 2 }}>
+              <span className="mk-book-card__meta">مطالعہ جاری رکھیں</span>
+              <strong
+                style={{
+                  fontFamily:
+                    continueEntry.book.language === 'ur'
+                      ? 'var(--mk-font-urdu)'
+                      : 'var(--mk-font-arabic-reading)',
+                  fontSize: 19,
+                  lineHeight: continueEntry.book.language === 'ur' ? 2 : 1.75,
+                }}
+              >
+                {continueEntry.book.title}
+              </strong>
+              <span className="mk-book-card__meta">
+                جلد {continueEntry.recent.volumeNo} · صفحہ {continueEntry.recent.pageNo}
+              </span>
+            </div>
+            <Link
+              href={buildBookDeepLink(
+                continueEntry.recent.bookId,
+                continueEntry.recent.volumeNo,
+                continueEntry.recent.pageNo,
+                continueEntry.recent.editionId,
+              )}
+              className="mk-btn mk-btn--primary mk-btn--sm"
+            >
+              <BookOpen size={14} />
+              <span>مطالعہ جاری رکھیں</span>
+            </Link>
+          </SurfaceCard>
+        )}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="tablist" aria-label="کتب کے حصے">
+          {(
+            [
+              { id: 'all', label: `تمام کتب (${allBooks.length})` },
+              { id: 'recent', label: `حالیہ (${recentReads.length})` },
+              { id: 'favorites', label: `پسندیدہ (${favoriteKeys.length})` },
+            ] as const
+          ).map((tab) => {
+            const active = shelfTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setShelfTab(tab.id)}
+                className={`mk-lib-chip mk-focusable${active ? ' mk-lib-chip--active' : ''}`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="mk-lib-toolbar" role="region" aria-label="فہرست کے فلٹرز">
@@ -285,15 +410,22 @@ export default function HomePage() {
           filteredBooks.length === 0 && (
             <SurfaceCard variant="flat" style={{ padding: 24, display: 'grid', gap: 10 }}>
               <p style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 14 }}>
-                منتخب فلٹرز کے مطابق کوئی کتاب دستیاب نہیں ہے۔
+                {shelfTab === 'favorites'
+                  ? 'ابھی کوئی کتاب پسندیدہ میں شامل نہیں کی گئی۔ کسی بھی کتاب پر ستارہ دبا کر شامل کریں۔'
+                  : shelfTab === 'recent'
+                    ? 'ابھی کوئی کتاب حال ہی میں نہیں کھولی گئی۔'
+                    : 'منتخب فلٹرز کے مطابق کوئی کتاب دستیاب نہیں ہے۔'}
               </p>
               <div>
                 <AppButton
                   variant="secondary"
                   size="sm"
-                  onClick={() => setFilters(DEFAULT_LIBRARY_FILTERS)}
+                  onClick={() => {
+                    setShelfTab('all');
+                    setFilters(DEFAULT_LIBRARY_FILTERS);
+                  }}
                 >
-                  تمام فلٹرز صاف کریں
+                  تمام کتب دکھائیں
                 </AppButton>
               </div>
             </SurfaceCard>
@@ -310,10 +442,12 @@ export default function HomePage() {
                   ? key === `${activeBook.book_id}::${activeBook.edition_id}`
                   : false;
                 const isUrdu = book.language === 'ur';
+                const isFav = favoriteSet.has(key);
+                const lastPos = recentByKey.get(key);
                 const href = buildBookDeepLink(
                   book.book_id,
-                  1,
-                  1,
+                  lastPos?.volumeNo ?? 1,
+                  lastPos?.pageNo ?? 1,
                   book.edition_id,
                 );
                 return (
@@ -368,16 +502,32 @@ export default function HomePage() {
 
                     <div className="mk-book-card__footer">
                       <span className="mk-book-card__meta">
-                        جلد {book.volume_count}
+                        {lastPos
+                          ? `صفحہ ${lastPos.pageNo}`
+                          : `جلد ${book.volume_count}`}
                       </span>
-                      <Link
-                        href={href}
-                        onClick={(e) => e.stopPropagation()}
-                        className="mk-btn mk-btn--primary mk-btn--sm"
-                      >
-                        <BookOpen size={14} />
-                        <span>مطالعہ</span>
-                      </Link>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <IconButton
+                          ariaLabel={isFav ? 'پسندیدہ سے ہٹائیں' : 'پسندیدہ میں شامل کریں'}
+                          tooltip={isFav ? 'پسندیدہ سے ہٹائیں' : 'پسندیدہ میں شامل کریں'}
+                          active={isFav}
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleFavorite(book.book_id, book.edition_id);
+                          }}
+                        >
+                          <Star size={14} fill={isFav ? 'currentColor' : 'none'} />
+                        </IconButton>
+                        <Link
+                          href={href}
+                          onClick={(e) => e.stopPropagation()}
+                          className="mk-btn mk-btn--primary mk-btn--sm"
+                        >
+                          <BookOpen size={14} />
+                          <span>{lastPos ? 'جاری رکھیں' : 'مطالعہ'}</span>
+                        </Link>
+                      </div>
                     </div>
                   </SurfaceCard>
                 );
