@@ -123,11 +123,12 @@ set -a && source infra/prod/.env.prod && set +a
 - `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY_B64` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
 - `[ ]` Verify key rollover (`key_id` / `kid` overlap window) and `SignatureEnvelope.revoked_key_ids` (`--revoked-key-id`) fail-closed rejection (including unknown `key_id`, expired `expires_at_unix`, JCS `payload_sha256` mismatch, and `manifest_version` rollback) per `docs/05_ci_cd_and_release_signing.md` §2.3 before `O-07` store submission.
 - `[ ]` Confirm production API/artifact reverse proxy serves TLS 1.2 minimum with TLS 1.3 preferred, rejects TLS 1.0/1.1, and serves offline-signed `CatalogManifestEnvelope` payloads verbatim without mutating canonical JSON fields.
+
 ---
 
 ## 6. Unified Benchmark Harness Specification (`MKB-87`)
 
-> **Qualification & Anti-Fabrication Policy:** Every unmeasured numeric performance, memory, or binary-size threshold in this repository is explicitly labelled **`Proposed Engineering Target — Not Yet Benchmarked`**. Existing 2-book synthetic smoke timings (`< 3 ms` cold / `< 0.2 ms` warm on `sample-ar-001`, `sample-ur-002`) are CI smoke checks only and MUST NOT be cited as production corpus benchmarks. No measurement may be fabricated, interpolated from emulator runs, or published without a complete hardware/OS/thermal record (`§6.2`–`§6.3`).
+> **Qualification & Anti-Fabrication Policy:** Every unmeasured numeric performance, memory, or binary-size threshold in this repository is explicitly labelled **`Proposed Engineering Target — Not Yet Benchmarked`**. Existing 2-book synthetic smoke timings (`< 3 ms` cold / `< 0.2 ms` warm on `sample-ar-001`, `sample-ur-002`) are CI smoke checks only and MUST NOT be cited as production corpus benchmarks. No measurement may be fabricated, interpolated from emulator runs, or published without a complete hardware/OS/thermal record (`§6.1`–`§6.2`).
 
 ### 6.1 Benchmark Hardware, OS & Thermal State Profiles
 
@@ -207,8 +208,13 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
   ```bash
   cd apps/mobile
   flutter build appbundle --release
-  bundletool build-apks     --bundle=build/app/outputs/bundle/release/app-release.aab     --output=build/app/outputs/bundle/release/maktaba.apks     --ks=<keystore> --ks-key-alias=<alias>
-  bundletool get-size total     --apks=build/app/outputs/bundle/release/maktaba.apks     --dimensions=ABI
+  bundletool build-apks \
+    --bundle=build/app/outputs/bundle/release/app-release.aab \
+    --output=build/app/outputs/bundle/release/maktaba.apks \
+    --ks=<keystore> --ks-key-alias=<alias>
+  bundletool get-size total \
+    --apks=build/app/outputs/bundle/release/maktaba.apks \
+    --dimensions=ABI
   ```
 - **Required Breakdown:** Report exact **download size** and **on-device install size** for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, itemized by Flutter engine, Rust FRB/Tantivy `.so`, `pdfrx`/PDFium `.so`, `sqlite3`, and the 4 direct-bundled SIL OFL 1.1 fonts (plus any `MKB-96` fallback font delta).
 - **Reconciled Provisional Target (`Proposed Engineering Target — Not Yet Benchmarked`):** **`< 30 MB` provisional target** for the **`arm64-v8a` release ABI split** via `bundletool` (not a final commitment — reconciles earlier `< 25 MB` estimate in `docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md` with `v5.0.1` `< 30 MB`).
