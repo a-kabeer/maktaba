@@ -293,7 +293,7 @@ export function WebReaderClient({
               lineHeight: 1.75,
             }}
           >
-            {bookDetail.data?.title ?? bookId}
+            {bookDetail.data?.title ?? 'کتاب لوڈ ہو رہی ہے…'}
           </h1>
           <div
             style={{
@@ -336,7 +336,7 @@ export function WebReaderClient({
                 borderRadius: 6,
                 border: '1px solid var(--mk-accent)',
                 backgroundColor: showToc ? 'var(--mk-accent)' : 'var(--mk-footnote-bg)',
-                color: showToc ? '#FFFFFF' : 'var(--mk-text-primary)',
+                color: showToc ? 'var(--mk-on-accent)' : 'var(--mk-text-primary)',
                 cursor: 'pointer',
                 fontFamily: 'var(--mk-font-arabic-ui)',
                 fontSize: 12,
@@ -381,7 +381,7 @@ export function WebReaderClient({
                 borderRadius: 6,
                 border: '1px solid var(--mk-accent)',
                 backgroundColor: hideHarakat ? 'var(--mk-accent)' : 'var(--mk-footnote-bg)',
-                color: hideHarakat ? '#FFFFFF' : 'var(--mk-text-primary)',
+                color: hideHarakat ? 'var(--mk-on-accent)' : 'var(--mk-text-primary)',
                 cursor: 'pointer',
                 fontFamily: 'var(--mk-font-arabic-ui)',
                 fontSize: 12,
@@ -438,7 +438,7 @@ export function WebReaderClient({
 
       <div
         style={{
-          maxWidth: 1080,
+          maxWidth: showToc && controls.showToc ? 1140 : 820,
           margin: '0 auto',
           padding: '24px 20px 48px',
           display: 'grid',
@@ -665,7 +665,7 @@ export function WebReaderClient({
                         borderRadius: 6,
                         border: 'none',
                         backgroundColor: 'var(--mk-accent)',
-                        color: '#FFFFFF',
+                        color: 'var(--mk-on-accent)',
                         cursor: 'pointer',
                         fontFamily: 'var(--mk-font-arabic-ui)',
                       }}

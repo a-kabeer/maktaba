@@ -360,7 +360,7 @@ export function WebSearchClient({
                 borderRadius: 8,
                 border: 'none',
                 backgroundColor: 'var(--mk-accent)',
-                color: '#FFFFFF',
+                color: 'var(--mk-on-accent)',
                 cursor: draftQuery.trim() ? 'pointer' : 'not-allowed',
                 opacity: draftQuery.trim() ? 1 : 0.6,
                 fontFamily: t.uiFont,
@@ -409,7 +409,7 @@ export function WebSearchClient({
                       backgroundColor: active
                         ? 'var(--mk-accent)'
                         : 'var(--mk-footnote-bg)',
-                      color: active ? '#FFFFFF' : 'var(--mk-text-primary)',
+                      color: active ? 'var(--mk-on-accent)' : 'var(--mk-text-primary)',
                       cursor: 'pointer',
                       fontFamily: t.uiFont,
                       fontSize: 12,
@@ -716,7 +716,7 @@ export function WebSearchClient({
                             padding: '6px 12px',
                             borderRadius: 6,
                             backgroundColor: 'var(--mk-accent)',
-                            color: '#FFFFFF',
+                            color: 'var(--mk-on-accent)',
                             textDecoration: 'none',
                             fontSize: 12,
                             fontWeight: 600,
