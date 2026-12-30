@@ -8,7 +8,7 @@
 - **Search Locked:** Rust **Tantivy** (`crates/tantivy-index`, fields `text_exact` / `text_broad`; zero SQLite FTS5 — explicitly supersedes `v5.0.1` `SQLITE_ENABLE_FTS5`)
 - **Infra Separation:** Current production topology is Oracle Cloud `micro-1` + `micro-2` (PR #69, optional R2), explicitly separated from target long-term static CDN / account-free / `P2-6` E2EE architecture.
 
-## 1. Live Verified Test & Build Results (2026-12-23)
+## 1. Historical Baseline Test & Build Results (2026-12-23; see `PROGRESS_TRACKER.md` for PRs #2–#74)
 
 | Component | Command | Result | State |
 | :--- | :--- | :--- | :---: |

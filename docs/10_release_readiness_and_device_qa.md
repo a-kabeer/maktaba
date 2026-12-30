@@ -32,7 +32,7 @@ adb install -r build\app\outputs\flutter-apk\app-release.apk
 
 ## 2. `C-05` — Authorized Real Urdu Corpus Ingest
 
-> **Strict Legal & Security Rule:** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption. **Never** reverse-engineer or bypass encryption. Ingest only from an **authorized unencrypted export** on an offline workstation (zero network, zero R2 credentials).
+> **Strict Legal & Security Rule:** `E:\جبرئیل\MaktabaJibreel.mdbx` uses legacy RC4 encryption. **Never** reverse-engineer or bypass encryption. Ingest only from an **authorized unencrypted export** on an offline workstation (zero network, zero production upload/storage credentials).
 
 ```powershell
 cd E:\MaktabatulKabeer
@@ -99,7 +99,7 @@ set -a && source infra/prod/.env.prod && set +a
 ./infra/prod/scripts/backup_and_scrub.sh verify-restore \
   /srv/maktaba/backups/maktaba_pg16_<STAMP>.sql.age \
   /secure-offline/age-identity.txt \
-  /srv/maktaba/tombstones/deleted_user_hmacs.txt
+  /srv/maktaba/index/tombstones.ndjson
 ```
 - `[ ]` Confirm encrypted `.sql.age` + `.sha256` replication to `micro-2` (`MICRO2_BACKUP_TARGET` over `scp`) or optional external backup store.
 - `[ ]` Confirm `verify-restore` restores all 20 canonical public tables and scrubs deleted-account HMACs from the off-DB NDJSON tombstone ledger (`TOMBSTONE_LEDGER_PATH`, e.g., `/srv/maktaba/index/tombstones.ndjson`) without resurrecting deleted users.

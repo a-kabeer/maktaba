@@ -164,18 +164,19 @@ schema, not applied to the persistent local volume.
 - **Structured Logging:** Go `log/slog` JSON logs (no secrets/PII/OTP codes) + Caddy JSON access logs.
 - **Disk Usage Alerts:** **75% warning**, **85% critical** (page/alert immediately before PostgreSQL WAL fills disk).
 - **RPO / RTO Targets:** **RPO ≤ 24 hours** (daily encrypted dumps; tighten to WAL archiving later), **RTO ≤ 2 hours**.
-- **Daily Encrypted Backup (`pg_dump` + `age`):**
+- **Daily Encrypted Backup (`pg_dump` + `age` via `infra/prod/scripts/backup_and_scrub.sh`):**
   ```bash
-  pg_dump --format=custom --no-owner "$DATABASE_URL" | age -r "$BACKUP_AGE_PUBLIC_KEY" > "backup_$(date -u +%F).dump.age"
+  set -a && source infra/prod/.env.prod && set +a
+  ./infra/prod/scripts/backup_and_scrub.sh backup   # writes maktaba_pg16_<STAMP>.sql.age + .sha256 and copies via scp to MICRO2_BACKUP_TARGET
   ```
 - **Off-DB Keyed HMAC `deleted_user_ids` & Refresh-Token Tombstone Ledger (`TB-3`):**
   - Before hard-deleting PostgreSQL `users`, `devices`, and `refresh_tokens`, the API records two fixed-size, non-PII keyed HMAC tombstones (zero raw `user_id`, zero raw tokens, retained **indefinitely**):
-    1. `HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id)` appended to an **off-DB** `deleted_user_ids` NDJSON ledger (`TOMBSTONE_LEDGER_PATH`, replicated off-host to `micro-2` or optional external object storage — never stored solely inside the restored PG dump) and exposed to auth middleware.
+    1. `HMAC-SHA256(BACKUP_TOMBSTONE_PEPPER, user_id)` appended to the **off-DB** NDJSON ledger (`TOMBSTONE_LEDGER_PATH`, default `/srv/maktaba/index/tombstones.ndjson`, replicated off-host to `micro-2` — never stored solely inside the restored PG dump) and exposed to auth middleware.
     2. `HMAC-SHA256(REFRESH_TOMBSTONE_PEPPER, token_hash)` (or `family_id` hash) written to the refresh-tombstone store so `POST /api/v1/auth/token/refresh` returns `401 ACCOUNT_DELETED` even after PostgreSQL hard-deletion.
-- **Post-Restore Off-DB `deleted_user_ids` Scrubber Drill:**
+- **Post-Restore Off-DB NDJSON Scrubber Drill (`micro-1` / `micro-2`):**
+  Run `./infra/prod/scripts/backup_and_scrub.sh verify-restore <backup.sql.age> <age-identity.txt> /srv/maktaba/index/tombstones.ndjson` (extracts HMAC hashes from the NDJSON ledger and scrubs restored `users` before opening public traffic):
   ```sql
-  -- 1. Load the off-DB tombstone ledger (`tombstones.ndjson` from `micro-2` / off-host store) into a temporary staging table (columns: user_id_hmac TEXT).
-  -- 2. Run immediately after restoring a PostgreSQL backup before opening public traffic:
+  -- Applied inside backup_and_scrub.sh after loading user_id_hmac values from tombstones.ndjson:
   CREATE EXTENSION IF NOT EXISTS pgcrypto;
   DELETE FROM users u
   USING tmp_offdb_deleted_user_hmacs d
