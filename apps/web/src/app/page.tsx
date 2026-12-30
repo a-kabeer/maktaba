@@ -3,15 +3,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Check, Copy } from 'lucide-react';
 import {
-  getBookDetail,
-  getCatalogBooks,
-  getVerifiedCatalogManifest,
-  type WebCatalogBookMetadata,
-} from '../lib/api';
-import { evaluateAmd02PrintVerification } from '../lib/amd02';
+  BookOpen,
+  Check,
+  Copy,
+  LayoutGrid,
+  List,
+  ShieldCheck,
+} from 'lucide-react';
+import { getCatalogBooks, type WebCatalogBookMetadata } from '../lib/api';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
+import {
+  DEFAULT_LIBRARY_FILTERS,
+  filterLibraryBooks,
+  formatLanguageLabelUr,
+  readStoredLibraryViewMode,
+  writeStoredLibraryViewMode,
+  type LibraryFilterState,
+  type LibraryLanguageFilter,
+  type LibraryViewMode,
+} from '../lib/libraryFilters';
 import { WebAuthSyncClient } from '../lib/webAuthSyncClient';
 import {
   WebAccountSyncController,
@@ -25,20 +36,31 @@ import {
 } from '../lib/webUiStrings';
 import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
 import { AppShellHeader } from '../components/AppShellHeader';
+import { AppButton, Badge, IconButton, SurfaceCard } from '../components/ui';
 
 export default function HomePage() {
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
+  const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
+  const [filters, setFilters] = useState<LibraryFilterState>(
+    DEFAULT_LIBRARY_FILTERS,
+  );
 
   useEffect(() => {
     setUiLang(readStoredWebUiLang());
+    setViewMode(readStoredLibraryViewMode(window.localStorage));
   }, []);
 
   const handleChangeUiLang = (next: WebUiLang) => {
     setUiLang(next);
     writeStoredWebUiLang(next);
+  };
+
+  const handleChangeViewMode = (next: LibraryViewMode) => {
+    setViewMode(next);
+    writeStoredLibraryViewMode(next, window.localStorage);
   };
 
   const accountController = useMemo(() => {
@@ -66,91 +88,46 @@ export default function HomePage() {
 
   const uiStrings = getWebUiStrings(uiLang);
 
-  const catalog = useQuery({
-    queryKey: ['web-verified-catalog'],
-    queryFn: getVerifiedCatalogManifest,
-    retry: 1,
-  });
-
-  const catalogBooksMeta = useQuery({
+  // Single enriched request powers Home cards, table, and preview (avoids multi-request waterfall).
+  const catalogBooksQuery = useQuery({
     queryKey: ['web-catalog-books'],
     queryFn: getCatalogBooks,
     retry: 1,
+    staleTime: 60_000,
   });
 
-  const metadataByKey = useMemo(() => {
-    const map = new Map<string, WebCatalogBookMetadata>();
-    for (const item of catalogBooksMeta.data?.books ?? []) {
-      map.set(`${item.book_id}::${item.edition_id}`, item);
-      if (!map.has(item.book_id)) {
-        map.set(item.book_id, item);
-      }
-    }
-    return map;
-  }, [catalogBooksMeta.data]);
+  const allBooks: WebCatalogBookMetadata[] = catalogBooksQuery.data?.books ?? [];
+  const filteredBooks = useMemo(
+    () => filterLibraryBooks(allBooks, filters),
+    [allBooks, filters],
+  );
 
-  const catalogBooks = catalog.data?.manifest.books ?? [];
-  const manifestSignatureVerified = Boolean(catalog.data?.manifestSignatureVerified);
+  const urduCount = useMemo(
+    () => allBooks.filter((b) => b.language === 'ur').length,
+    [allBooks],
+  );
+  const arabicCount = useMemo(
+    () => allBooks.filter((b) => b.language === 'ar').length,
+    [allBooks],
+  );
 
-  const books = catalogBooks;
+  const activeBook =
+    filteredBooks.find((b) => `${b.book_id}::${b.edition_id}` === selectedKey) ??
+    filteredBooks[0] ??
+    null;
 
-  const activeBook = catalogBooks.find((b) => b.book_id === selectedId) ?? books[0];
-  const activeCatalogMeta = activeBook
-    ? (metadataByKey.get(`${activeBook.book_id}::${activeBook.edition_id}`) ??
-      metadataByKey.get(activeBook.book_id))
-    : undefined;
-
-  const activeBookDetail = useQuery({
-    queryKey: ['web-book-detail', activeBook?.book_id, activeBook?.edition_id],
-    queryFn: () => getBookDetail(activeBook!.book_id, activeBook!.edition_id),
-    enabled: Boolean(activeBook?.book_id && activeBook?.edition_id),
-    retry: 1,
-  });
-
-  const activeMeta = {
-    title: activeBookDetail.data?.title ?? activeCatalogMeta?.title ?? activeBook?.book_id ?? '',
-    author:
-      activeBookDetail.data?.publisher_name ??
-      activeCatalogMeta?.publisher_name ??
-      activeBookDetail.data?.edition_label ??
-      activeCatalogMeta?.edition_label ??
-      '',
-    lang: (activeBookDetail.data?.language ?? activeCatalogMeta?.language ?? 'ur') as
-      | 'ar'
-      | 'ur'
-      | 'en',
-    excerpt: activeCatalogMeta?.excerpt ?? '',
-    vol: 1,
-    page: 1,
-  };
-
-  const activeAttestation = evaluateAmd02PrintVerification({
-    manifestSignatureVerified,
-    catalogIsPrintVerified: Boolean(activeBook?.is_print_verified),
-    bookMetaIsPrintVerified: Boolean(activeBookDetail.data?.is_print_verified),
-    catalogBookId: activeBook?.book_id,
-    catalogEditionId: activeBook?.edition_id,
-    bookMetaBookId: activeBookDetail.data?.book_id ?? null,
-    bookMetaEditionId: activeBookDetail.data?.edition_id ?? null,
-    editionLabel: activeBookDetail.data?.edition_label ?? null,
-    publisherId: activeBookDetail.data?.publisher_id ?? null,
-    sourceHash: activeBookDetail.data?.source_hash ?? null,
-  });
-
-  const activeVerified = activeAttestation.verified;
   const activeReaderHref = activeBook
-    ? buildBookDeepLink(
-        activeBook.book_id,
-        activeMeta.vol,
-        activeMeta.page,
-        activeBook.edition_id,
-      )
+    ? buildBookDeepLink(activeBook.book_id, 1, 1, activeBook.edition_id)
     : '/';
 
   const copyHawala = async () => {
-    const title = activeMeta.title;
-    const authorPart = activeMeta.author ? ` (${activeMeta.author})` : '';
-    const citation = `${activeMeta.excerpt} — ${title}${authorPart} ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
+    if (!activeBook) return;
+    const publisherPart = activeBook.publisher_name
+      ? ` (${activeBook.publisher_name})`
+      : activeBook.edition_label
+        ? ` (${activeBook.edition_label})`
+        : '';
+    const citation = `${activeBook.excerpt} — ${activeBook.title}${publisherPart} ج 1 ص 1`;
     try {
       await navigator.clipboard.writeText(citation);
     } catch {
@@ -169,6 +146,12 @@ export default function HomePage() {
           ? uiStrings.accountButtonDeleted
           : uiStrings.accountButtonGuest;
 
+  const langOptions: Array<{ id: LibraryLanguageFilter; label: string }> = [
+    { id: 'all', label: 'سب زبانیں' },
+    { id: 'ur', label: 'اردو' },
+    { id: 'ar', label: 'عربی' },
+  ];
+
   return (
     <div style={{ height: '100vh', overflowY: 'auto', backgroundColor: 'var(--mk-bg)' }}>
       <AppShellHeader
@@ -177,136 +160,369 @@ export default function HomePage() {
         accountStatus={accountState.status}
         onOpenAccount={() => setAccountOpen(true)}
       />
-      <main dir="rtl" style={{ maxWidth: 1080, margin: '0 auto', padding: '20px 20px 48px' }}>
-        <section style={{ marginBottom: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-            <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 18, fontWeight: 700 }}>
-              کتب خانہ
-            </h1>
-            {!catalog.isLoading && !catalog.isError && (
-              <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, color: 'var(--mk-text-secondary)' }}>
-                کل کتب: {books.length}
-              </span>
-            )}
-          </div>
 
-          {catalog.isLoading && (
-            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>فہرست لوڈ ہو رہی ہے…</p>
+      <main dir="rtl" className="mk-lib-main">
+        <div className="mk-lib-top">
+          <h1 className="mk-lib-heading">کتب خانہ</h1>
+          {!catalogBooksQuery.isLoading && !catalogBooksQuery.isError && (
+            <div className="mk-lib-stats">
+              <Badge variant="neutral">کل کتب: {allBooks.length}</Badge>
+              <Badge variant="neutral">اردو: {urduCount}</Badge>
+              <Badge variant="neutral">عربی: {arabicCount}</Badge>
+            </div>
           )}
-          {catalog.isError && (
-            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13, color: '#ef5350' }}>
-              فہرست لوڈ نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔
-            </p>
-          )}
-          {!catalog.isLoading && !catalog.isError && books.length === 0 && (
-            <p style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 13 }}>کوئی کتاب نہیں ملی۔</p>
-          )}
+        </div>
 
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-            {books.map((b) => {
-              const meta =
-                metadataByKey.get(`${b.book_id}::${b.edition_id}`) ?? metadataByKey.get(b.book_id);
-              const selected = b.book_id === activeBook?.book_id;
-              const verified = selected && activeVerified;
-              const bookHref = buildBookDeepLink(b.book_id, 1, 1, b.edition_id);
-              const displayLang = meta?.language ?? 'ur';
+        <div className="mk-lib-toolbar" role="region" aria-label="فہرست کے فلٹرز">
+          <div className="mk-lib-filters">
+            {langOptions.map((opt) => {
+              const active = filters.language === opt.id;
               return (
-                <li
-                  key={b.book_id}
-                  onClick={() => setSelectedId(b.book_id)}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 8,
-                    backgroundColor: 'var(--mk-surface)',
-                    outline: selected ? '2px solid var(--mk-accent)' : 'none',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                  }}
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setFilters((prev) => ({ ...prev, language: opt.id }))
+                  }
+                  className={`mk-lib-chip mk-focusable${active ? ' mk-lib-chip--active' : ''}`}
                 >
-                  <span style={{ fontFamily: displayLang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
-                    {meta?.title ?? b.book_id}
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>
-                    <span>{formatBookTypeLabel(b.book_format)}</span>
-                    <span>{verified ? 'موافق للمطبوع' : 'ترقيم رقمي'}</span>
-                    <Link
-                      href={bookHref}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: 6,
-                        backgroundColor: 'var(--mk-footnote-bg)',
-                        color: 'var(--mk-accent)',
-                        textDecoration: 'none',
-                        fontWeight: 600,
-                      }}
-                    >
-                      مطالعہ
-                    </Link>
-                  </span>
-                </li>
+                  {opt.label}
+                </button>
               );
             })}
-          </ul>
-        </section>
 
-        <section style={{ padding: 20, backgroundColor: 'var(--mk-surface)', borderRadius: 10 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <div>
-              <strong style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 20, display: 'block' }}>
-                {activeBookDetail.data?.title ?? activeMeta.title}
-              </strong>
-              <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, opacity: 0.8 }}>
-                {activeMeta.author} · {activeAttestation.badgeLabelUr}
-              </span>
-            </div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <Link
-                href={activeReaderHref}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  backgroundColor: 'var(--mk-accent)',
-                  color: 'var(--mk-on-accent)',
-                  textDecoration: 'none',
-                  fontFamily: 'var(--mk-font-arabic-ui)',
-                  fontSize: 12,
-                }}
-              >
-                <BookOpen size={14} />
-                <span>مطالعہ کھولیں</span>
-              </Link>
-              <button
-                type="button"
-                onClick={copyHawala}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  border: '1px solid var(--mk-accent)',
-                  backgroundColor: 'var(--mk-footnote-bg)',
-                  cursor: 'pointer',
-                  fontFamily: 'var(--mk-font-arabic-ui)',
-                  fontSize: 12,
-                }}
-              >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
-              </button>
-            </div>
+            <select
+              aria-label="کتاب کی نوعیت"
+              value={filters.format}
+              onChange={(e) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  format: e.target.value as LibraryFilterState['format'],
+                }))
+              }
+              className="mk-shell-select"
+            >
+              <option value="all">تمام صورتیں</option>
+              <option value="hybrid_pdf_unicode">متن + PDF</option>
+              <option value="unicode">متن</option>
+              <option value="pdf_only">صرف PDF</option>
+              <option value="pdf_with_toc_index">PDF + فہرست</option>
+            </select>
+
+            <button
+              type="button"
+              aria-pressed={filters.verifiedOnly}
+              onClick={() =>
+                setFilters((prev) => ({
+                  ...prev,
+                  verifiedOnly: !prev.verifiedOnly,
+                }))
+              }
+              className={`mk-lib-chip mk-focusable${filters.verifiedOnly ? ' mk-lib-chip--active' : ''}`}
+            >
+              <ShieldCheck size={13} aria-hidden="true" />
+              <span>صرف موافق للمطبوع</span>
+            </button>
           </div>
-          <p style={{ fontFamily: activeMeta.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 22, lineHeight: activeMeta.lang === 'ur' ? 2.1 : 1.8 }}>
-            {activeMeta.excerpt}
-          </p>
-        </section>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <IconButton
+              ariaLabel="کارڈ منظر"
+              tooltip="کارڈ منظر"
+              active={viewMode === 'grid'}
+              size="sm"
+              onClick={() => handleChangeViewMode('grid')}
+            >
+              <LayoutGrid size={16} />
+            </IconButton>
+            <IconButton
+              ariaLabel="جدول منظر"
+              tooltip="جدول منظر"
+              active={viewMode === 'table'}
+              size="sm"
+              onClick={() => handleChangeViewMode('table')}
+            >
+              <List size={16} />
+            </IconButton>
+          </div>
+        </div>
+
+        {catalogBooksQuery.isLoading && (
+          <div className="mk-lib-grid" aria-label="فہرست لوڈ ہو رہی ہے">
+            {[1, 2, 3].map((i) => (
+              <SurfaceCard key={i} variant="elevated" className="mk-book-card">
+                <div style={{ display: 'grid', gap: 10 }}>
+                  <div className="mk-skeleton" style={{ height: 26, width: '78%' }} />
+                  <div className="mk-skeleton" style={{ height: 14, width: '50%' }} />
+                  <div className="mk-skeleton" style={{ height: 42, width: '100%' }} />
+                </div>
+                <div className="mk-skeleton" style={{ height: 32, width: '40%' }} />
+              </SurfaceCard>
+            ))}
+          </div>
+        )}
+
+        {catalogBooksQuery.isError && (
+          <SurfaceCard variant="flat" style={{ padding: 24, display: 'grid', gap: 12 }}>
+            <p style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 14, color: 'var(--mk-danger)' }}>
+              فہرست لوڈ نہ ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔
+            </p>
+            <div>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                onClick={() => void catalogBooksQuery.refetch()}
+              >
+                دوبارہ کوشش کریں
+              </AppButton>
+            </div>
+          </SurfaceCard>
+        )}
+
+        {!catalogBooksQuery.isLoading &&
+          !catalogBooksQuery.isError &&
+          filteredBooks.length === 0 && (
+            <SurfaceCard variant="flat" style={{ padding: 24, display: 'grid', gap: 10 }}>
+              <p style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 14 }}>
+                منتخب فلٹرز کے مطابق کوئی کتاب دستیاب نہیں ہے۔
+              </p>
+              <div>
+                <AppButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setFilters(DEFAULT_LIBRARY_FILTERS)}
+                >
+                  تمام فلٹرز صاف کریں
+                </AppButton>
+              </div>
+            </SurfaceCard>
+          )}
+
+        {!catalogBooksQuery.isLoading &&
+          !catalogBooksQuery.isError &&
+          filteredBooks.length > 0 &&
+          viewMode === 'grid' && (
+            <div className="mk-lib-grid">
+              {filteredBooks.map((book) => {
+                const key = `${book.book_id}::${book.edition_id}`;
+                const selected = activeBook
+                  ? key === `${activeBook.book_id}::${activeBook.edition_id}`
+                  : false;
+                const isUrdu = book.language === 'ur';
+                const href = buildBookDeepLink(
+                  book.book_id,
+                  1,
+                  1,
+                  book.edition_id,
+                );
+                return (
+                  <SurfaceCard
+                    key={key}
+                    variant="elevated"
+                    interactive
+                    selected={selected}
+                    className="mk-book-card"
+                    onClick={() => setSelectedKey(key)}
+                  >
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        <Badge variant="neutral">
+                          {formatLanguageLabelUr(book.language)}
+                        </Badge>
+                        <Badge variant="neutral">
+                          {formatBookTypeLabel(book.book_format)}
+                        </Badge>
+                        <Badge variant="digital">ترقيم رقمي</Badge>
+                      </div>
+
+                      <h2
+                        className={`mk-book-card__title ${
+                          isUrdu
+                            ? 'mk-book-card__title--ur'
+                            : 'mk-book-card__title--ar'
+                        }`}
+                      >
+                        {book.title}
+                      </h2>
+
+                      <div className="mk-book-card__meta">
+                        {book.publisher_name ?? book.edition_label ?? ''}
+                        {book.page_count != null
+                          ? `${book.publisher_name || book.edition_label ? ' · ' : ''}${book.page_count} صفحات`
+                          : ''}
+                      </div>
+
+                      {book.excerpt && (
+                        <p
+                          className={`mk-book-card__excerpt ${
+                            isUrdu
+                              ? 'mk-book-card__excerpt--ur'
+                              : 'mk-book-card__excerpt--ar'
+                          }`}
+                        >
+                          {book.excerpt}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="mk-book-card__footer">
+                      <span className="mk-book-card__meta">
+                        جلد {book.volume_count}
+                      </span>
+                      <Link
+                        href={href}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mk-btn mk-btn--primary mk-btn--sm"
+                      >
+                        <BookOpen size={14} />
+                        <span>مطالعہ</span>
+                      </Link>
+                    </div>
+                  </SurfaceCard>
+                );
+              })}
+            </div>
+          )}
+
+        {!catalogBooksQuery.isLoading &&
+          !catalogBooksQuery.isError &&
+          filteredBooks.length > 0 &&
+          viewMode === 'table' && (
+            <div className="mk-lib-table-wrap">
+              <table className="mk-lib-table">
+                <thead>
+                  <tr>
+                    <th>کتاب</th>
+                    <th>زبان</th>
+                    <th>صورت</th>
+                    <th>تعدادِ صفحات</th>
+                    <th>ترقیم</th>
+                    <th>کارروائی</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredBooks.map((book) => {
+                    const key = `${book.book_id}::${book.edition_id}`;
+                    const selected = activeBook
+                      ? key === `${activeBook.book_id}::${activeBook.edition_id}`
+                      : false;
+                    const isUrdu = book.language === 'ur';
+                    const href = buildBookDeepLink(
+                      book.book_id,
+                      1,
+                      1,
+                      book.edition_id,
+                    );
+                    return (
+                      <tr
+                        key={key}
+                        className={`mk-lib-row${selected ? ' mk-lib-row--selected' : ''}`}
+                        onClick={() => setSelectedKey(key)}
+                      >
+                        <td
+                          style={{
+                            fontFamily: isUrdu
+                              ? 'var(--mk-font-urdu)'
+                              : 'var(--mk-font-arabic-reading)',
+                            fontSize: 17,
+                            lineHeight: isUrdu ? 2 : 1.75,
+                          }}
+                        >
+                          {book.title}
+                        </td>
+                        <td>
+                          <Badge variant="neutral">
+                            {formatLanguageLabelUr(book.language)}
+                          </Badge>
+                        </td>
+                        <td>{formatBookTypeLabel(book.book_format)}</td>
+                        <td>{book.page_count ?? '—'}</td>
+                        <td>
+                          <Badge variant="digital">ترقيم رقمي</Badge>
+                        </td>
+                        <td>
+                          <Link
+                            href={href}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mk-btn mk-btn--primary mk-btn--sm"
+                          >
+                            مطالعہ
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+        {activeBook && (
+          <SurfaceCard variant="paper" className="mk-lib-preview">
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'grid', gap: 4 }}>
+                <strong
+                  style={{
+                    fontFamily:
+                      activeBook.language === 'ur'
+                        ? 'var(--mk-font-urdu)'
+                        : 'var(--mk-font-arabic-reading)',
+                    fontSize: 21,
+                    lineHeight: activeBook.language === 'ur' ? 2 : 1.75,
+                  }}
+                >
+                  {activeBook.title}
+                </strong>
+                <span className="mk-book-card__meta">
+                  {activeBook.publisher_name ?? activeBook.edition_label ?? ''}
+                  {activeBook.publisher_name || activeBook.edition_label
+                    ? ' · '
+                    : ''}
+                  ترقيم رقمي
+                  {activeBook.page_count != null
+                    ? ` · ${activeBook.page_count} صفحات`
+                    : ''}
+                </span>
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Link href={activeReaderHref} className="mk-btn mk-btn--primary mk-btn--sm">
+                  <BookOpen size={14} />
+                  <span>مطالعہ کھولیں</span>
+                </Link>
+                <AppButton variant="secondary" size="sm" onClick={copyHawala}>
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
+                </AppButton>
+              </div>
+            </div>
+
+            {activeBook.excerpt && (
+              <p
+                style={{
+                  margin: 0,
+                  fontFamily:
+                    activeBook.language === 'ur'
+                      ? 'var(--mk-font-urdu)'
+                      : 'var(--mk-font-arabic-reading)',
+                  fontSize: 20,
+                  lineHeight: activeBook.language === 'ur' ? 2.1 : 1.85,
+                }}
+              >
+                {activeBook.excerpt}
+              </p>
+            )}
+          </SurfaceCard>
+        )}
       </main>
 
       <WebAccountSyncPanel
