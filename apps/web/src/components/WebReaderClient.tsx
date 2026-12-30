@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowRight,
   BookOpen,
   Check,
   ChevronLeft,
@@ -14,9 +13,9 @@ import {
   FileText,
   Link2,
   List,
-  Search,
   ShieldCheck,
 } from 'lucide-react';
+import { AppShellHeader } from './AppShellHeader';
 import {
   WEB_API_BASE_URL,
   getBookDetail,
@@ -25,7 +24,6 @@ import {
 } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
 import {
-  WEB_THEMES,
   buildBookDeepLink,
   formatBookTypeLabel,
   formatWebHawalaCitation,
@@ -269,14 +267,17 @@ export function WebReaderClient({
         color: 'var(--mk-text-primary)',
       }}
     >
+      <AppShellHeader
+        activeNav="reader"
+        theme={theme}
+        onChangeTheme={setTheme}
+      />
+
       <header
         style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
           backgroundColor: 'var(--mk-surface)',
-          borderBottom: '1px solid var(--mk-footnote-bg)',
-          padding: '12px 20px',
+          borderBottom: '1px solid var(--mk-border)',
+          padding: '10px 20px',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
@@ -285,43 +286,6 @@ export function WebReaderClient({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Link
-            href="/"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 10px',
-              borderRadius: 8,
-              backgroundColor: 'var(--mk-footnote-bg)',
-              color: 'var(--mk-text-primary)',
-              textDecoration: 'none',
-              fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 13,
-            }}
-          >
-            <ArrowRight size={15} />
-            <span>کتب خانہ</span>
-          </Link>
-          <Link
-            href="/search"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 10px',
-              borderRadius: 8,
-              backgroundColor: 'var(--mk-footnote-bg)',
-              color: 'var(--mk-accent)',
-              textDecoration: 'none',
-              fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 13,
-              fontWeight: 600,
-            }}
-          >
-            <Search size={14} />
-            <span>تلاش</span>
-          </Link>
           <div>
             <h1
               style={{
@@ -436,27 +400,6 @@ export function WebReaderClient({
               {hideHarakat ? 'اعراب دکھائیں' : 'اعراب چھپائیں'}
             </button>
           )}
-
-          <select
-            aria-label="تھیم"
-            value={theme}
-            onChange={(e) => setTheme(e.target.value as WebThemeName)}
-            style={{
-              padding: '6px 10px',
-              borderRadius: 6,
-              border: '1px solid var(--mk-footnote-bg)',
-              backgroundColor: 'var(--mk-footnote-bg)',
-              color: 'var(--mk-text-primary)',
-              fontFamily: 'var(--mk-font-arabic-ui)',
-              fontSize: 12,
-            }}
-          >
-            {WEB_THEMES.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.labelUr}
-              </option>
-            ))}
-          </select>
 
           <button
             type="button"

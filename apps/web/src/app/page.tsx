@@ -3,16 +3,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Check, Copy, Search, ShieldCheck, User } from 'lucide-react';
+import { BookOpen, Check, Copy, Search } from 'lucide-react';
 import {
-  getApiHealth,
   getBookDetail,
   getCatalogBooks,
   getVerifiedCatalogManifest,
   type WebCatalogBookMetadata,
 } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
-import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
+import { buildBookDeepLink, formatBookTypeLabel, type WebThemeName } from '../lib/reader';
 import { buildWebSearchRouteUrl } from '../lib/webSearch';
 import { WebAuthSyncClient } from '../lib/webAuthSyncClient';
 import {
@@ -26,17 +25,23 @@ import {
   type WebUiLang,
 } from '../lib/webUiStrings';
 import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
+import { AppShellHeader } from '../components/AppShellHeader';
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [theme, setTheme] = useState<WebThemeName>('light');
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
 
   useEffect(() => {
     setUiLang(readStoredWebUiLang());
   }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const handleChangeUiLang = (next: WebUiLang) => {
     setUiLang(next);
@@ -67,12 +72,6 @@ export default function HomePage() {
   }, [accountController]);
 
   const uiStrings = getWebUiStrings(uiLang);
-
-  const health = useQuery({
-    queryKey: ['web-api-health'],
-    queryFn: getApiHealth,
-    retry: 1,
-  });
 
   const catalog = useQuery({
     queryKey: ['web-verified-catalog'],
@@ -190,81 +189,17 @@ export default function HomePage() {
           : uiStrings.accountButtonGuest;
 
   return (
-    <div style={{ height: '100vh', overflowY: 'auto' }}>
-      <main dir="rtl" style={{ maxWidth: 960, margin: '0 auto', padding: '40px 20px' }}>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <BookOpen size={24} color="var(--mk-accent)" />
-            <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 24 }}>مکتبۃ الکبیر</h1>
-          </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <Link
-              href={onlineSearchHref}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 12px',
-                borderRadius: 8,
-                backgroundColor: 'var(--mk-accent)',
-                color: '#FFFFFF',
-                textDecoration: 'none',
-                fontFamily: 'var(--mk-font-arabic-ui)',
-                fontSize: 13,
-                fontWeight: 600,
-              }}
-            >
-              <Search size={15} />
-              <span>آن لائن تلاش</span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => setAccountOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 12px',
-                borderRadius: 8,
-                border:
-                  accountState.status === 'revoked'
-                    ? '1px solid #c62828'
-                    : '1px solid var(--mk-accent)',
-                backgroundColor:
-                  accountState.status === 'signed_in'
-                    ? 'var(--mk-accent)'
-                    : 'var(--mk-footnote-bg)',
-                color:
-                  accountState.status === 'signed_in'
-                    ? '#FFFFFF'
-                    : accountState.status === 'revoked'
-                      ? '#c62828'
-                      : 'var(--mk-text-primary)',
-                cursor: 'pointer',
-                fontFamily: uiStrings.uiFont,
-                fontSize: 13,
-              }}
-            >
-              <User size={15} />
-              <span>{accountButtonLabel}</span>
-            </button>
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '6px 12px',
-                borderRadius: 8,
-                backgroundColor: 'var(--mk-footnote-bg)',
-                fontFamily: 'var(--mk-font-arabic-ui)',
-                fontSize: 13,
-              }}
-            >
-              <ShieldCheck size={16} color="var(--mk-accent)" />
-              <span>{health.isSuccess && health.data.status === 'ok' ? 'آن لائن' : 'آف لائن'}</span>
-            </div>
-          </div>
-        </header>
+    <div style={{ height: '100vh', overflowY: 'auto', backgroundColor: 'var(--mk-bg)' }}>
+      <AppShellHeader
+        activeNav="library"
+        theme={theme}
+        onChangeTheme={setTheme}
+        accountLabel={accountButtonLabel}
+        accountStatus={accountState.status}
+        onOpenAccount={() => setAccountOpen(true)}
+        initialSearchQuery={query}
+      />
+      <main dir="rtl" style={{ maxWidth: 1080, margin: '0 auto', padding: '24px 20px 48px' }}>
 
         <section style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--mk-surface)' }}>
