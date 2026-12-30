@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89` & `MKB-86`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89`, `MKB-86` & `MKB-90`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -205,7 +205,7 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
 
 #### 6.4.5 Per-ABI Binary-Size & Bundle-Budget Specification
 - **Android Per-ABI Procedure (`bundletool`):**
-  ```bash
+  ```
   cd apps/mobile
   flutter build appbundle --release
   bundletool build-apks \
@@ -256,3 +256,15 @@ All `v1.0` release candidates MUST pass both accessibility gates below on physic
 ### 8.3 Rights Attribution & 72-Hour Takedown Readiness Sign-Off
 - `[ ]` **Public Copyright Attribution & Contact Channel:** Verified work/edition attribution in catalog/book screens and confirmed live rights-holder contact channel and public takedown notice page.
 - `[ ]` **72-Hour Takedown Runbook Drill:** Verified end-to-end operational readiness for intake (`T+0h`), acknowledgement (`<= 24h`), temporary suspension (`RESTRICTED`, `policy_version + 1`, `is_hidden = 1`, manifest re-sign, public search removal, and `micro-1`/CDN/R2 purge within `<= 72h`), HTTP probe verification (`404`/`403`/`410`/`451` + catalog/manifest/search/Web absence), all five UTC purge/verification timestamps (`manifest_resigned_at_utc`, `micro1_removed_at_utc`, `mirror_deleted_at_utc`, `cdn_purge_requested_at_utc`, `public_block_verified_at_utc`), emergency edge-block fallback (Caddy / Cloudflare WAF URL-deny rule if purge lags or fails), distinction from final legal determination (`REVOKED` / reinstatement), external WORM audit export, user-annotation preservation, and honest offline-copy non-deletion boundary (`docs/03_deployment_and_ops_runbook.md` §8.5).
+
+---
+
+## 9. Account-Free Local SAF Backup/Restore & Local Data Reset QA Gate (`MKB-90`)
+
+> **Pre-Release Verification (`docs/12_local_backup_restore_and_data_reset.md`, `F-120A`, `F-120B`):** Must pass on physical Android (`API 24+` and `API 33+`) and Desktop builds in **Airplane Mode / Guest Mode** before `v1.0` release.
+
+- `[ ]` **Zero Storage Permissions & Android SAF Compliance:** Verified zero `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, or `MANAGE_EXTERNAL_STORAGE` prompts on launch or during backup/restore; verified `ACTION_CREATE_DOCUMENT` and `ACTION_OPEN_DOCUMENT` work across device local storage and an external document provider, with clean cancellation cleanup.
+- `[ ]` **Three Backup Format Contracts:** Verified `.json` (envelope, `backup_schema_version`, `table_counts`, `sha256_payload`, all 10 `004_user_data.sql` tables), `.md` (human-readable export + explicit rejection on full relational restore), and `.db` (self-contained single-file SQLite snapshot with `PRAGMA integrity_check; = ok` and zero `-wal`/`-shm` dependency) plus explicit unencrypted-export warning shown before write.
+- `[ ]` **Corrupt / Unsupported Rejection & Atomic Rollback:** Verified fail-closed rejection of truncated, checksum-mismatched, FK-broken, `.md`, and newer unsupported `schema_version` files with live `user_data_*.db` untouched; verified injected mid-swap fault rolls back cleanly from `user_data_*.db.pre_restore.bak` and passes `PRAGMA quick_check;`.
+- `[ ]` **JSON Merge Conflict Preservation:** Verified JSON Merge Mode skips identical rows idempotently and preserves conflicting `notes` / `research_workspaces` edits via `conflict_of_id` without silent overwrite.
+- `[ ]` **4-Category Local Data Reset Isolation & Non-Deletion Boundary:** Verified each of the 4 controls (User-Created Data, Downloaded Books, Search Indexes & Caches, App Preferences) clears strictly its scoped target, passes post-reset verification, aborts cleanly on cancel, and leaves previously exported SAF backup files (and any remote cloud copies) completely untouched.
