@@ -230,7 +230,85 @@
             "null"
           ],
           "minLength": 1,
-          "description": "Optional reference to permission dossier, license record, or review ticket."
+          "description": "Reference to an immutable evidence_artifacts.evidence_ref (LEGAL_MEMO, PUBLISHER_GRANT, or LICENSE_SNAPSHOT) backed by external WORM storage (MKB-84)."
+        },
+        "work_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Abstract work identifier separating underlying text status from edition apparatus clearance (MKB-84)."
+        },
+        "underlying_text_status": {
+          "type": "string",
+          "enum": [
+            "PUBLIC_DOMAIN_CLASSICAL",
+            "COPYRIGHTED_MODERN",
+            "UNKNOWN"
+          ],
+          "description": "Underlying work copyright status distinct from modern critical-edition apparatus (MKB-84)."
+        },
+        "rights_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Immutable rights_manifest.rights_id governing this edition and territory (MKB-84)."
+        },
+        "territory_code": {
+          "type": "string",
+          "pattern": "^(GLOBAL|[A-Z]{2})$",
+          "description": "Registered jurisdictions.territory_code; exact territory overrides GLOBAL and invalid codes fail closed without GLOBAL fallback (MKB-84)."
+        },
+        "policy_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonic rights_manifest.policy_version (+1 per update, audited in rights_audit_log) (MKB-84)."
+        },
+        "distribution_clearance": {
+          "type": "string",
+          "enum": [
+            "CLEARED",
+            "RESTRICTED",
+            "UNKNOWN",
+            "EXPIRED",
+            "REVOKED"
+          ],
+          "description": "Versioned rights_manifest.distribution_clearance state (MKB-84)."
+        },
+        "rights_tier": {
+          "type": "string",
+          "enum": [
+            "TIER_1_PUBLIC_DOMAIN_VERIFIED_EDITION",
+            "TIER_2_OPEN_LICENSED",
+            "TIER_3_PUBLISHER_PERMITTED",
+            "RESTRICTED_EXCLUDED",
+            "UNVERIFIED_HOLD"
+          ]
+        },
+        "critical_edition_apparatus_cleared": {
+          "type": "boolean",
+          "description": "Must be true before distribution_clearance may be CLEARED for editions with modern tahqiq/footnotes/typesetting (MKB-84)."
+        },
+        "overdue_review_policy": {
+          "type": "string",
+          "enum": [
+            "BLOCK_DISTRIBUTION",
+            "WARN_ONLY"
+          ]
+        },
+        "is_rights_eligible": {
+          "type": "boolean",
+          "description": "Gate A output from distribution_gate.sql (strictly separated from artifact readiness) (MKB-84)."
+        },
+        "is_artifact_ready": {
+          "type": "boolean",
+          "description": "Gate B output from distribution_gate.sql verifying content_artifacts digest, byte_size, storage_ref, and VERIFIED state (MKB-84)."
+        },
+        "is_distributable": {
+          "type": "boolean",
+          "description": "Final fail-closed distribution gate output (is_rights_eligible AND is_artifact_ready) (MKB-84)."
         }
       }
     },

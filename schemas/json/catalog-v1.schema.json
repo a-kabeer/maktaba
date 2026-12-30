@@ -169,7 +169,8 @@
               "authorized_partner",
               "open_license",
               "restricted_hidden"
-            ]
+            ],
+            "description": "Legacy flat catalog rights projection derived from fail-closed rights_manifest and distribution_gate.sql evaluation (MKB-84)."
           },
           "is_hidden": {
             "type": "boolean",
@@ -209,6 +210,20 @@
                 "type": "string",
                 "minLength": 64,
                 "maxLength": 64
+              },
+              "artifact_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Immutable content_artifacts.artifact_id verified prior to distribution (MKB-84)."
+              },
+              "verification_state": {
+                "enum": [
+                  "VERIFIED",
+                  "PENDING",
+                  "FAILED",
+                  "REVOKED"
+                ],
+                "description": "Content-artifact verification state from content_artifacts; only VERIFIED satisfies is_artifact_ready (MKB-84)."
               }
             }
           },
@@ -361,6 +376,119 @@
                   ],
                   "format": "date-time"
                 }
+              }
+            }
+          },
+          "work_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Abstract intellectual work identifier separating works from editions (MKB-84)."
+          },
+          "underlying_text_status": {
+            "enum": [
+              "PUBLIC_DOMAIN_CLASSICAL",
+              "COPYRIGHTED_MODERN",
+              "UNKNOWN"
+            ],
+            "default": "UNKNOWN",
+            "description": "Copyright status of the abstract underlying work, evaluated separately from modern edition apparatus (MKB-84)."
+          },
+          "rights_governance": {
+            "type": "object",
+            "description": "Authoritative jurisdictional/edition rights & distribution-gate evaluation summary (MKB-84).",
+            "additionalProperties": false,
+            "properties": {
+              "rights_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "territory_code": {
+                "type": "string",
+                "minLength": 2
+              },
+              "policy_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "distribution_clearance": {
+                "enum": [
+                  "CLEARED",
+                  "RESTRICTED",
+                  "UNKNOWN",
+                  "EXPIRED",
+                  "REVOKED"
+                ]
+              },
+              "rights_tier": {
+                "enum": [
+                  "TIER_1_PUBLIC_DOMAIN_VERIFIED_EDITION",
+                  "TIER_2_OPEN_LICENSED",
+                  "TIER_3_PUBLISHER_PERMITTED",
+                  "RESTRICTED_EXCLUDED",
+                  "UNVERIFIED_HOLD"
+                ]
+              },
+              "license_basis": {
+                "enum": [
+                  "PUBLIC_DOMAIN_EDITION",
+                  "CC_BY_4_0",
+                  "CC_BY_SA_4_0",
+                  "CC0_1_0",
+                  "WRITTEN_PUBLISHER_GRANT",
+                  "OPEN_SCHOLARLY_LICENSE",
+                  "ALL_RIGHTS_RESERVED",
+                  "UNKNOWN"
+                ]
+              },
+              "critical_edition_apparatus_cleared": {
+                "type": "boolean"
+              },
+              "supporting_evidence_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effective_from_utc": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expires_at_utc": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "review_due_utc": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "overdue_review_policy": {
+                "enum": [
+                  "BLOCK_DISTRIBUTION",
+                  "WARN_ONLY"
+                ]
+              },
+              "is_rights_eligible": {
+                "type": "boolean"
+              },
+              "rights_decision_reason": {
+                "type": "string"
+              },
+              "is_artifact_ready": {
+                "type": "boolean"
+              },
+              "artifact_readiness_reason": {
+                "type": "string"
+              },
+              "is_distributable": {
+                "type": "boolean"
+              },
+              "decision_reason": {
+                "type": "string"
               }
             }
           }
