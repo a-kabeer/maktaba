@@ -25,3 +25,16 @@
 - All API errors conform to `ErrorResponse` (`{ code, message, details? }`) in `docs/openapi.yaml`.
 - Never leak stack traces, internal SQL errors, or secret values in HTTP responses.
 - Client apps must translate HTTP errors into plain, user-friendly Urdu messages (e.g., `فہرست لوڈ نہ ہو سکی۔`).
+
+## 4. Reconciled Manifest Contract, Compatibility & Versioning (`MKB-85`)
+- **Single Reconciled Contract:** `docs/openapi.yaml` (`CatalogManifestEnvelope`, `SignatureEnvelope`, `CatalogManifestPayload`, `DbArtifact`, `PdfArtifact`) and `schemas/json/catalog-v1.schema.json` (`CatalogV1` + `$defs`) define one reconciled `v1` manifest contract.
+- **Canonical Field Mapping (Backward-Compatible `v1`):**
+  - **Payload Version Fields:** `schema_version` (`const: 1`, wire format version) + `manifest_version` (`integer >= 1`, monotonically increasing anti-rollback version; must match `SignatureEnvelope.manifest_version`).
+  - **`DbArtifact` Canonical Fields vs. Legacy OpenAPI Aliases:** `object_key` (legacy alias: `url`), `zst_sha256` (legacy alias: `sha256_zst`), `db_sha256` (legacy alias: `sha256_raw`), `compressed_bytes`, `uncompressed_bytes`, plus optional `artifact_id` and `verification_state`.
+  - **`PdfArtifact` Canonical Fields vs. Legacy OpenAPI Aliases:** `object_key` (legacy alias: `url`), `bytes` (legacy alias: `size_bytes`), `pdf_sha256` (legacy alias: `sha256_raw`), `page_count`.
+  - **`SignatureEnvelope`:** Requires `key_id`, `algorithm` (`Ed25519`), `manifest_version`, `published_at_unix`, `expires_at_unix`, `payload_sha256`, `signature_b64`, and supports additive `revoked_key_ids` (array of revoked `key_id` strings; defaults to empty list when omitted).
+- **Compatibility & Versioning Rules:**
+  - **Non-Breaking `v1` Additions:** Adding optional properties (`schema_version`, `revoked_key_ids`, or canonical artifact field names alongside legacy OpenAPI aliases) is backward-compatible within `v1`. Existing Go API responses and `v1` clients remain conformant during transition; clients should prefer canonical fields when present and fall back to legacy aliases if absent.
+  - **Immutability Under RFC 8785 JCS:** Because `SignatureEnvelope.payload_sha256` commits to the RFC 8785 JCS canonical bytes of `manifest`, the API server and proxies MUST serve the offline-signed manifest payload verbatim without injecting, renaming, or reformatting fields in flight.
+  - **Breaking Changes Require `v2`:** Removing legacy aliases (`url`, `sha256_zst`, `sha256_raw`, `size_bytes`), changing required `v1` fields, or altering the JCS/Ed25519 signing input requires a major bump (`schema_version: 2`, `schemas/json/catalog-v2.schema.json`, `/api/v2/catalog/manifest`).
+- **Verification Failure Behavior:** Clients validate `GET /api/v1/catalog/manifest` fail-closed per `docs/05_ci_cd_and_release_signing.md` §2.2–§2.3 (bundled Ed25519 on Android API 24+, `key_id` trust lookup, `revoked_key_ids` rejection, expiry, and anti-rollback `manifest_version` checks).
