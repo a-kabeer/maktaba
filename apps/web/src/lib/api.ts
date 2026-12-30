@@ -265,3 +265,42 @@ export async function getCatalog(): Promise<WebCatalog> {
   const data = await res.json();
   return WebCatalogSchema.parse(data);
 }
+
+export const WebCatalogBookMetadataSchema = z.object({
+  book_id: z.string(),
+  edition_id: z.string(),
+  version: z.number(),
+  title: z.string(),
+  language: z.enum(['ar', 'ur', 'en']),
+  rtl_script: z.string(),
+  book_format: z.enum(['unicode', 'pdf_only', 'hybrid_pdf_unicode', 'pdf_with_toc_index']),
+  is_print_verified: z.boolean(),
+  edition_label: z.string().nullable(),
+  publisher_id: z.string().nullable(),
+  publisher_name: z.string().nullable(),
+  rights_status: z.string(),
+  volume_count: z.number(),
+  page_count: z.number().nullable(),
+  excerpt: z.string(),
+  db_artifact: WebDbArtifactSchema.nullable(),
+  pdf_artifact: WebPdfArtifactSchema.nullable(),
+});
+
+export type WebCatalogBookMetadata = z.infer<typeof WebCatalogBookMetadataSchema>;
+
+export const WebCatalogBooksResponseSchema = z.object({
+  manifest_version: z.number(),
+  books: z.array(WebCatalogBookMetadataSchema),
+});
+
+export type WebCatalogBooksResponse = z.infer<typeof WebCatalogBooksResponseSchema>;
+
+export async function getCatalogBooks(): Promise<WebCatalogBooksResponse> {
+  const res = await fetch(`${WEB_API_BASE_URL}/api/v1/catalog/books`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(`Catalog books API returned HTTP ${res.status}`);
+  }
+  return WebCatalogBooksResponseSchema.parse(await res.json());
+}

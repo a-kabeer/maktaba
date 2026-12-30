@@ -227,3 +227,35 @@ func TestResolveSQLiteBinaryReportsInvalidOverride(t *testing.T) {
 		t.Fatalf("resolveSQLiteBinary() error = %v, want SQLITE3_BIN resolution error", err)
 	}
 }
+
+func TestBuildCatalogBooksResponseHandlesMissingAndFallbackEntries(t *testing.T) {
+	root := t.TempDir()
+	if _, status, err := buildCatalogBooksResponse(context.Background(), root); err == nil || status != http.StatusNotFound {
+		t.Fatalf("missing manifest = (%d, %v), want (404, err)", status, err)
+	}
+
+	manifestDir := filepath.Join(root, "manifests")
+	if err := os.MkdirAll(manifestDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifest_version":7,"books":[{"book_id":"rich-ur-001","edition_id":"ed-1","version":1,"book_format":"hybrid_pdf_unicode","is_print_verified":true,"db_artifact":null,"pdf_artifact":null}]}`
+	if err := os.WriteFile(filepath.Join(manifestDir, "catalog-v1.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+	if err != nil || status != 0 {
+		t.Fatalf("buildCatalogBooksResponse() = (%d, %v), want (0, nil)", status, err)
+	}
+	if resp.ManifestVersion != 7 || len(resp.Books) != 1 {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	book := resp.Books[0]
+	if book.BookID != "rich-ur-001" || book.Title != "rich-ur-001" || book.BookFormat != "hybrid_pdf_unicode" {
+		t.Fatalf("unexpected fallback book: %+v", book)
+	}
+	// Strictly fail-closed even if manifest flag is true.
+	if book.IsPrintVerified {
+		t.Fatal("buildCatalogBooksResponse() must keep is_print_verified fail-closed (false)")
+	}
+}

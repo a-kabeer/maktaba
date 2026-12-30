@@ -4,7 +4,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Check, Copy, Search, ShieldCheck, User } from 'lucide-react';
-import { getApiHealth, getBookDetail, getVerifiedCatalogManifest } from '../lib/api';
+import {
+  getApiHealth,
+  getBookDetail,
+  getCatalogBooks,
+  getVerifiedCatalogManifest,
+  type WebCatalogBookMetadata,
+} from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 import { buildWebSearchRouteUrl } from '../lib/webSearch';
@@ -21,31 +27,9 @@ import {
 } from '../lib/webUiStrings';
 import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
 
-const BOOK_PREVIEWS: Record<
-  string,
-  { title: string; author: string; lang: 'ar' | 'ur'; excerpt: string; vol: number; page: number }
-> = {
-  'sample-ar-001': {
-    title: 'مختصر الحديث التجريبي',
-    author: 'المؤلف التجريبي',
-    lang: 'ar',
-    vol: 1,
-    page: 3,
-    excerpt: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وله سنة حسنة.',
-  },
-  'sample-ur-002': {
-    title: 'نمونہ اردو شرح و لغت',
-    author: 'مصنف نمونہ',
-    lang: 'ur',
-    vol: 1,
-    page: 12,
-    excerpt: 'گھر میں علم اور کتاب کی روشنی ہر ہفتہ بڑھتی ہے۔',
-  },
-};
-
 export default function HomePage() {
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string>('sample-ur-002');
+  const [selectedId, setSelectedId] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
@@ -96,24 +80,43 @@ export default function HomePage() {
     retry: 1,
   });
 
+  const catalogBooksMeta = useQuery({
+    queryKey: ['web-catalog-books'],
+    queryFn: getCatalogBooks,
+    retry: 1,
+  });
+
+  const metadataByKey = useMemo(() => {
+    const map = new Map<string, WebCatalogBookMetadata>();
+    for (const item of catalogBooksMeta.data?.books ?? []) {
+      map.set(`${item.book_id}::${item.edition_id}`, item);
+      if (!map.has(item.book_id)) {
+        map.set(item.book_id, item);
+      }
+    }
+    return map;
+  }, [catalogBooksMeta.data]);
+
   const catalogBooks = catalog.data?.manifest.books ?? [];
   const manifestSignatureVerified = Boolean(catalog.data?.manifestSignatureVerified);
 
   const books = catalogBooks.filter((b) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    const meta = BOOK_PREVIEWS[b.book_id];
+    const meta = metadataByKey.get(`${b.book_id}::${b.edition_id}`) ?? metadataByKey.get(b.book_id);
     return (
       b.book_id.toLowerCase().includes(q) ||
       (meta?.title.toLowerCase().includes(q) ?? false) ||
-      (meta?.author.toLowerCase().includes(q) ?? false) ||
-      (meta?.lang.toLowerCase().includes(q) ?? false)
+      (meta?.publisher_name?.toLowerCase().includes(q) ?? false) ||
+      (meta?.language.toLowerCase().includes(q) ?? false)
     );
   });
 
   const activeBook = catalogBooks.find((b) => b.book_id === selectedId) ?? books[0];
-  const activeMeta =
-    (activeBook && BOOK_PREVIEWS[activeBook.book_id]) ?? BOOK_PREVIEWS['sample-ur-002'];
+  const activeCatalogMeta = activeBook
+    ? (metadataByKey.get(`${activeBook.book_id}::${activeBook.edition_id}`) ??
+      metadataByKey.get(activeBook.book_id))
+    : undefined;
 
   const activeBookDetail = useQuery({
     queryKey: ['web-book-detail', activeBook?.book_id, activeBook?.edition_id],
@@ -121,6 +124,23 @@ export default function HomePage() {
     enabled: Boolean(activeBook?.book_id && activeBook?.edition_id),
     retry: 1,
   });
+
+  const activeMeta = {
+    title: activeBookDetail.data?.title ?? activeCatalogMeta?.title ?? activeBook?.book_id ?? '',
+    author:
+      activeBookDetail.data?.publisher_name ??
+      activeCatalogMeta?.publisher_name ??
+      activeBookDetail.data?.edition_label ??
+      activeCatalogMeta?.edition_label ??
+      '',
+    lang: (activeBookDetail.data?.language ?? activeCatalogMeta?.language ?? 'ur') as
+      | 'ar'
+      | 'ur'
+      | 'en',
+    excerpt: activeCatalogMeta?.excerpt ?? '',
+    vol: 1,
+    page: 1,
+  };
 
   const activeAttestation = evaluateAmd02PrintVerification({
     manifestSignatureVerified,
@@ -143,13 +163,14 @@ export default function HomePage() {
         activeMeta.page,
         activeBook.edition_id,
       )
-    : buildBookDeepLink('sample-ur-002', 1, 12);
+    : '/';
 
   const onlineSearchHref = buildWebSearchRouteUrl({ query });
 
   const copyHawala = async () => {
-    const title = activeBookDetail.data?.title ?? activeMeta.title;
-    const citation = `${activeMeta.excerpt} — ${title} (${activeMeta.author}) ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
+    const title = activeMeta.title;
+    const authorPart = activeMeta.author ? ` (${activeMeta.author})` : '';
+    const citation = `${activeMeta.excerpt} — ${title}${authorPart} ج ${activeMeta.vol} ص ${activeMeta.page}${activeVerified ? ' [موافق للمطبوع]' : ''}`;
     try {
       await navigator.clipboard.writeText(citation);
     } catch {
@@ -294,15 +315,12 @@ export default function HomePage() {
 
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
             {books.map((b) => {
-              const meta = BOOK_PREVIEWS[b.book_id];
+              const meta =
+                metadataByKey.get(`${b.book_id}::${b.edition_id}`) ?? metadataByKey.get(b.book_id);
               const selected = b.book_id === activeBook?.book_id;
               const verified = selected && activeVerified;
-              const bookHref = buildBookDeepLink(
-                b.book_id,
-                meta?.vol ?? 1,
-                meta?.page ?? 1,
-                b.edition_id,
-              );
+              const bookHref = buildBookDeepLink(b.book_id, 1, 1, b.edition_id);
+              const displayLang = meta?.language ?? 'ur';
               return (
                 <li
                   key={b.book_id}
@@ -319,7 +337,7 @@ export default function HomePage() {
                     gap: 12,
                   }}
                 >
-                  <span style={{ fontFamily: meta?.lang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
+                  <span style={{ fontFamily: displayLang === 'ur' ? 'var(--mk-font-urdu)' : 'var(--mk-font-arabic-reading)', fontSize: 18 }}>
                     {meta?.title ?? b.book_id}
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12 }}>

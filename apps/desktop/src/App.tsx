@@ -25,8 +25,10 @@ import {
   fetchApiHealth,
   fetchBookDetail,
   fetchBookPassages,
+  fetchCatalogBooks,
   fetchVerifiedCatalogManifest,
   type BookRow,
+  type CatalogBookMetadata,
 } from './lib/api';
 import { evaluateAmd02PrintVerification } from './lib/amd02';
 import { desktopLocalRepo } from './lib/localPersistence';
@@ -68,25 +70,6 @@ interface PassageView {
   printed_page_no?: number | null;
   pdf_page_no?: number | null;
 }
-
-const BOOK_METADATA: Record<string, BookPreview> = {
-  'sample-ar-001': {
-    title: 'مختصر الحديث التجريبي',
-    author: 'المؤلف التجريبي',
-    language: 'ar',
-    excerpt: 'حدثنا عبد الله بن عمر في كتاب العلم والإيمان، وسنة النبي صلى الله عليه وسلم نور.',
-    volumeNo: 1,
-    printedPageNo: 12,
-  },
-  'sample-ur-002': {
-    title: 'اردو علمی مقالات (تجرباتی)',
-    author: 'مصنف تجرباتی',
-    language: 'ur',
-    excerpt: 'گھر میں علم اور ادب کی روشنی ہو تو معاشرہ سنور جاتا ہے۔',
-    volumeNo: 1,
-    printedPageNo: 15,
-  },
-};
 
 function formatHawala(verified: boolean, meta: BookPreview, titleOverride?: string): string {
   const parts = [
@@ -164,23 +147,31 @@ function LibraryPanel() {
       .catch(() => {});
   }, [localRevision]);
 
+  const catalogBooksMeta = useQuery({
+    queryKey: ['catalog-books-metadata'],
+    queryFn: fetchCatalogBooks,
+    retry: 1,
+  });
+
+  const metaByKey = React.useMemo(() => {
+    const map = new Map<string, CatalogBookMetadata>();
+    for (const item of catalogBooksMeta.data?.books ?? []) {
+      map.set(`${item.book_id}::${item.edition_id}`, item);
+      if (!map.has(item.book_id)) map.set(item.book_id, item);
+    }
+    return map;
+  }, [catalogBooksMeta.data]);
+
   const allRows: BookRow[] = (catalog.data?.manifest.books ?? [])
     .filter((b) => !ignoredKeys.has(`${b.book_id}::${b.edition_id}`))
     .map((b) => {
-      const meta = BOOK_METADATA[b.book_id] ?? {
-        title: b.book_id,
-        author: b.edition_id,
-        language: b.book_id.includes('-ur-') ? ('ur' as const) : ('ar' as const),
-        excerpt: '',
-        volumeNo: 1,
-        printedPageNo: 1,
-      };
+      const meta = metaByKey.get(`${b.book_id}::${b.edition_id}`) ?? metaByKey.get(b.book_id);
       return {
         bookId: b.book_id,
         editionId: b.edition_id,
-        title: meta.title,
-        author: meta.author,
-        language: meta.language,
+        title: meta?.title ?? b.book_id,
+        author: meta?.publisher_name ?? meta?.edition_label ?? '',
+        language: meta?.language ?? (b.book_id.includes('-ur-') ? 'ur' : 'ar'),
         bookFormat: b.book_format,
         isPrintVerified: b.is_print_verified,
         // List rows stay fail-closed until book detail provenance is verified in ReaderPanel.
@@ -296,14 +287,20 @@ function ReaderPanel() {
     undefined,
   );
 
-  const meta =
-    (selectedBook && BOOK_METADATA[selectedBook.bookId]) ?? BOOK_METADATA['sample-ar-001'];
+  const meta: BookPreview = {
+    title: selectedBook?.title ?? '',
+    author: selectedBook?.author ?? '',
+    language: selectedBook?.language ?? 'ur',
+    excerpt: '',
+    volumeNo: 1,
+    printedPageNo: 1,
+  };
   const activeBook: BookRow = selectedBook ?? {
-    bookId: 'sample-ar-001',
-    editionId: 'ed-synth-1',
-    title: meta.title,
-    author: meta.author,
-    language: meta.language,
+    bookId: '',
+    editionId: '',
+    title: '',
+    author: '',
+    language: 'ur',
     bookFormat: 'unicode',
     isPrintVerified: false,
     hasProvenance: false,
@@ -312,12 +309,14 @@ function ReaderPanel() {
   const bookData = useQuery({
     queryKey: ['book-detail', activeBook.bookId, activeBook.editionId],
     queryFn: () => fetchBookDetail(activeBook.bookId, activeBook.editionId),
+    enabled: Boolean(activeBook.bookId && activeBook.editionId),
     retry: 1,
   });
 
   const passageData = useQuery({
     queryKey: ['book-passages', activeBook.bookId, activeBook.editionId],
     queryFn: () => fetchBookPassages(activeBook.bookId, activeBook.editionId),
+    enabled: Boolean(activeBook.bookId && activeBook.editionId),
     retry: 1,
   });
 
@@ -557,8 +556,7 @@ function NotesDockPanel() {
   const palette = themeTokens.palettes[theme];
   const activeBookId = selectedBook?.bookId ?? 'sample-ar-001';
   const activeEditionId = selectedBook?.editionId ?? 'ed-synth-1';
-  const activeTitle =
-    selectedBook?.title ?? BOOK_METADATA[activeBookId]?.title ?? activeBookId;
+  const activeTitle = selectedBook?.title ?? activeBookId;
 
   return (
     <NotesPanel
@@ -619,36 +617,38 @@ function WorkspaceShell() {
 
   useEffect(() => {
     if (!bookChooserOpen) return;
-    const cached = queryClient.getQueryData<{ manifest?: { books?: Array<{ book_id: string; edition_id: string; book_format: BookRow['bookFormat']; is_print_verified: boolean }> } }>(['verified-catalog']);
-    if (cached?.manifest?.books?.length) {
+    const cachedMeta = queryClient.getQueryData<{ books?: CatalogBookMetadata[] }>(['catalog-books-metadata']);
+    if (cachedMeta?.books?.length) {
       setChooserBooks(
-        cached.manifest.books.map((b) => {
-          const meta = BOOK_METADATA[b.book_id];
-          return {
-            bookId: b.book_id,
-            editionId: b.edition_id,
-            title: meta?.title ?? b.book_id,
-            author: meta?.author ?? '',
-            language: meta?.language ?? 'ur',
-            bookFormat: b.book_format,
-            isPrintVerified: b.is_print_verified,
-            hasProvenance: b.is_print_verified,
-          };
-        }),
-      );
-    } else {
-      setChooserBooks(
-        Object.entries(BOOK_METADATA).map(([bookId, meta]) => ({
-          bookId,
-          editionId: 'ed-1',
-          title: meta.title,
-          author: meta.author,
-          language: meta.language,
-          bookFormat: 'unicode',
-          isPrintVerified: false,
+        cachedMeta.books.map((b) => ({
+          bookId: b.book_id,
+          editionId: b.edition_id,
+          title: b.title,
+          author: b.publisher_name ?? b.edition_label ?? '',
+          language: b.language,
+          bookFormat: b.book_format,
+          isPrintVerified: b.is_print_verified,
           hasProvenance: false,
         })),
       );
+      return;
+    }
+    const cached = queryClient.getQueryData<{ manifest?: { books?: Array<{ book_id: string; edition_id: string; book_format: BookRow['bookFormat']; is_print_verified: boolean }> } }>(['verified-catalog']);
+    if (cached?.manifest?.books?.length) {
+      setChooserBooks(
+        cached.manifest.books.map((b) => ({
+          bookId: b.book_id,
+          editionId: b.edition_id,
+          title: b.book_id,
+          author: '',
+          language: b.book_id.includes('-ur-') ? 'ur' : 'ar',
+          bookFormat: b.book_format,
+          isPrintVerified: b.is_print_verified,
+          hasProvenance: false,
+        })),
+      );
+    } else {
+      setChooserBooks([]);
     }
   }, [bookChooserOpen]);
 
