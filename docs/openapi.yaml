@@ -95,6 +95,26 @@ components:
         sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$' }
         size_bytes: { type: integer, minimum: 0 }
         page_count: { type: integer, minimum: 1 }
+    PrintParityStatus:
+      type: string
+      enum: [VERIFIED, PARTIAL, NOT_VERIFIED, MISMATCH]
+      description: "4-state print parity status (MKB-83). VERIFIED is bound strictly to FULL_EDITION coverage and a live VERIFIED PARITY_AUDIT_LOG artifact."
+    TextProvenanceLevel:
+      type: string
+      enum: [LEVEL_1_PRINT_VERIFIED_PROOFREAD, LEVEL_2_DIGITIZED_UNICODE, LEVEL_3_MACHINE_OCR]
+      description: "3-level text provenance badge (MKB-83). LEVEL_1_PRINT_VERIFIED_PROOFREAD requires VERIFIED parity + live VERIFIED PARITY_AUDIT_LOG evidence; downgrades to LEVEL_2_DIGITIZED_UNICODE if evidence is revoked."
+    EditionParitySpan:
+      type: object
+      required: [span_id, volume_number, page_start, page_end, span_status]
+      properties:
+        span_id: { type: string, minLength: 1 }
+        volume_number: { type: integer, minimum: 1 }
+        page_start: { type: integer, minimum: 1 }
+        page_end: { type: integer, minimum: 1 }
+        span_status: { type: string, enum: [VERIFIED, NOT_VERIFIED, MISMATCH] }
+        offset_note: { type: [string, "null"], description: "Required non-empty explanation when span_status is MISMATCH." }
+        evidence_ref: { type: [string, "null"], description: "VERIFIED PARITY_AUDIT_LOG reference required when span_status != NOT_VERIFIED." }
+        verified_at_utc: { type: [string, "null"], format: date-time }
     CatalogManifestBook:
       type: object
       required: [book_id, edition_id, version, book_format, is_print_verified, db_artifact, pdf_artifact]
@@ -103,7 +123,18 @@ components:
         edition_id: { type: string }
         version: { type: integer, minimum: 1 }
         book_format: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] }
-        is_print_verified: { type: boolean, description: "Stored claim only; clients must verify detached signature and all AMD-02 provenance before displaying the badge." }
+        is_print_verified: { type: boolean, description: "Legacy binary AMD-02 compatibility projection (true iff effective_print_parity_status == VERIFIED with valid signature and live VERIFIED PARITY_AUDIT_LOG)." }
+        text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        print_parity_evidence_ref: { type: [string, "null"] }
+        print_parity_coverage: { type: string, description: "NONE | FULL_EDITION | FULL_EDITION:<detail> | PARTIAL:<scope> | MISMATCH:<scope>" }
+        print_parity_verified_at_utc: { type: [string, "null"], format: date-time }
+        effective_print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        effective_text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        parity_badge_suppression_reason: { type: [string, "null"] }
+        parity_spans:
+          type: array
+          items: { $ref: "#/components/schemas/EditionParitySpan" }
         db_artifact:
           oneOf:
             - { $ref: "#/components/schemas/DbArtifact" }
@@ -142,7 +173,18 @@ components:
         language: { type: string, enum: [ur, ar, en] }
         rtl_script: { type: string }
         book_format: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] }
-        is_print_verified: { type: boolean, description: "Fail-closed AMD-02 provenance result (all 6 conditions required)." }
+        is_print_verified: { type: boolean, description: "Legacy binary fail-closed AMD-02 compatibility projection (true iff effective_print_parity_status == VERIFIED and all provenance conditions pass)." }
+        text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        print_parity_evidence_ref: { type: [string, "null"] }
+        print_parity_coverage: { type: string }
+        print_parity_verified_at_utc: { type: [string, "null"], format: date-time }
+        effective_print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        effective_text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        parity_badge_suppression_reason: { type: [string, "null"] }
+        parity_spans:
+          type: array
+          items: { $ref: "#/components/schemas/EditionParitySpan" }
         edition_label: { type: [string, "null"] }
         publisher_id: { type: [string, "null"] }
         publisher_name: { type: [string, "null"] }
@@ -192,7 +234,13 @@ components:
       properties:
         book_id: { type: string }
         edition_id: { type: string }
-        is_print_verified: { type: boolean }
+        is_print_verified: { type: boolean, description: "Legacy binary fail-closed AMD-02 compatibility projection (true iff effective_print_parity_status == VERIFIED)." }
+        text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        print_parity_coverage: { type: string }
+        effective_print_parity_status: { $ref: "#/components/schemas/PrintParityStatus" }
+        effective_text_provenance_level: { $ref: "#/components/schemas/TextProvenanceLevel" }
+        parity_badge_suppression_reason: { type: [string, "null"] }
         passages:
           type: array
           items: { $ref: "#/components/schemas/PassageItem" }
@@ -382,7 +430,8 @@ paths:
         - { name: author_id, in: query, schema: { type: string } }
         - { name: century_hijri, in: query, schema: { type: integer } }
         - { name: book_format, in: query, schema: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] } }
-        - { name: is_print_verified_only, in: query, schema: { type: boolean, default: false } }
+        - { name: is_print_verified_only, in: query, deprecated: true, schema: { type: boolean, default: false }, description: "Legacy binary alias for print_parity_status=VERIFIED." }
+        - { name: print_parity_status, in: query, schema: { $ref: "#/components/schemas/PrintParityStatus" }, description: "4-state print parity filter evaluated against runtime effective_print_parity_status (MKB-83)." }
       responses:
         "200":
           description: Catalog listing
@@ -762,7 +811,8 @@ paths:
         - { name: category_id, in: query, schema: { type: string } }
         - { name: author_id, in: query, schema: { type: string } }
         - { name: century_hijri, in: query, schema: { type: integer } }
-        - { name: is_print_verified_only, in: query, schema: { type: boolean, default: false } }
+        - { name: is_print_verified_only, in: query, deprecated: true, schema: { type: boolean, default: false }, description: "Legacy binary alias for print_parity_status=VERIFIED." }
+        - { name: print_parity_status, in: query, schema: { $ref: "#/components/schemas/PrintParityStatus" }, description: "4-state print parity filter evaluated against runtime effective_print_parity_status (MKB-83)." }
         - { name: field_scope, in: query, schema: { type: string, enum: [all, matn_only, footnotes_only], default: all } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
