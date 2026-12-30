@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88` & `MKB-87`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87` & `MKB-85`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -30,6 +30,8 @@ adb install -r build\app\outputs\flutter-apk\app-release.apk
 | 7 | Reader Nastaliq/Naskh FPS & RAM | Run `§6.4.2` harness on 1,500-page Urdu Nastaliq (`Mehr Nastaliq Web`) + 2,000-page Arabic Hadith (`Amiri`) on 3–4 GB RAM Android (API 24+ & 33+): `>= 55 FPS` sustained scroll, `< 180 MB` peak RAM (**`Proposed Engineering Target — Not Yet Benchmarked`**) | `[ ]` |
 | 8 | Flaky-network download harness | Run `§6.4.3` fault-injection harness across 50 book packs with injected disconnects/resets: `>= 99.5%` verified completion (**`Proposed Engineering Target — Not Yet Benchmarked`**), zero corrupted commits, zero orphan `.part`/`.tmp` files | `[ ]` |
 | 9 | P0 Accessibility & 200% RTL scaling | Pass `§7` TalkBack (Android) / VoiceOver (iOS) RTL focus & plain-Urdu semantic audit + 200% system font-scaling check with zero clipped Nastaliq ligatures or overlapping controls | `[ ]` |
+| 10 | Split-API TLS & cleartext block (`MKB-85`) | Verify TLS 1.2+ on Android API 24–28 and TLS 1.3 preferred on API 29+/33+/35; confirm cleartext HTTP is blocked (`usesCleartextTraffic="false"`, `network_security_config.xml`; iOS ATS `NSAllowsArbitraryLoads = false`) | `[ ]` |
+| 11 | Bundled Ed25519 across API 24/29/33/35 (`MKB-85`) | Verify manifest signature acceptance and fail-closed rejection (tampered payload, unknown `key_id`, `revoked_key_ids`, expired envelope, rollback `manifest_version`) via bundled `crates/crypto-jcs` (`ed25519-dalek` over FRB) on API 24, 29, 33, and 35 — zero platform JCA Ed25519 dependency | `[ ]` |
 
 ---
 
@@ -119,13 +121,13 @@ set -a && source infra/prod/.env.prod && set +a
   ```
 - `[ ]` Embed production public key (`prod-2026-01.public.json`) + `kid` in client trust bundles (`apps/mobile`, `apps/desktop`, `apps/web`).
 - `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY_B64` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
-- `[ ]` Verify key rollover (`kid` overlap window) and revocation list (`--revoked-key-id`) fail-closed behavior before `O-07` store submission.
-
+- `[ ]` Verify key rollover (`key_id` / `kid` overlap window) and `SignatureEnvelope.revoked_key_ids` (`--revoked-key-id`) fail-closed rejection (including unknown `key_id`, expired `expires_at_unix`, JCS `payload_sha256` mismatch, and `manifest_version` rollback) per `docs/05_ci_cd_and_release_signing.md` §2.3 before `O-07` store submission.
+- `[ ]` Confirm production API/artifact reverse proxy serves TLS 1.2 minimum with TLS 1.3 preferred, rejects TLS 1.0/1.1, and serves offline-signed `CatalogManifestEnvelope` payloads verbatim without mutating canonical JSON fields.
 ---
 
 ## 6. Unified Benchmark Harness Specification (`MKB-87`)
 
-> **Qualification & Anti-Fabrication Policy:** Every unmeasured numeric performance, memory, or binary-size threshold in this repository is explicitly labelled **`Proposed Engineering Target — Not Yet Benchmarked`**. Existing 2-book synthetic smoke timings (`< 3 ms` cold / `< 0.2 ms` warm on `sample-ar-001`, `sample-ur-002`) are CI smoke checks only and MUST NOT be cited as production corpus benchmarks. No measurement may be fabricated, interpolated from emulator runs, or published without a complete hardware/OS/thermal record (`§6.1`–`§6.2`).
+> **Qualification & Anti-Fabrication Policy:** Every unmeasured numeric performance, memory, or binary-size threshold in this repository is explicitly labelled **`Proposed Engineering Target — Not Yet Benchmarked`**. Existing 2-book synthetic smoke timings (`< 3 ms` cold / `< 0.2 ms` warm on `sample-ar-001`, `sample-ur-002`) are CI smoke checks only and MUST NOT be cited as production corpus benchmarks. No measurement may be fabricated, interpolated from emulator runs, or published without a complete hardware/OS/thermal record (`§6.2`–`§6.3`).
 
 ### 6.1 Benchmark Hardware, OS & Thermal State Profiles
 
@@ -205,13 +207,8 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
   ```bash
   cd apps/mobile
   flutter build appbundle --release
-  bundletool build-apks \
-    --bundle=build/app/outputs/bundle/release/app-release.aab \
-    --output=build/app/outputs/bundle/release/maktaba.apks \
-    --ks=<keystore> --ks-key-alias=<alias>
-  bundletool get-size total \
-    --apks=build/app/outputs/bundle/release/maktaba.apks \
-    --dimensions=ABI
+  bundletool build-apks     --bundle=build/app/outputs/bundle/release/app-release.aab     --output=build/app/outputs/bundle/release/maktaba.apks     --ks=<keystore> --ks-key-alias=<alias>
+  bundletool get-size total     --apks=build/app/outputs/bundle/release/maktaba.apks     --dimensions=ABI
   ```
 - **Required Breakdown:** Report exact **download size** and **on-device install size** for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, itemized by Flutter engine, Rust FRB/Tantivy `.so`, `pdfrx`/PDFium `.so`, `sqlite3`, and the 4 direct-bundled SIL OFL 1.1 fonts (plus any `MKB-96` fallback font delta).
 - **Reconciled Provisional Target (`Proposed Engineering Target — Not Yet Benchmarked`):** **`< 30 MB` provisional target** for the **`arm64-v8a` release ABI split** via `bundletool` (not a final commitment — reconciles earlier `< 25 MB` estimate in `docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md` with `v5.0.1` `< 30 MB`).
