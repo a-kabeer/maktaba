@@ -69,31 +69,47 @@ components:
         signature: { $ref: "#/components/schemas/SignatureEnvelope" }
     SignatureEnvelope:
       type: object
+      description: "Detached/enveloped RFC 8785 JCS + Ed25519 manifest signature metadata (MKB-85). Clients MUST verify fail-closed using bundled Ed25519 (crates/crypto-jcs on Android API 24+): reject unknown key_id, any key_id listed in revoked_key_ids, invalid algorithm, payload_sha256 mismatch, expired envelope, or manifest_version rollback."
       required: [key_id, algorithm, manifest_version, published_at_unix, expires_at_unix, payload_sha256, signature_b64]
       properties:
-        key_id: { type: string }
+        key_id: { type: string, minLength: 1, description: "Signing key identifier (kid) resolved against the client's embedded Ed25519 trust bundle." }
         algorithm: { type: string, const: Ed25519 }
-        manifest_version: { type: integer, minimum: 1 }
-        published_at_unix: { type: integer }
-        expires_at_unix: { type: integer }
-        payload_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
-        signature_b64: { type: string }
+        manifest_version: { type: integer, minimum: 1, description: "Monotonically increasing anti-rollback version; MUST match CatalogManifestPayload.manifest_version." }
+        published_at_unix: { type: integer, description: "UTC Unix epoch seconds when the manifest was signed offline." }
+        expires_at_unix: { type: integer, description: "UTC Unix epoch seconds after which clients MUST reject the manifest (must be > published_at_unix)." }
+        payload_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: "Lowercase hex SHA-256 of the RFC 8785 JCS canonical bytes of CatalogManifestPayload." }
+        signature_b64: { type: string, minLength: 1, description: "Base64-encoded 64-byte Ed25519 signature." }
+        revoked_key_ids:
+          type: array
+          items: { type: string, minLength: 1 }
+          default: []
+          description: "Key IDs (kid) revoked from trust; clients MUST reject any manifest whose key_id appears in revoked_key_ids or the local revocation list (MKB-85)."
     DbArtifact:
       type: object
+      description: "Compressed SQLite book/catalog artifact descriptor reconciled with schemas/json/catalog-v1.schema.json (MKB-85). Legacy OpenAPI fields (url, sha256_zst, sha256_raw) are preserved for v1 backward compatibility alongside canonical catalog-v1 fields (object_key, zst_sha256, db_sha256)."
       required: [url, sha256_zst, sha256_raw, compressed_bytes, uncompressed_bytes]
       properties:
-        url: { type: string }
-        sha256_zst: { type: string, pattern: '^[0-9a-f]{64}$' }
-        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$' }
+        url: { type: string, description: "Legacy v1 OpenAPI alias for object_key (full or relative artifact URL)." }
+        object_key: { type: string, description: "Canonical immutable object key (catalog-v1.schema.json): books/{book_id}/{edition_id}/v{version}/book.db.zst." }
+        sha256_zst: { type: string, pattern: '^[0-9a-f]{64}$', description: "Legacy v1 OpenAPI alias for zst_sha256." }
+        zst_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: "Canonical SHA-256 of compressed .db.zst artifact (catalog-v1.schema.json)." }
+        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$', description: "Legacy v1 OpenAPI alias for db_sha256." }
+        db_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: "Canonical SHA-256 of uncompressed SQLite book.db artifact (catalog-v1.schema.json)." }
         compressed_bytes: { type: integer, minimum: 0 }
         uncompressed_bytes: { type: integer, minimum: 0 }
+        artifact_id: { type: string, minLength: 1, description: "Immutable content_artifacts.artifact_id verified prior to distribution (MKB-84)." }
+        verification_state: { type: string, enum: [VERIFIED, PENDING, FAILED, REVOKED], description: "Artifact verification state; only VERIFIED satisfies distribution readiness (MKB-84)." }
     PdfArtifact:
       type: object
+      description: "Companion PDF artifact descriptor reconciled with schemas/json/catalog-v1.schema.json (MKB-85). Legacy OpenAPI fields (url, sha256_raw, size_bytes) are preserved for v1 backward compatibility alongside canonical catalog-v1 fields (object_key, pdf_sha256, bytes)."
       required: [url, sha256_raw, size_bytes, page_count]
       properties:
-        url: { type: string }
-        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$' }
-        size_bytes: { type: integer, minimum: 0 }
+        url: { type: string, description: "Legacy v1 OpenAPI alias for object_key." }
+        object_key: { type: string, description: "Canonical immutable object key (catalog-v1.schema.json): books/{book_id}/{edition_id}/v{version}/book.pdf." }
+        sha256_raw: { type: string, pattern: '^[0-9a-f]{64}$', description: "Legacy v1 OpenAPI alias for pdf_sha256." }
+        pdf_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: "Canonical SHA-256 of book.pdf artifact (catalog-v1.schema.json)." }
+        size_bytes: { type: integer, minimum: 0, description: "Legacy v1 OpenAPI alias for bytes." }
+        bytes: { type: integer, minimum: 1, description: "Canonical byte size of book.pdf artifact (catalog-v1.schema.json)." }
         page_count: { type: integer, minimum: 1 }
     PrintParityStatus:
       type: string
@@ -145,9 +161,11 @@ components:
             - { type: "null" }
     CatalogManifestPayload:
       type: object
+      description: "Reconciled catalog manifest payload matching schemas/json/catalog-v1.schema.json (MKB-85). Served verbatim as signed offline under RFC 8785 JCS; adding optional v1 fields is non-breaking, while removing legacy aliases or changing signing input requires a v2 major bump."
       required: [manifest_version, catalog_db, books]
       properties:
-        manifest_version: { type: integer, minimum: 1 }
+        schema_version: { type: integer, const: 1, description: "Wire schema version matching schemas/json/catalog-v1.schema.json (const: 1; additive v1 field for backward compatibility)." }
+        manifest_version: { type: integer, minimum: 1, description: "Monotonically increasing anti-rollback version; MUST match SignatureEnvelope.manifest_version." }
         catalog_db: { $ref: "#/components/schemas/DbArtifact" }
         books:
           type: array
