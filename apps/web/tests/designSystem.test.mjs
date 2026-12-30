@@ -22,6 +22,8 @@ test('design_system.css covers all 4 themes with zero external CDNs and zero for
   assert.match(css, /Amiri/);
   assert.match(css, /Noto Sans Arabic/);
   assert.match(css, /Inter/);
+  const onAccentMatches = cssWithoutComments.match(/--mk-on-accent:/g) ?? [];
+  assert.equal(onAccentMatches.length, 4, 'all 4 themes must define --mk-on-accent for WCAG AA contrast');
 });
 
 test('UI primitives enforce ariaLabel on IconButton and expose all Wave 0.2 components', () => {

@@ -273,7 +273,7 @@ export default function HomePage() {
                   padding: '6px 12px',
                   borderRadius: 6,
                   backgroundColor: 'var(--mk-accent)',
-                  color: '#FFFFFF',
+                  color: 'var(--mk-on-accent)',
                   textDecoration: 'none',
                   fontFamily: 'var(--mk-font-arabic-ui)',
                   fontSize: 12,

@@ -33,6 +33,7 @@
   --mk-border-strong: rgba(26, 25, 24, 0.2);
   --mk-accent-soft: rgba(27, 94, 32, 0.1);
   --mk-accent-hover: #144718;
+  --mk-on-accent: #ffffff;
   --mk-danger: #c62828;
   --mk-danger-soft: rgba(198, 40, 40, 0.1);
   --mk-warning: #b45309;
@@ -51,6 +52,7 @@
   --mk-border-strong: rgba(43, 33, 24, 0.26);
   --mk-accent-soft: rgba(109, 76, 65, 0.13);
   --mk-accent-hover: #533830;
+  --mk-on-accent: #ffffff;
   --mk-danger: #b71c1c;
   --mk-danger-soft: rgba(183, 28, 28, 0.12);
   --mk-warning: #9a3412;
@@ -69,6 +71,7 @@
   --mk-border-strong: rgba(236, 238, 242, 0.24);
   --mk-accent-soft: rgba(102, 187, 106, 0.16);
   --mk-accent-hover: #81c784;
+  --mk-on-accent: #121613;
   --mk-danger: #ef5350;
   --mk-danger-soft: rgba(239, 83, 80, 0.16);
   --mk-warning: #fbbf24;
@@ -87,6 +90,7 @@
   --mk-border-strong: rgba(240, 242, 245, 0.28);
   --mk-accent-soft: rgba(129, 199, 132, 0.18);
   --mk-accent-hover: #a5d6a7;
+  --mk-on-accent: #121613;
   --mk-danger: #ef5350;
   --mk-danger-soft: rgba(239, 83, 80, 0.18);
   --mk-warning: #fbbf24;
@@ -160,7 +164,7 @@
 
 .mk-btn--primary {
   background-color: var(--mk-accent);
-  color: #ffffff;
+  color: var(--mk-on-accent);
 }
 
 .mk-btn--primary:hover:not(:disabled) {
@@ -195,7 +199,7 @@
 
 .mk-btn--danger:hover:not(:disabled) {
   background-color: var(--mk-danger);
-  color: #ffffff;
+  color: var(--mk-on-accent);
 }
 
 /* Icon Buttons (aria-label required by component props) */
@@ -556,11 +560,25 @@
 
 @media (max-width: 720px) {
   .mk-shell-inner {
-    padding: 8px 12px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .mk-shell-brand {
+    font-size: 16px;
   }
   .mk-shell-search {
     order: 3;
     flex: 1 1 100%;
     max-width: none;
+    padding: 2px 6px;
+  }
+  .mk-btn,
+  .mk-icon-btn,
+  .mk-shell-select,
+  .mk-shell-search-select {
+    min-height: var(--mk-min-touch-target);
+  }
+  .mk-icon-btn {
+    min-width: var(--mk-min-touch-target);
   }
 }
