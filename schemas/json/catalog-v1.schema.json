@@ -120,7 +120,8 @@
             ]
           },
           "is_print_verified": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Legacy binary AMD-02 compatibility projection (true iff effective_print_parity_status == 'VERIFIED' with valid signature and live VERIFIED PARITY_AUDIT_LOG evidence)."
           },
           "is_dictionary": {
             "type": "boolean",
@@ -239,6 +240,127 @@
               "page_count": {
                 "type": "integer",
                 "minimum": 1
+              }
+            }
+          },
+          "text_provenance_level": {
+            "enum": [
+              "LEVEL_1_PRINT_VERIFIED_PROOFREAD",
+              "LEVEL_2_DIGITIZED_UNICODE",
+              "LEVEL_3_MACHINE_OCR"
+            ],
+            "default": "LEVEL_2_DIGITIZED_UNICODE",
+            "description": "3-level text provenance classification (MKB-83). LEVEL_1_PRINT_VERIFIED_PROOFREAD requires print_parity_status == 'VERIFIED' and live VERIFIED PARITY_AUDIT_LOG evidence."
+          },
+          "print_parity_status": {
+            "enum": [
+              "VERIFIED",
+              "PARTIAL",
+              "NOT_VERIFIED",
+              "MISMATCH"
+            ],
+            "default": "NOT_VERIFIED",
+            "description": "4-state print parity status replacing lossy binary parity (MKB-83)."
+          },
+          "print_parity_evidence_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Immutable reference to a VERIFIED PARITY_AUDIT_LOG evidence artifact; required whenever print_parity_status != 'NOT_VERIFIED'."
+          },
+          "print_parity_coverage": {
+            "type": "string",
+            "default": "NONE",
+            "description": "Coverage grammar bound to print_parity_status: 'NONE' (NOT_VERIFIED), 'FULL_EDITION' or 'FULL_EDITION:<detail>' (VERIFIED), 'PARTIAL:<scope>' (PARTIAL), or 'MISMATCH:<scope>' (MISMATCH)."
+          },
+          "print_parity_verified_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "UTC timestamp (YYYY-MM-DDTHH:MM:SSZ) of parity verification; required whenever print_parity_status != 'NOT_VERIFIED'."
+          },
+          "effective_print_parity_status": {
+            "enum": [
+              "VERIFIED",
+              "PARTIAL",
+              "NOT_VERIFIED",
+              "MISMATCH"
+            ],
+            "description": "Runtime fail-closed parity status after validating live PARITY_AUDIT_LOG evidence state (downgrades to 'NOT_VERIFIED' whenever evidence is missing, wrong type, or REVOKED)."
+          },
+          "effective_text_provenance_level": {
+            "enum": [
+              "LEVEL_1_PRINT_VERIFIED_PROOFREAD",
+              "LEVEL_2_DIGITIZED_UNICODE",
+              "LEVEL_3_MACHINE_OCR"
+            ],
+            "description": "Runtime fail-closed provenance level (downgrades LEVEL_1_PRINT_VERIFIED_PROOFREAD to LEVEL_2_DIGITIZED_UNICODE whenever parity evidence is revoked or invalid)."
+          },
+          "parity_badge_suppression_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Diagnostic suppression code when runtime badge is downgraded (e.g., 'NONE', 'SUPPRESSED_PARITY_EVIDENCE_MISSING', 'SUPPRESSED_PARITY_EVIDENCE_INVALID_TYPE', 'SUPPRESSED_PARITY_EVIDENCE_REVOKED')."
+          },
+          "parity_spans": {
+            "type": "array",
+            "description": "Optional volume/page-range parity spans reconciled against print_parity_status (edition_parity_spans).",
+            "items": {
+              "type": "object",
+              "required": [
+                "span_id",
+                "volume_number",
+                "page_start",
+                "page_end",
+                "span_status"
+              ],
+              "properties": {
+                "span_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "volume_number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "page_start": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "page_end": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "span_status": {
+                  "enum": [
+                    "VERIFIED",
+                    "NOT_VERIFIED",
+                    "MISMATCH"
+                  ]
+                },
+                "offset_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "evidence_ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "verified_at_utc": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
               }
             }
           }

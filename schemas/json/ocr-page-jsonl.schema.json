@@ -126,7 +126,7 @@
     "is_print_verified": {
       "type": "boolean",
       "const": false,
-      "description": "AMD-02 fail-closed guardrail: OCR output MUST always be false. May only become true after independent human proofreading and full 6-condition provenance verification."
+      "description": "Legacy binary AMD-02 fail-closed compatibility guardrail: OCR output MUST always be false (equivalent to print_parity_status == 'NOT_VERIFIED' and text_provenance_level == 'LEVEL_3_MACHINE_OCR'). May only become true after independent human proofreading and full VERIFIED PARITY_AUDIT_LOG attestation."
     },
     "rights_status": {
       "type": "string",
@@ -137,6 +137,25 @@
         "restricted_hidden"
       ],
       "description": "Authoritative rights classification matching schemas/sqlite/001_catalog.sql and 002_book.sql."
+    },
+    "text_provenance_level": {
+      "type": "string",
+      "const": "LEVEL_3_MACHINE_OCR",
+      "description": "MKB-83 3-level provenance guardrail: unproofread machine OCR page records MUST emit LEVEL_3_MACHINE_OCR."
+    },
+    "print_parity_status": {
+      "type": "string",
+      "const": "NOT_VERIFIED",
+      "description": "MKB-83 4-state print parity guardrail: unproofread machine OCR page records MUST emit NOT_VERIFIED."
+    },
+    "print_parity_coverage": {
+      "type": "string",
+      "const": "NONE",
+      "description": "MKB-83 coverage grammar paired with print_parity_status == 'NOT_VERIFIED'."
+    },
+    "print_parity_evidence_ref": {
+      "type": "null",
+      "description": "Must be null for unproofread OCR records (print_parity_status == 'NOT_VERIFIED')."
     }
   },
   "$defs": {
