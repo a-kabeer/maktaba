@@ -189,7 +189,83 @@ schema, not applied to the persistent local volume.
 3. Run `PRAGMA quick_check;` and verify row counts match expectations.
 4. On any error, `ROLLBACK` and restore `user_data_*.db.bak` cleanly; never leave a half-migrated database.
 
-## 8. Store & Android 14+ Compliance Checklist
-- **Android 14+ Background Downloads (`AMD-06`):** Declare `FOREGROUND_SERVICE_DATA_SYNC` permission and show a persistent progress notification during active book downloads; stop the service cleanly on completion/cancellation.
-- **Play Store Data Safety / App Store Privacy:** Disclose email (optional account only), cloud-synced user annotations/settings, zero third-party ad SDKs, zero tracking/analytics SDKs.
-- **In-App Account Deletion:** Accessible inside Account Settings, requires fresh re-auth (≤ 5 min), records indefinite non-PII keyed HMAC tombstones (`user_id` + opaque refresh tokens/families) in the off-DB ledger **before** hard-deleting PostgreSQL rows (24h SLA), discloses 30-day rolling backup expiry and offline-device retention until reconnect (`401 ACCOUNT_DELETED`) or manual removal, and wipes local `user_data_{user_id}.db` while leaving downloaded public `books/` intact.
+## 8. Store, Privacy Audit, Account Deletion & Rights Takedown Compliance (`MKB-86`)
+
+### 8.1 Android 14+ Background Downloads (`AMD-06`)
+- Declare `FOREGROUND_SERVICE_DATA_SYNC` permission and show a persistent progress notification during active book downloads; stop the service cleanly on completion or cancellation.
+
+### 8.2 Four-Surface Pre-Submission Store Data Safety & App Privacy Audit (`MKB-86`)
+
+> **Hard Guardrail — No Pre-Promised `"No data collected"` Store Labels:** Maktaba MUST NOT pre-promise, market, or pre-fill `"No data collected"` on Google Play Data Safety or Apple App Store App Privacy Nutrition Labels before completing an evidence-based audit of the **built release binary**, **full transitive dependency/SDK tree**, and **active production hosting/CDN logging configuration** (`docs/10_release_readiness_and_device_qa.md` §8).
+
+Before every `O-07` store submission or release that adds dependencies, endpoints, or hosting changes, engineering MUST audit and document all **four mandatory data-flow surfaces** against the actual shipped architecture:
+
+| Audit Surface | Documented Architecture Scope | Concrete Items to Verify Before Store Disclosure | Store Disclosure Impact (Google Play / Apple) |
+| :--- | :--- | :--- | :--- |
+| **1. CDN / Hosting Request & IP Logs** | Current `micro-1` / `micro-2` Caddy JSON access logs (`§6`), Go `log/slog` API logs, optional Cloudflare R2 / target static CDN edge logs, and SMTP OTP relay logs | Verify whether Caddy, R2, or CDN edge logs retain client IP addresses, request paths, or headers beyond real-time request servicing; verify retention window, IP redaction/anonymization, and zero PII/OTP leakage in Go `log/slog`. | Under both Google Play and Apple rules, **strictly ephemeral** in-memory request servicing does not require store-listing disclosure, whereas **retained IP/request logs** MUST be declared accurately (e.g., Diagnostics / Approximate Location / App Functionality). |
+| **2. Transitive Crash, Analytics & Third-Party SDK Tree** | Flutter/Dart (`pubspec.lock`), Android Gradle (`:app:dependencies`), iOS CocoaPods/SwiftPM (`Podfile.lock`), Rust/FRB (`Cargo.lock`), Desktop/Web (`package-lock.json`) | Confirm zero hidden third-party ad, attribution, behavioral analytics, or crash-reporting SDKs in transitive dependencies; run Xcode **Generate Privacy Report** (`PrivacyInfo.xcprivacy`) and Google Play SDK Index checks on every release candidate. | Developer is legally/policy-responsible for all embedded third-party SDK data collection and sharing; any transitive SDK transmitting diagnostics, crash logs, or device identifiers MUST be disclosed (or removed). |
+| **3. Download, Catalog & Typo-Report HTTP Headers & Payloads** | `GET /api/v1/catalog`, `GET /api/v1/catalog/manifest`, `GET /books/{objectKey}`, `GET /api/v1/search`, and any future/planned typo-report or user-feedback endpoints | Capture release-build HTTP traffic to verify transmitted headers (`User-Agent`, `Accept-Language`, `Range`, `If-Range`, `If-None-Match`) and payloads; confirm Guest Mode sends zero account IDs, reading history, or persistent device IDs; audit any future typo-report payload/metadata before enabling. | Any persisted search query logs, device/OS version telemetry, or user-submitted typo-report content/contact details MUST be mapped to the corresponding Play Data Safety and App Privacy categories. |
+| **4. Optional Sync & Account Metadata (`MKB-88` / `P2-6`)** | **Account-Free Guest Default (`MKB-88`):** Zero account or sync traffic in Guest Mode. **Optional Signed-In Flows (Gated):** Email OTP (`email`), `user_id`, registered `devices` metadata, cloud-synced annotations/settings/Cloud Shelf (`user_library_items`, `bookmarks`, `notes`, `highlights`, `reading_progress`), and indefinite non-PII off-DB keyed HMAC tombstones (`§6` `TB-3`) | Reconcile store forms with the **exact features enabled in the shipped build**. Plaintext PG16 cloud sync remains **disabled in production until `P2-6` client-side E2EE verification** (`MKB-88`). Verify whether optional Email OTP/account flows are active in the build under review. | Even if optional user annotations qualify for Google Play's E2EE exclusion once `P2-6` is verified (unreadable by Maktaba or intermediaries), unencrypted account/auth metadata (`email`, `user_id`, `devices`) MUST still be disclosed whenever optional accounts are enabled. Indefinite non-PII HMAC tombstones (`TB-3`) must be accurately described in the Privacy Policy under security/deletion-integrity retention. |
+
+### 8.3 Official Platform Policy Verification (Verified `2026-12-30`)
+
+The breakdown below distinguishes **mandatory platform requirements** (verified directly against official primary documentation on `2026-12-30`) from **Maktaba's stricter internal recommendations**:
+
+- **Mandatory Google Play Requirements (Official Primary Sources):**
+  1. **Google Play Data Safety Section** (`https://support.google.com/googleplay/android-developer/answer/10787469?hl=en`, verified `2026-12-30`):
+     - Mandatory for all apps on closed, open, or production tracks (apps collecting zero data must still complete the form and provide a privacy policy URL; only internal testing tracks are exempt).
+     - **"Collect"** = transmitting data off-device (including via third-party SDKs/libraries and developer-controlled WebViews). Exclusions: on-device-only processing and true end-to-end encrypted (E2EE) data unreadable by the developer or intermediaries. Strictly ephemeral in-memory processing is evaluated in the form but omitted from the store listing; any retained/logged data (including logged IP addresses) must be declared.
+     - **"Share"** = transferring collected user data to a third party (excluding service providers acting solely on the developer's behalf, legal obligations, user-initiated transfers/prominent consent, or fully anonymized data).
+     - Declarations apply globally per package name (union of all active versions across all regions); claiming the **Encryption in Transit** badge requires **all** collected/shared data (including SDKs) to be encrypted via HTTPS/TLS.
+  2. **Google Play User Data Policy** (`https://support.google.com/googleplay/android-developer/answer/10144311?hl=en`, verified `2026-12-30`):
+     - Mandatory active, publicly accessible, non-geofenced, non-editable **Privacy Policy URL** (no PDFs) in Play Console **and** inside the app itself, naming the developer/app, privacy contact, data types/use/sharing, secure handling, and retention/deletion practices.
+     - Prohibits linking persistent hardware/device identifiers (IMEI, IMSI, SIM Serial) to personal/sensitive data or resettable IDs, and prohibits selling personal/sensitive user data.
+  3. **Google Play App Account Deletion Requirements** (`https://support.google.com/googleplay/android-developer/answer/13327111?hl=en`, verified `2026-12-30`):
+     - Whenever an app supports account creation in any part of the experience (even when core reading works account-free), the developer MUST provide **both** (a) an in-app account deletion path AND (b) an external **web deletion link** in the Play Console Data Safety form (usable without re-downloading the app, referencing the app/developer name).
+     - Must permanently delete associated user data (temporary deactivation/freezing is insufficient) and disclose any legitimate retention (e.g., security, fraud prevention, legal compliance) in the Privacy Policy.
+- **Mandatory Apple App Store Requirements (Official Primary Sources):**
+  1. **Apple App Store App Privacy Details** (`https://developer.apple.com/app-store/app-privacy-details/`, verified `2026-12-30`):
+     - Mandatory in App Store Connect for all new apps and updates (including all integrated third-party SDKs/partners).
+     - **"Collect"** = transmitting data off-device in readable form for longer than necessary to service the request in real time (transient IPs discarded immediately after servicing need not be disclosed; stored IP addresses must be declared per use, e.g., Coarse Location, Device ID, or Diagnostics). On-device-only processing is not collected.
+     - Must classify every collected data type by **Data Use**, **Data Linked to the User**, and **Tracking** (ATT applies if tracking). Mandatory **Privacy Policy URL** in App Store Connect and inside the app (Guideline `5.1.1(i)`).
+  2. **Apple App Review Guideline 5.1.1(v) — Account Deletion** (`https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion/`, verified `2026-12-30`):
+     - Apps supporting account creation MUST allow users to initiate permanent deletion of their account and associated personal data **within the app** globally (easy to find; temporary deactivation insufficient; no mandatory phone/email/chat support hurdles outside highly regulated industries). Sign in with Apple REST API token revocation is required if SIWA is offered (`v1.1` OAuth).
+  3. **Apple Privacy Manifest Files (`PrivacyInfo.xcprivacy`)** (`https://developer.apple.com/documentation/bundleresources/privacy-manifest-files` & `https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests`, verified `2026-12-30`):
+     - App and third-party SDKs MUST ship `PrivacyInfo.xcprivacy` declaring `NSPrivacyTracking`, `NSPrivacyTrackingDomains`, `NSPrivacyCollectedDataTypes`, and `NSPrivacyAccessedAPITypes` (Required Reason APIs); cross-check via Xcode **Generate Privacy Report** before submission.
+- **Maktaba Internal Recommendations (Stricter Operational Guardrails — Beyond Platform Minimums):**
+  - Maintain **100% account-free Guest Mode** as the default experience with zero login walls (`MKB-88`).
+  - Keep **PG16 plaintext cloud sync disabled** until `P2-6` client-side E2EE verification is complete (`MKB-88`).
+  - Prohibit third-party ad networks, attribution trackers, and behavioral analytics SDKs (`ADR-001` §6).
+  - Minimize or anonymize Caddy/CDN access-log IP retention to the shortest operationally necessary security/abuse-prevention window and disclose any retained server logs transparently in the Privacy Policy.
+  - Retain indefinite non-PII keyed HMAC tombstones in the off-DB NDJSON ledger (`TB-3`) so DR restores never resurrect deleted accounts.
+
+### 8.4 In-App & Web Account Deletion Compliance
+- Whenever optional accounts are enabled in a shipped release, account deletion MUST be accessible **both** inside Account Settings (in-app) and via an external HTTPS web deletion URL registered in Play Console (usable without re-downloading the app).
+- Deletion requires fresh re-authentication (`<= 5 min`), records indefinite non-PII keyed HMAC tombstones (`user_id` + opaque refresh tokens/families) in the off-DB ledger **before** hard-deleting PostgreSQL rows (`24h` SLA), discloses 30-day rolling backup expiry and offline-device retention until reconnect (`401 ACCOUNT_DELETED`) or manual removal, and wipes local `user_data_{user_id}.db` while leaving downloaded public `books/` intact.
+
+### 8.5 Public Copyright Attribution & 72-Hour Rights Takedown SLA (`MKB-86`)
+
+> **Scope Note:** This section defines Maktaba's operational engineering and governance runbook for rights-holder takedown requests; it is not legal advice and does not constitute a legal determination on any specific work.
+
+- **Public Copyright Attribution & Dedicated Rights-Holder Contact Channel:**
+  - Every catalog entry, book detail screen, and public Web book page MUST display clear work/edition attribution, publisher/source metadata, and rights provenance (`MKB-84`).
+  - Before `O-07` public launch, publish a dedicated rights-holder contact channel (e.g., `rights@<production-domain>` plus a public web takedown/rights notice page linked from app About/Settings and the Web footer) clearly stating required notice elements and the **72-hour response & distribution-suspension SLA**.
+- **72-Hour Takedown Workflow & SLA Milestones:**
+  1. **Reporting / Intake (`T + 0h`):** Rights-holder or authorized representative submits a notice identifying the work/edition (`book_id`, `edition_id`, or title), asserted right and jurisdiction/territory, contact information, and supporting basis/evidence.
+  2. **Acknowledgement (`<= 24h`):** Issue written acknowledgement with a unique case identifier (`TD-YYYYMMDD-NNN`) and log the intake record in external WORM / immutable compliance storage.
+  3. **Evidence Review & Temporary Distribution Suspension (`<= 72h` SLA):** Review the claim against `rights_manifest` and `evidence_artifacts` (`MKB-84`). Whenever a credible or prima facie rights conflict is identified — even while final legal review is still pending — execute **temporary distribution suspension** within **72 hours**:
+     - Transition `rights_manifest.distribution_clearance` to `RESTRICTED` (incrementing `policy_version + 1`; logged automatically to append-only `rights_audit_log`).
+     - Project `rights_status = 'restricted_hidden'` and `is_hidden = 1` in `catalog.db`.
+     - Re-sign `catalog-v1.json` with the offline Ed25519 signing key (`manifest_version + 1`) and remove the edition from public catalog listings, public Web book routes, and `maktaba-search` Tantivy search results.
+  4. **Temporary Suspension vs. Final Legal Determination (Explicit Distinction):**
+     - **Temporary Suspension (`RESTRICTED`):** A precautionary, reversible operational hold completed within the 72-hour SLA to stop new public distribution while legal/editorial provenance verification proceeds. It is **not** a final legal adjudication or admission of infringement.
+     - **Final Legal Determination (`REVOKED` or Reinstatement):** Following documented legal/editorial review, either:
+       - **Permanent Removal:** Transition `rights_manifest.distribution_clearance` to `REVOKED` (`policy_version + 1`) and transition any invalidated `evidence_artifacts` row to terminal `REVOKED` (irreversible per `MKB-84`), or
+       - **Reinstatement:** Restore distribution only after recording verified clearance or counter-evidence as a new `VERIFIED` `evidence_ref` and incrementing `policy_version + 1`.
+  5. **Distribution Surface Scope & Offline-Copy Technical Boundary:**
+     - **Local Distribution (`micro-1`) & CDN / Cloudflare R2 Mirrors:** Within the same **72-hour** window, disable public serving of `books/{book_id}/{edition_id}/v{ver}/*` on `micro-1` (Caddy/local artifact directory) and, whenever optional Cloudflare R2 or a target static CDN is active, remove/block the public objects and issue CDN cache invalidation/purge requests. Retain an internal non-public archive copy only if required for legal/evidentiary hold.
+     - **Already-Downloaded Offline Copies (No Technically Impossible Remote-Deletion Guarantee):** Removing or suspending a book from public catalogs, `micro-1`, and CDN/R2 mirrors prevents **all new** discovery, web viewing, and downloads. Because Maktaba is an offline-first application whose downloaded `book.db`/`.pdf` files reside locally on user devices (including offline/air-gapped devices), Maktaba **cannot and does not promise remote deletion of already-downloaded offline copies**. Any future client-side status notice or local-copy handling requires separate explicit legal/product policy authorization and must never be conflated with catalog removal.
+     - **User Annotation Preservation:** Pre-existing user bookmarks, notes, and highlights in `user_data_*.db` remain intact and readable by the user.
+  6. **Audit Trail & Escalation:**
+     - **Audit Trail:** Preserve every intake notice, acknowledgement, suspension (`RESTRICTED`), final determination (`REVOKED`/reinstatement), signed `manifest_version`, and `micro-1`/CDN/R2 purge timestamp in `rights_audit_log` / `evidence_audit_log` AND export signed audit snapshots to external WORM / immutable object storage (`MKB-84` security boundary).
+     - **Escalation:** Escalate within **24 hours** to the project owner and qualified legal counsel for formal statutory/DMCA notices, court orders, multi-jurisdiction disputes, counter-notices, or claims affecting a shared upstream corpus source.
