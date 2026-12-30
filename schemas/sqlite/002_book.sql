@@ -37,7 +37,19 @@ CREATE TABLE IF NOT EXISTS book_meta (
   schema_version    INTEGER NOT NULL,
   source_library    TEXT NOT NULL,
   source_record_id  TEXT NOT NULL,
-  rights_status     TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
+  -- Legacy flat rights projection derived from fail-closed rights_manifest + distribution_gate.sql (MKB-84)
+  rights_status                      TEXT NOT NULL CHECK (rights_status IN ('public_domain','authorized_partner','open_license','restricted_hidden')),
+  -- MKB-84: Additive jurisdictional/edition rights & artifact-verification provenance fields
+  work_id                            TEXT NULL,
+  underlying_text_status             TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (
+    underlying_text_status IN ('PUBLIC_DOMAIN_CLASSICAL', 'COPYRIGHTED_MODERN', 'UNKNOWN')
+  ),
+  rights_id                          TEXT NULL,
+  rights_territory_code              TEXT NULL,
+  rights_policy_version              INTEGER NULL CHECK (rights_policy_version IS NULL OR rights_policy_version >= 1),
+  critical_edition_apparatus_cleared INTEGER NOT NULL DEFAULT 0 CHECK (critical_edition_apparatus_cleared IN (0, 1)),
+  rights_evidence_ref                TEXT NULL,
+  content_artifact_id                TEXT NULL,
   source_hash       TEXT NOT NULL,
   CHECK (
     is_print_verified = 0
