@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88` & `MKB-87`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87` & `MKB-85`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -30,6 +30,8 @@ adb install -r build\app\outputs\flutter-apk\app-release.apk
 | 7 | Reader Nastaliq/Naskh FPS & RAM | Run `§6.4.2` harness on 1,500-page Urdu Nastaliq (`Mehr Nastaliq Web`) + 2,000-page Arabic Hadith (`Amiri`) on 3–4 GB RAM Android (API 24+ & 33+): `>= 55 FPS` sustained scroll, `< 180 MB` peak RAM (**`Proposed Engineering Target — Not Yet Benchmarked`**) | `[ ]` |
 | 8 | Flaky-network download harness | Run `§6.4.3` fault-injection harness across 50 book packs with injected disconnects/resets: `>= 99.5%` verified completion (**`Proposed Engineering Target — Not Yet Benchmarked`**), zero corrupted commits, zero orphan `.part`/`.tmp` files | `[ ]` |
 | 9 | P0 Accessibility & 200% RTL scaling | Pass `§7` TalkBack (Android) / VoiceOver (iOS) RTL focus & plain-Urdu semantic audit + 200% system font-scaling check with zero clipped Nastaliq ligatures or overlapping controls | `[ ]` |
+| 10 | Split-API TLS & cleartext block (`MKB-85`) | Verify TLS 1.2+ on Android API 24–28 and TLS 1.3 preferred on API 29+/33+/35; confirm cleartext HTTP is blocked (`usesCleartextTraffic="false"`, `network_security_config.xml`; iOS ATS `NSAllowsArbitraryLoads = false`) | `[ ]` |
+| 11 | Bundled Ed25519 across API 24/29/33/35 (`MKB-85`) | Verify manifest signature acceptance and fail-closed rejection (tampered payload, unknown `key_id`, `revoked_key_ids`, expired envelope, lower `manifest_version` rollback, repeated `manifest_version` with differing `payload_sha256` equivocation vs. identical-hash idempotent accept, and canonical/legacy alias mismatch on `object_key`/`url`, hashes, or `bytes`/`size_bytes`) via bundled `crates/crypto-jcs` (`ed25519-dalek` over FRB) on API 24, 29, 33, and 35 — zero platform JCA Ed25519 dependency | `[ ]` |
 
 ---
 
@@ -119,7 +121,8 @@ set -a && source infra/prod/.env.prod && set +a
   ```
 - `[ ]` Embed production public key (`prod-2026-01.public.json`) + `kid` in client trust bundles (`apps/mobile`, `apps/desktop`, `apps/web`).
 - `[ ]` Generate distinct production `JWT_ED25519_PRIVATE_KEY_B64` (`JWT_KEY_ID`), `SERVER_OTP_PEPPER`, `BACKUP_TOMBSTONE_PEPPER`, and `REFRESH_TOMBSTONE_PEPPER` (minimum 256-bit CSPRNG).
-- `[ ]` Verify key rollover (`kid` overlap window) and revocation list (`--revoked-key-id`) fail-closed behavior before `O-07` store submission.
+- `[ ]` Verify key rollover (`key_id` / `kid` overlap window) and `SignatureEnvelope.revoked_key_ids` (`--revoked-key-id`) fail-closed rejection (unknown `key_id`, expired `expires_at_unix`, JCS `payload_sha256` mismatch, lower `manifest_version` rollback, repeated `manifest_version` with differing `payload_sha256`, and canonical-vs-legacy alias conflicts on `object_key`/`url`, SHA-256 hashes, and `bytes`/`size_bytes`) per `docs/05_ci_cd_and_release_signing.md` §2.3 before `O-07` store submission.
+- `[ ]` Confirm production API/artifact reverse proxy serves TLS 1.2 minimum with TLS 1.3 preferred, rejects TLS 1.0/1.1, and serves offline-signed `CatalogManifestEnvelope` payloads verbatim without mutating canonical JSON fields.
 
 ---
 

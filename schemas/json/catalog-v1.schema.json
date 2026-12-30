@@ -9,7 +9,8 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 1
+      "const": 1,
+      "description": "Wire schema format version (const: 1). Reconciled with docs/openapi.yaml CatalogManifestPayload.schema_version."
     },
     "books": {
       "type": "array",
@@ -191,7 +192,8 @@
             "properties": {
               "object_key": {
                 "type": "string",
-                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.db.zst"
+                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.db.zst",
+                "minLength": 1
               },
               "compressed_bytes": {
                 "type": "integer",
@@ -204,12 +206,14 @@
               "zst_sha256": {
                 "type": "string",
                 "minLength": 64,
-                "maxLength": 64
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
               },
               "db_sha256": {
                 "type": "string",
                 "minLength": 64,
-                "maxLength": 64
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
               },
               "artifact_id": {
                 "type": "string",
@@ -224,8 +228,44 @@
                   "REVOKED"
                 ],
                 "description": "Content-artifact verification state from content_artifacts; only VERIFIED satisfies is_artifact_ready (MKB-84)."
+              },
+              "url": {
+                "type": "string",
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for object_key (retained for backward compatibility during v1 transition; MKB-85).",
+                "minLength": 1
+              },
+              "sha256_zst": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for zst_sha256 (MKB-85)."
+              },
+              "sha256_raw": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for db_sha256 (MKB-85)."
               }
-            }
+            },
+            "description": "Compressed SQLite book artifact descriptor (MKB-85). FAIL-CLOSED INVARIANT: whenever both canonical and legacy aliases are present (object_key/url, zst_sha256/sha256_zst, db_sha256/sha256_raw), their normalized values MUST match or clients MUST reject the manifest.",
+            "x-alias-invariants": [
+              {
+                "canonical": "object_key",
+                "legacy": "url",
+                "rule": "normalized_object_key_equal_else_reject"
+              },
+              {
+                "canonical": "zst_sha256",
+                "legacy": "sha256_zst",
+                "rule": "exact_lowercase_hex_equal_else_reject"
+              },
+              {
+                "canonical": "db_sha256",
+                "legacy": "sha256_raw",
+                "rule": "exact_lowercase_hex_equal_else_reject"
+              }
+            ]
           },
           "pdf_artifact": {
             "type": [
@@ -241,7 +281,8 @@
             "properties": {
               "object_key": {
                 "type": "string",
-                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.pdf"
+                "description": "Immutable object key: books/{book_id}/{edition_id}/v{version}/book.pdf",
+                "minLength": 1
               },
               "bytes": {
                 "type": "integer",
@@ -250,13 +291,50 @@
               "pdf_sha256": {
                 "type": "string",
                 "minLength": 64,
-                "maxLength": 64
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
               },
               "page_count": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "url": {
+                "type": "string",
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for object_key (MKB-85).",
+                "minLength": 1
+              },
+              "sha256_raw": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for pdf_sha256 (MKB-85)."
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "deprecated": true,
+                "description": "Legacy v1 OpenAPI alias for bytes (MKB-85)."
               }
-            }
+            },
+            "description": "Companion PDF artifact descriptor (MKB-85). FAIL-CLOSED INVARIANT: whenever both canonical and legacy aliases are present (object_key/url, pdf_sha256/sha256_raw, bytes/size_bytes), their normalized values MUST match or clients MUST reject the manifest.",
+            "x-alias-invariants": [
+              {
+                "canonical": "object_key",
+                "legacy": "url",
+                "rule": "normalized_object_key_equal_else_reject"
+              },
+              {
+                "canonical": "pdf_sha256",
+                "legacy": "sha256_raw",
+                "rule": "exact_lowercase_hex_equal_else_reject"
+              },
+              {
+                "canonical": "bytes",
+                "legacy": "size_bytes",
+                "rule": "exact_integer_equal_else_reject"
+              }
+            ]
           },
           "text_provenance_level": {
             "enum": [
@@ -492,6 +570,165 @@
               }
             }
           }
+        }
+      }
+    },
+    "manifest_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonically increasing anti-rollback manifest version; MUST match SignatureEnvelope.manifest_version when wrapped in CatalogManifestEnvelope. A repeated manifest_version == last_accepted_manifest_version MUST carry the identical last_accepted_payload_sha256 or be rejected fail-closed (MKB-85)."
+    },
+    "catalog_db": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Catalog SQLite database artifact descriptor reconciled with docs/openapi.yaml CatalogManifestPayload.catalog_db (MKB-85).",
+      "$ref": "#/$defs/DbArtifact"
+    }
+  },
+  "description": "Canonical Catalog v1 manifest payload reconciled with docs/openapi.yaml (CatalogManifestPayload, DbArtifact, PdfArtifact, SignatureEnvelope) via MKB-85. Additive optional fields preserve v1 backward compatibility; removing legacy aliases or changing RFC 8785 JCS / Ed25519 signing inputs requires a major v2 schema bump.",
+  "$defs": {
+    "DbArtifact": {
+      "type": "object",
+      "description": "Reconciled DbArtifact shared between catalog_db and books[].db_artifact (MKB-85). FAIL-CLOSED INVARIANT: whenever both canonical and legacy aliases are present (object_key/url, zst_sha256/sha256_zst, db_sha256/sha256_raw), their normalized values MUST match or clients MUST reject the manifest.",
+      "properties": {
+        "object_key": {
+          "type": "string",
+          "description": "Canonical immutable object key.",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "deprecated": true,
+          "description": "Legacy v1 OpenAPI alias for object_key.",
+          "minLength": 1
+        },
+        "compressed_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "uncompressed_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "zst_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sha256_zst": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "deprecated": true
+        },
+        "db_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sha256_raw": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "deprecated": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verification_state": {
+          "enum": [
+            "VERIFIED",
+            "PENDING",
+            "FAILED",
+            "REVOKED"
+          ]
+        }
+      },
+      "x-alias-invariants": [
+        {
+          "canonical": "object_key",
+          "legacy": "url",
+          "rule": "normalized_object_key_equal_else_reject"
+        },
+        {
+          "canonical": "zst_sha256",
+          "legacy": "sha256_zst",
+          "rule": "exact_lowercase_hex_equal_else_reject"
+        },
+        {
+          "canonical": "db_sha256",
+          "legacy": "sha256_raw",
+          "rule": "exact_lowercase_hex_equal_else_reject"
+        }
+      ]
+    },
+    "SignatureEnvelope": {
+      "type": "object",
+      "description": "Reconciled RFC 8785 JCS + Ed25519 signature envelope matching docs/openapi.yaml SignatureEnvelope (MKB-85). Clients MUST verify fail-closed with bundled Ed25519 on Android API 24+, reject any key_id in revoked_key_ids, reject lower manifest_version rollbacks, and reject any repeated manifest_version == last_accepted_manifest_version whose payload_sha256 differs from last_accepted_payload_sha256.",
+      "required": [
+        "key_id",
+        "algorithm",
+        "manifest_version",
+        "published_at_unix",
+        "expires_at_unix",
+        "payload_sha256",
+        "signature_b64"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "algorithm": {
+          "type": "string",
+          "const": "Ed25519"
+        },
+        "manifest_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "published_at_unix": {
+          "type": "integer"
+        },
+        "expires_at_unix": {
+          "type": "integer"
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signature_b64": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revoked_key_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "Revoked signing key IDs (kid); clients MUST fail closed if key_id is listed here or in the local revocation list."
+        }
+      },
+      "x-anti-rollback-invariants": {
+        "strict_version_monotonicity": "manifest_version < last_accepted_manifest_version => reject_fail_closed",
+        "same_version_hash_binding": "manifest_version == last_accepted_manifest_version AND payload_sha256 != last_accepted_payload_sha256 => reject_fail_closed",
+        "same_version_idempotent_refresh": "manifest_version == last_accepted_manifest_version AND payload_sha256 == last_accepted_payload_sha256 => accept_if_signature_and_expiry_valid"
+      }
+    },
+    "CatalogManifestEnvelope": {
+      "type": "object",
+      "description": "Signed transport envelope matching docs/openapi.yaml CatalogManifestEnvelope (MKB-85).",
+      "required": [
+        "manifest",
+        "signature"
+      ],
+      "properties": {
+        "manifest": {
+          "$ref": "#"
+        },
+        "signature": {
+          "$ref": "#/$defs/SignatureEnvelope"
         }
       }
     }
