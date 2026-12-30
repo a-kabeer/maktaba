@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87` & `MKB-85`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85` & `MKB-89`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -27,7 +27,7 @@ adb install -r build\app\outputs\flutter-apk\app-release.apk
 | 4 | `pdfrx` scroll & RAM DPI cap | Smooth PDF scrolling; low-RAM (`<= 3 GB`) devices cap render DPI at `150`, higher-RAM (`> 3 GB`) at `300` | `[ ]` |
 | 5 | Local annotations & auto-resume | Create bookmark, note, highlight, and scroll progress → force-close app → reopen → session and annotations restore cleanly | `[ ]` |
 | 6 | Gate E 5 GB search & ABI budget | Run `§6.4.1` & `§6.4.5` harness: disk headroom (`alpha_idx = 0.75`), Tantivy latency (`< 10 ms` warm / `< 300 ms` 500-book), and `bundletool` `arm64-v8a` split (`< 30 MB` provisional) — all **`Proposed Engineering Target — Not Yet Benchmarked`** (`N >= 100`, CPU/SoC + thermal state, cache regimes separated) | `[ ]` |
-| 7 | Reader Nastaliq/Naskh FPS & RAM | Run `§6.4.2` harness on 1,500-page Urdu Nastaliq (`Mehr Nastaliq Web`) + 2,000-page Arabic Hadith (`Amiri`) on 3–4 GB RAM Android (API 24+ & 33+): `>= 55 FPS` sustained scroll, `< 180 MB` peak RAM (**`Proposed Engineering Target — Not Yet Benchmarked`**) | `[ ]` |
+| 7 | Reader Nastaliq/Naskh FPS, RAM & Virtualized Pagination (`MKB-87` / `MKB-89`) | Run `§6.4.2` harness with `<= 500`-word virtualized pagination and bounded text-span layout caching on 1,500-page Urdu Nastaliq (`Mehr Nastaliq Web` default) + 2,000-page Arabic Hadith (`Amiri`) on 3–4 GB RAM Android (API 24+ & 33+): `>= 55 FPS` sustained scroll, `< 180 MB` peak RAM (**`Proposed Engineering Target — Not Yet Benchmarked`**) | `[ ]` |
 | 8 | Flaky-network download harness | Run `§6.4.3` fault-injection harness across 50 book packs with injected disconnects/resets: `>= 99.5%` verified completion (**`Proposed Engineering Target — Not Yet Benchmarked`**), zero corrupted commits, zero orphan `.part`/`.tmp` files | `[ ]` |
 | 9 | P0 Accessibility & 200% RTL scaling | Pass `§7` TalkBack (Android) / VoiceOver (iOS) RTL focus & plain-Urdu semantic audit + 200% system font-scaling check with zero clipped Nastaliq ligatures or overlapping controls | `[ ]` |
 | 10 | Split-API TLS & cleartext block (`MKB-85`) | Verify TLS 1.2+ on Android API 24–28 and TLS 1.3 preferred on API 29+/33+/35; confirm cleartext HTTP is blocked (`usesCleartextTraffic="false"`, `network_security_config.xml`; iOS ATS `NSAllowsArbitraryLoads = false`) | `[ ]` |
@@ -138,7 +138,7 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
 | :--- | :--- | :--- | :--- | :--- |
 | **`Tier A1`** | **Android (Low-End Floor)** | Physical `arm64-v8a` device, **3–4 GB RAM**, budget/midrange ARM64 SoC (e.g., Snapdragon 6xx / Helio G-series class), **Android API 24+** (min supported) and **API 33+** (modern baseline) | eMMC 5.1 / UFS 2.x; Airplane Mode for offline tests | Signed release `.aab` / `bundletool` `arm64-v8a` split |
 | **`Tier A2`** | **Android (Midrange Reference)** | Physical `arm64-v8a` device, **6–8 GB RAM**, midrange ARM64 SoC (e.g., Snapdragon 7xx / Dimensity class), **Android API 33+** | UFS 2.2 / 3.1; Airplane Mode for offline tests | Signed release `.aab` / `bundletool` `arm64-v8a` split |
-| **`Tier D1`** | **Desktop (Workstation)** | Physical x86_64 or arm64 host (Windows 11 / macOS 14+ / Linux), **8–16 GB RAM**, 4+ physical CPU cores | NVMe / SATA SSD; offline for local search/reader | Tauri 2 release build (`cargo build --release` + prod Vite) |
+| **`Tier D1`** | **Desktop (Workstation Floor)** | Physical x86_64 or arm64 host (Windows 10/11 / macOS 14+ / Linux), **8 GB RAM floor** (legacy mid-tier Intel Core i5 / 4-core class, no dedicated GPU) up to 16 GB reference | NVMe / SATA SSD; offline for local search/reader | Tauri 2 release build (`cargo build --release` + prod Vite) |
 | **`Tier W1`** | **Web (Client + Server)** | Server: `micro-1` (or documented staging host with vCPU/RAM/SSD logged) running Go API + Rust Tantivy (`maktaba-search`) + Next.js 15 prod build; Client: Chromium/Firefox desktop + mobile-throttled profile (4x CPU slowdown, Fast 3G/4G) | Server SSD; separate server compute latency from network RTT | Next.js 15 (`next build && next start`) + Go/Rust `--release` |
 
 **Mandatory Environment & Thermal State Record (Required for Every Benchmark Report):**
@@ -188,10 +188,10 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
   - Web `GET /api/v1/search` (`Tier W1`): log server-side Go→Rust Tantivy execution latency separately from end-to-end HTTP RTT (`Proposed Engineering Target — Not Yet Benchmarked`).
 
 #### 6.4.2 Reader Benchmark (Nastaliq / Naskh, Arabic Hadith & PDF)
-- **Procedure:** Execute on `Tier A1` (3–4 GB RAM Android, **API 24+ & API 33+**), `Tier D1`, and `Tier W1` against `Corpus R1` (1,500-page Urdu Nastaliq), `Corpus R2` (2,000-page Arabic Hadith), and `Corpus R3` (500-page PDF). Run `W >= 3` warmup cycles followed by **60 s sustained continuous scroll** plus **`N >= 100` random TOC/page jumps** in both cool-baseline and sustained post-load thermal states. Capture frame build/raster latency (`p50`/`p95` ms), jank frame count (`> 16.67 ms`), sustained FPS, and peak RSS / Dart+native heap (`dumpsys meminfo` / DevTools / OS RSS).
+- **Procedure:** Execute on `Tier A1` (3–4 GB RAM Android, **API 24+ & API 33+**), `Tier D1`, and `Tier W1` against `Corpus R1` (1,500-page Urdu Nastaliq in mandatory default `Mehr Nastaliq Web`), `Corpus R2` (2,000-page Arabic Hadith in `Amiri`), and `Corpus R3` (500-page PDF), verifying `MKB-89` **Unicode-safe `<= 500`-word virtualized pagination** (no split grapheme clusters, combining marks, or `ZWNJ`/`ZWJ` sequences; preserved shaping, BiDi context, and exact source offsets) and **bounded text-span LRU cache eviction** (including OS `onTrimMemory` / `didHaveMemoryPressure` and `200%` font-scale invalidation). Run `W >= 3` warmup cycles followed by **60 s sustained continuous scroll** plus **`N >= 100` random TOC/page jumps** in both cool-baseline and sustained post-load thermal states. Capture frame build/raster latency (`p50`/`p95` ms), jank frame count (`> 16.67 ms`), sustained FPS, and peak RSS / Dart+native heap (`dumpsys meminfo` / DevTools / OS RSS).
 - **Reconciled Targets (`Proposed Engineering Target — Not Yet Benchmarked`):**
   - **`>= 55 FPS`** sustained scroll and **`< 180 MB` peak RAM** on **3–4 GB RAM Android (`Tier A1`, API 24+ & 33+)** (`Proposed Engineering Target — Not Yet Benchmarked`).
-  - Verify `pdfrx` RAM-aware DPI cap (`<= 3 GB RAM`: 150 DPI; `> 3 GB RAM`: 300 DPI) does not regress peak RSS above budget.
+  - Verify the authoritative `pdfrx` RAM-aware DPI rule (`docs/08_domain_workflows_and_state_machines.md` §3.2: `<= 3 GB RAM` capped at 150 DPI; `> 3 GB RAM` at 300 DPI, stepping down to 150 DPI on 4 GB `Tier A1` devices if 300 DPI breaches the `< 180 MB` peak RAM target).
 
 #### 6.4.3 Flaky-Network Resumable Download Fault Harness
 - **Procedure:** Against `Corpus D1` (50 book packs) over a fault-injecting proxy/shaper enforcing random mid-stream TCP resets (every 15–45 s), 5–10 s offline blackouts, bandwidth caps (`500 kbps`–`2 Mbps`), HTTP `206 Partial Content` resume, `If-Range` / `412 Precondition Failed` ETag mismatch, and user Pause/Resume/Cancel across `N >= 100` transfer attempts (`50 packs × >= 2 passes`).
@@ -216,7 +216,7 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
     --apks=build/app/outputs/bundle/release/maktaba.apks \
     --dimensions=ABI
   ```
-- **Required Breakdown:** Report exact **download size** and **on-device install size** for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, itemized by Flutter engine, Rust FRB/Tantivy `.so`, `pdfrx`/PDFium `.so`, `sqlite3`, and the 4 direct-bundled SIL OFL 1.1 fonts (plus any `MKB-96` fallback font delta).
+- **Required Breakdown:** Report exact **download size** and **on-device install size** for **`arm64-v8a`** (primary supported Android target) — and for **`armeabi-v7a`** (unverified/provisional until Flutter, Rust/FRB, crypto, and native dependency release artifacts are verified) and `x86_64` only when packaged — itemized by Flutter engine, Rust FRB/Tantivy `.so`, `pdfrx`/PDFium `.so`, `sqlite3`, and the 4 direct-bundled SIL OFL 1.1 fonts (plus any `MKB-96` fallback font delta).
 - **Reconciled Provisional Target (`Proposed Engineering Target — Not Yet Benchmarked`):** **`< 30 MB` provisional target** for the **`arm64-v8a` release ABI split** via `bundletool` (not a final commitment — reconciles earlier `< 25 MB` estimate in `docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md` with `v5.0.1` `< 30 MB`).
 - **Desktop & Web Bundle Sizes:** Record Tauri 2 release installer size (`Tier D1`) and Next.js 15 first-load gzipped JS size (`Tier W1`) on every release candidate (`Proposed Engineering Target — Not Yet Benchmarked`).
 
