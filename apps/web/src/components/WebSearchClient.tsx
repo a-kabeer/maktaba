@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
-  ArrowRight,
   BookOpen,
   Check,
   Copy,
@@ -18,10 +17,10 @@ import {
 } from 'lucide-react';
 import { getCatalogBooks, getVerifiedCatalogManifest } from '../lib/api';
 import {
-  WEB_THEMES,
   formatWebHawalaCitation,
   type WebThemeName,
 } from '../lib/reader';
+import { AppShellHeader } from './AppShellHeader';
 import {
   WEB_SEARCH_LIMIT_OPTIONS,
   WebSearchError,
@@ -276,90 +275,27 @@ export function WebSearchClient({
         fontFamily: t.uiFont,
       }}
     >
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          backgroundColor: 'var(--mk-surface)',
-          borderBottom: '1px solid var(--mk-footnote-bg)',
-          padding: '12px 20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Link
-            href="/"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 10px',
-              borderRadius: 8,
-              backgroundColor: 'var(--mk-footnote-bg)',
-              color: 'var(--mk-text-primary)',
-              textDecoration: 'none',
-              fontSize: 13,
-            }}
-          >
-            <ArrowRight size={15} />
-            <span>{t.backToLibrary}</span>
-          </Link>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Search size={18} color="var(--mk-accent)" />
-            <h1 style={{ margin: 0, fontSize: 19 }}>{t.pageTitle}</h1>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <AppShellHeader
+        activeNav="search"
+        theme={theme}
+        onChangeTheme={setTheme}
+        initialSearchQuery={draftQuery}
+        trailingControls={
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
             <Globe size={14} color="var(--mk-text-secondary)" />
             <select
               aria-label="Language"
               value={uiLang}
               onChange={(e) => handleChangeUiLang(e.target.value as WebUiLang)}
-              style={{
-                padding: '6px 8px',
-                borderRadius: 6,
-                border: '1px solid var(--mk-footnote-bg)',
-                backgroundColor: 'var(--mk-footnote-bg)',
-                color: 'var(--mk-text-primary)',
-                fontFamily: t.uiFont,
-                fontSize: 12,
-              }}
+              className="mk-shell-select"
             >
               <option value="ur">اردو</option>
               <option value="ar">العربية</option>
               <option value="en">English</option>
             </select>
           </label>
-
-          <select
-            aria-label="تھیم"
-            value={theme}
-            onChange={(e) => setTheme(e.target.value as WebThemeName)}
-            style={{
-              padding: '6px 10px',
-              borderRadius: 6,
-              border: '1px solid var(--mk-footnote-bg)',
-              backgroundColor: 'var(--mk-footnote-bg)',
-              color: 'var(--mk-text-primary)',
-              fontFamily: t.uiFont,
-              fontSize: 12,
-            }}
-          >
-            {WEB_THEMES.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.labelUr}
-              </option>
-            ))}
-          </select>
-        </div>
-      </header>
+        }
+      />
 
       <main style={{ maxWidth: 960, margin: '0 auto', padding: '24px 20px 56px', display: 'grid', gap: 20 }}>
         <section
