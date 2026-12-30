@@ -1,6 +1,6 @@
 # Package Matrix, License, Privacy & Bundle-Size Audit (`com.maktabatulkabeer.app`)
 
-**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete)  
+**Status:** Finalized & Locked for Phase 4 UI/UX Implementation (Phase 3 Finalization Complete; Reconciled 2026-12-30 via `MKB-88`)  
 **License:** Private & Proprietary (Permissive third-party dependencies only; zero GPL/AGPL; SIL OFL 1.1 fonts only)
 
 ---
@@ -33,12 +33,13 @@
 
 ## 2. Explicit Prohibitions & Section 10 Guardrails
 - **Font Licensing Lock (SIL OFL 1.1 Only):**
-  - Urdu UI/Reading: **`Mehr Nastaliq Web`** (SIL OFL 1.1, **direct-bundled**)
+  - Urdu UI/Reading (Mandatory Default): **`Mehr Nastaliq Web`** (SIL OFL 1.1, **direct-bundled**; zero silent fallback)
+  - Urdu Naskh Performance Toggle (Explicit User-Controlled Opt-In): **`Amiri`** (SIL OFL 1.1) *(proposed, subject to `MKB-96` Urdu glyph & `ZWNJ` shaping verification; unbundled `Noto Naskh Arabic` is the fallback candidate if verification fails, with binary-size impact evaluated against the `< 30 MB` provisional budget)*
   - Arabic Book Reading: **`Amiri`** (SIL OFL 1.1)
-  - Arabic UI: **`Noto Sans Arabic`** (SIL OFL 1.1)
+  - Arabic UI: **`Noto Sans Arabic`** (SIL OFL 1.1 — distinct sans-serif UI font; do not conflate with `Noto Naskh Arabic`)
   - English UI/Reading: **`Inter`** (SIL OFL 1.1)
-  - **Zero** `Noto Nastaliq Urdu` and **zero** unverified freeware fonts.
-- **Zero External Font/JS CDNs:** All fonts, PDF.js workers, and assets are bundled locally or served from first-party Cloudflare R2 (`cdn.maktabatulkabeer.example.org`) with SHA-256 + Ed25519 verification.
+  - **Zero** `Noto Nastaliq Urdu` and **zero** `Jameel Noori Nastaleeq` / unverified freeware fonts.
+- **Zero External Font/JS CDNs:** All fonts, PDF.js workers, and assets are bundled locally or served from the active first-party artifact host (current `micro-1`, optional Cloudflare R2, or target static CDN) with SHA-256 + Ed25519 verification.
 - **Zero AGPL / GPL:** `MuPDF` (AGPL) is strictly excluded; **PDFium** (Mobile) and **`pdfjs-dist`** (Apache-2.0, Web/Desktop fallback) are used.
-- **Zero JVM Mobile Bloat & Zero SQLite FTS5:** `PdfBox-Android`, `Apache Tika`, `BouncyCastle` PQC, and SQLite `FTS5` are strictly prohibited.
-- **Base Mobile ABI Target:** `< 25 MB` per ABI split.
+- **Zero JVM Mobile Bloat & Zero SQLite FTS5:** `PdfBox-Android`, `Apache Tika`, `BouncyCastle` PQC, and SQLite `FTS5` are strictly prohibited (`ADR-001` Tantivy-only supersedes `v5.0.1` `SQLITE_ENABLE_FTS5`).
+- **Base Mobile ABI Target (Provisional — `MKB-88` / `MKB-87`):** **`< 30 MB` per `arm64-v8a` release ABI split** via `bundletool` *(provisional target, not a final commitment — `Proposed Engineering Target — Not Yet Benchmarked`, superseding earlier `< 25 MB` estimate)*.
