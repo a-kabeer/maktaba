@@ -13,14 +13,16 @@ import {
   User,
 } from 'lucide-react';
 import { getApiHealth } from '../lib/api';
-import { WEB_THEMES, type WebThemeName } from '../lib/reader';
+import {
+  WEB_THEME_PREFERENCE_OPTIONS,
+  type WebThemePreference,
+} from '../lib/theme';
 import { buildWebSearchRouteUrl, type WebSearchMode } from '../lib/webSearch';
+import { useTheme } from '../app/providers';
 import { Badge, IconButton } from './ui';
 
 export interface AppShellHeaderProps {
   activeNav: 'library' | 'search' | 'reader';
-  theme?: WebThemeName;
-  onChangeTheme?: (next: WebThemeName) => void;
   accountLabel?: string;
   accountStatus?: 'guest' | 'signed_in' | 'revoked' | 'deleted';
   onOpenAccount?: () => void;
@@ -35,8 +37,6 @@ export interface AppShellHeaderProps {
  */
 export function AppShellHeader({
   activeNav,
-  theme = 'light',
-  onChangeTheme,
   accountLabel,
   accountStatus = 'guest',
   onOpenAccount,
@@ -44,6 +44,7 @@ export function AppShellHeader({
   trailingControls,
 }: AppShellHeaderProps) {
   const router = useRouter();
+  const { preference, setPreference } = useTheme();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [quickQuery, setQuickQuery] = useState(initialSearchQuery);
   const [quickMode, setQuickMode] = useState<WebSearchMode>('exact');
@@ -146,20 +147,18 @@ export function AppShellHeader({
         <div className="mk-shell-actions">
           {trailingControls}
 
-          {onChangeTheme && (
-            <select
-              aria-label="تھیم"
-              value={theme}
-              onChange={(e) => onChangeTheme(e.target.value as WebThemeName)}
-              className="mk-shell-select"
-            >
-              {WEB_THEMES.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.labelUr}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            aria-label="تھیم"
+            value={preference}
+            onChange={(e) => setPreference(e.target.value as WebThemePreference)}
+            className="mk-shell-select"
+          >
+            {WEB_THEME_PREFERENCE_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.labelUr}
+              </option>
+            ))}
+          </select>
 
           {onOpenAccount && (
             <button

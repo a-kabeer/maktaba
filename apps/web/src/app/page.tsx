@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Check, Copy, Search } from 'lucide-react';
+import { BookOpen, Check, Copy } from 'lucide-react';
 import {
   getBookDetail,
   getCatalogBooks,
@@ -11,8 +11,7 @@ import {
   type WebCatalogBookMetadata,
 } from '../lib/api';
 import { evaluateAmd02PrintVerification } from '../lib/amd02';
-import { buildBookDeepLink, formatBookTypeLabel, type WebThemeName } from '../lib/reader';
-import { buildWebSearchRouteUrl } from '../lib/webSearch';
+import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 import { WebAuthSyncClient } from '../lib/webAuthSyncClient';
 import {
   WebAccountSyncController,
@@ -28,20 +27,14 @@ import { WebAccountSyncPanel } from '../components/WebAccountSyncPanel';
 import { AppShellHeader } from '../components/AppShellHeader';
 
 export default function HomePage() {
-  const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [theme, setTheme] = useState<WebThemeName>('light');
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
 
   useEffect(() => {
     setUiLang(readStoredWebUiLang());
   }, []);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
 
   const handleChangeUiLang = (next: WebUiLang) => {
     setUiLang(next);
@@ -99,17 +92,7 @@ export default function HomePage() {
   const catalogBooks = catalog.data?.manifest.books ?? [];
   const manifestSignatureVerified = Boolean(catalog.data?.manifestSignatureVerified);
 
-  const books = catalogBooks.filter((b) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    const meta = metadataByKey.get(`${b.book_id}::${b.edition_id}`) ?? metadataByKey.get(b.book_id);
-    return (
-      b.book_id.toLowerCase().includes(q) ||
-      (meta?.title.toLowerCase().includes(q) ?? false) ||
-      (meta?.publisher_name?.toLowerCase().includes(q) ?? false) ||
-      (meta?.language.toLowerCase().includes(q) ?? false)
-    );
-  });
+  const books = catalogBooks;
 
   const activeBook = catalogBooks.find((b) => b.book_id === selectedId) ?? books[0];
   const activeCatalogMeta = activeBook
@@ -164,8 +147,6 @@ export default function HomePage() {
       )
     : '/';
 
-  const onlineSearchHref = buildWebSearchRouteUrl({ query });
-
   const copyHawala = async () => {
     const title = activeMeta.title;
     const authorPart = activeMeta.author ? ` (${activeMeta.author})` : '';
@@ -192,48 +173,21 @@ export default function HomePage() {
     <div style={{ height: '100vh', overflowY: 'auto', backgroundColor: 'var(--mk-bg)' }}>
       <AppShellHeader
         activeNav="library"
-        theme={theme}
-        onChangeTheme={setTheme}
         accountLabel={accountButtonLabel}
         accountStatus={accountState.status}
         onOpenAccount={() => setAccountOpen(true)}
-        initialSearchQuery={query}
       />
-      <main dir="rtl" style={{ maxWidth: 1080, margin: '0 auto', padding: '24px 20px 48px' }}>
-
-        <section style={{ marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--mk-surface)' }}>
-            <Search size={16} />
-            <input
-              type="search"
-              placeholder="کتاب، مصنف یا زبان تلاش کریں…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              style={{
-                flex: 1,
-                border: 'none',
-                outline: 'none',
-                backgroundColor: 'transparent',
-                fontFamily: 'var(--mk-font-arabic-ui)',
-                fontSize: 14,
-              }}
-            />
-            <Link
-              href={onlineSearchHref}
-              style={{
-                padding: '5px 10px',
-                borderRadius: 6,
-                backgroundColor: 'var(--mk-footnote-bg)',
-                color: 'var(--mk-accent)',
-                textDecoration: 'none',
-                fontFamily: 'var(--mk-font-arabic-ui)',
-                fontSize: 12,
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              متن میں تلاش
-            </Link>
+      <main dir="rtl" style={{ maxWidth: 1080, margin: '0 auto', padding: '20px 20px 48px' }}>
+        <section style={{ marginBottom: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <h1 style={{ margin: 0, fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 18, fontWeight: 700 }}>
+              کتب خانہ
+            </h1>
+            {!catalog.isLoading && !catalog.isError && (
+              <span style={{ fontFamily: 'var(--mk-font-arabic-ui)', fontSize: 12, color: 'var(--mk-text-secondary)' }}>
+                کل کتب: {books.length}
+              </span>
+            )}
           </div>
 
           {catalog.isLoading && (
