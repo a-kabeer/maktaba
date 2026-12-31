@@ -8,10 +8,13 @@
 ## 2. Locked Typography (Self-Hosted SIL OFL 1.1)
 | Role | Font Family | Rule |
 | :--- | :--- | :--- |
-| Urdu prose & UI | `Mehr Nastaliq Web` | ONLY allowed Nastaliq font (zero `Noto Nastaliq Urdu`) |
+| Urdu prose (Mandatory Default) | `Mehr Nastaliq Web` | Mandatory Urdu default; ONLY allowed Nastaliq font (zero `Noto Nastaliq Urdu`, zero `Jameel Noori Nastaleeq`, **zero silent fallback**) |
+| Urdu Naskh performance toggle (Explicit Opt-In, `ACT-09` — `MKB-96`) | `Amiri` *(Proposed / Unverified — Spec Only, Not Yet Implemented)* | Explicit user-controlled toggle only (default `OFF`; never silently enabled by RAM, API level, or heuristics); gated on Urdu glyph (`ٹ، ڈ، ڑ، ں، ے، ہ، ھ، ک، گ`) & `ZWNJ` shaping verification across Android (API 24–28 & 33+), Desktop, and Web |
 | Arabic reading / Quran / Hadith | `Amiri` | High legibility with diacritics |
-| Arabic UI / headers / badges | `Noto Sans Arabic` | Crisp, compact UI labels |
+| Arabic / Urdu UI chrome, headers & badges | `Noto Sans Arabic` | Bundled crisp sans-serif UI font (strictly distinct from unbundled `Noto Naskh Arabic`) |
 | English / numerals | `Inter` | Clean sans-serif |
+
+> **Fallback & Budget Boundary (`MKB-96` — Specification-Only, Not Yet Implemented):** **`Noto Naskh Arabic`** is **unbundled** and serves only as a Naskh serif fallback candidate if `Amiri` fails Urdu glyph/`ZWNJ` shaping verification; adopting it requires measuring its binary-size impact against the `< 30 MB` provisional `arm64-v8a` budget. Plain-language UI labels for the opt-in toggle MUST avoid font/API jargon (e.g., `اردو خط: نستعلیق (معیاری)` vs. `نسخ (ہلکا اور تیز)`).
 
 ## 3. Core User Workflows
 1. **Browse Library (`کتب خانہ`):** Default Urdu-first book list with instant search by title, author, or language.
