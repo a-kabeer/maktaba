@@ -25,7 +25,7 @@
 
 - **Tab 1: `کتب خانہ` (Library)**
   - **Top Bar:** Instant catalog search field (`کتاب یا مصنف تلاش کریں`), Filter sheet button (`فلٹر`), Online/Offline status pill (`آن لائن` / `آف لائن` — tap to refresh catalog `دوبارہ جانچیں`), Downloads queue icon (`ڈاؤن لوڈز`).
-  - **Sub-Tabs / Chips:** `تمام کتابیں` (All), `محفوظ کتابیں` (Downloaded on device), `زمرہ جات` (Category tree), `میری الماری` (Explicit Cloud Shelf — `v1.0 — Gated`, visible only when signed in AND `Gate 1` + `TB-1` + `TB-2` pass).
+  - **Sub-Tabs / Chips:** `تمام کتابیں` (All Public Catalog), `محفوظ کتابیں` (Downloaded Public Catalog Books), `ذاتی دستاویزات` (Private On-Device Imports — `PDF / TXT` planned `v1.1`; `EPUB` **Blocked / Not Available** until parser audit passes — `MKB-91`, proposed isolated `private_imports/` target with `+ دستاویز درآمد کریں` action and `ذاتی دستاویز — صرف اس آلے پر` badge; zero `AMD-02` badge, zero Cloud Shelf, zero Deep Link), `زمرہ جات` (Category tree), `میری الماری` (Explicit Cloud Shelf — `v1.0 — Gated`, public catalog only, visible only when signed in AND `Gate 1` + `TB-1` + `TB-2` pass).
   - **Filter Bottom Sheet:** Language (`اردو` default, `عربی`), Category (`زمرہ`), Author (`مصنف`), Hijri Century (`صدی ہجری`), Format (`متن`, `PDF`, `متن + PDF`), Print-Verified Only (`صرف موافق للمطبوع` — strictly fail-closed `AMD-02`), Hide Ignored Books (`نظرانداز کتابیں چھپائیں`).
   - **Book Card Modal (`بطاقة الكتاب`):** Title, Author(s) & roles, Publisher, Edition label, Hijri year, Volume/Page count, Format badge (`متن` / `PDF` / `متن + PDF`), Print status badge (`موافق للمطبوع` ONLY if fail-closed `AMD-02` passes; otherwise `ترقيم رقمي`), Actions: `مطالعہ کریں` (Read), `ڈاؤن لوڈ کریں` / `روکیں` / `جاری رکھیں` / `منسوخ کریں` / `آلے سے ہٹائیں` (Download/Pause/Resume/Cancel/Delete local binary), `الماری میں شامل کریں` (`v1.0 — Gated` on `Gate 1` + `TB-1` + `TB-2`), `نظرانداز کریں` (Ignore).
   - **Downloads & Storage Screen:** Active progress bar, pause/resume/**cancel (`منسوخ کریں` — cleans `.part`/`.tmp` and staging row)**, free-disk warning, per-book delete (preserves user notes).
@@ -57,7 +57,7 @@
 
 | Menu (Urdu) | Menu Items | Release |
 | :--- | :--- | :---: |
-| **`فائل` (File)** | `کتب خانہ کھولیں`, `محفوظ نشست کھولیں` (Open Session), `موجودہ نشست محفوظ کریں` (Save Session), `ڈاؤن لوڈ منیجر`, `مقامی بیک اپ بنائیں` (Local Backup: JSON/MD/SQLite), `بیک اپ بحال کریں` (Restore Backup), `مقامی ڈیٹا صاف کریں` (Local Data Reset), `باہر نکلیں` (Quit) | `v1.0` |
+| **`فائل` (File)** | `کتب خانہ کھولیں`, `ذاتی دستاویز درآمد کریں` (Import Private Document: PDF/TXT planned `v1.1`; EPUB Blocked until parser audit — `MKB-91`, local-only), `محفوظ نشست کھولیں` (Open Session), `موجودہ نشست محفوظ کریں` (Save Session), `ڈاؤن لوڈ منیجر`, `مقامی بیک اپ بنائیں` (Local Backup: JSON/MD/SQLite), `بیک اپ بحال کریں` (Restore Backup), `مقامی ڈیٹا صاف کریں` (Local Data Reset), `باہر نکلیں` (Quit) | `v1.0` *(Private Import: `v1.1`)* |
 | **`مطالعہ` (Read/View)** | `فہرستِ مضامین پین` (TOC Pane, if available), `حواشی پین` (Footnotes Pane, if structured data exists), `متن / PDF تبدیلی` (Hybrid w/ verified mappings only), `اعراب دکھائیں/چھپائیں` (Unicode modes only), `تھیم اور خط` (Theme & Fonts), `دوہرا مطالعہ پین` (Split-Pane — `v1.1`) | `v1.0` *(Split-Pane: `v1.1`)* |
 | **`تلاش` (Search)** | `مکمل کتب خانے میں تلاش` (`Ctrl+K`), `موجودہ کتاب میں تلاش` (`Ctrl+F`, Unicode modes only), `متنِ اصل / وسیع تلاش`, `تلاش کے دائرے` (Saved Scopes — `v1.1`), `لغت` (Dictionary — `v1.1`) | `v1.0` *(Scopes/Dict: `v1.1`)* |
 | **`نوٹس اور تحقیق` (Notes)** | `تمام نوٹس`, `بک مارکس اور نشانات`, `متنازعہ نسخے` (Conflict Copies), `تحقیقی منصوبے` (Research Workspaces & Exports — `v1.1`) | `v1.0` *(Workspaces: `v1.1`)* |
@@ -100,7 +100,7 @@
 | `/account/privacy` | `رازداری اور ڈیٹا` | Privacy toggles, Request Data Export, In-App Account Deletion (re-auth required) | `v1.0 — Gated` |
 | `/privacy` | `رازداری کی پالیسی` | Public static Privacy Policy page (required for Google Play & Apple App Store) | `v1.0` |
 
-> **Web Explicit Non-Features:** No 50 GB local offline downloads, no local Tantivy indexing, no direct SQLite access, no Cloud Shelf Add/Remove/Restore actions, and no Guest-mode persistent browser annotations. Once `/search` is enabled, Guest users can read, search, and copy `حوالہ` freely without signing in.
+> **Web Explicit Non-Features:** No 50 GB local offline downloads, no private on-device document import or server file uploads (`MKB-91`), no local Tantivy indexing, no direct SQLite access, no Cloud Shelf Add/Remove/Restore actions, and no Guest-mode persistent browser annotations. Once `/search` is enabled, Guest users can read, search, and copy `حوالہ` freely without signing in.
 
 ---
 
@@ -147,6 +147,7 @@
 | **`ACT-29`** | Dictionary / Lughat Lookup (`لغت`) | M, D, W | `v1.1` | Tantivy search op; Local DB op (M/D); Backend endpoint (W) | M/D: local `crates/tantivy-index` (`DictionaryIndex`) + `002_book.sql` (Unicode modes & Dictionary tab); **W: `/dictionary` route + reader word-tap sheet via Go API (`GET /api/v1/dictionary`) invoking Rust Tantivy** | `Existing — Verified` (engine); `Planned — TB-1` (W route) | `TB-1` (`v1.1` dict route) |
 | **`ACT-30`** | Split-Pane Reader & Ayah/Hadith Anchor Jump | D (Full); M, W (Limited) | `v1.1` | Local DB op (M/D); Backend endpoint (W); Navigation / UI-only | `passage_anchors`; D: full `dockview-react` split-pane; **M (Limited): quick-switch reference bottom sheet (`موازنہ شیٹ`)**; **W (Limited): wide-viewport comparison drawer** | `Schema Ready` | `None` |
 | **`ACT-31`** | Mobile Quote Studio (`اقتباس تیار کریں` — PDF Page-Range) & Voice Search (`آواز سے تلاش`) | M | `v1.1` | Native OS capability; Local DB op | **Quote Studio (PDF reading modes only):** `pdfrx`/PDFium page-range → high-DPI PNG/PDF → Android `MediaStore` or **iOS native Share/Save sheet (`UIActivityViewController` / Files / Photos)**; **Voice Search:** OS Speech API (permission prompt, mic-denied & unavailable-service fallback states) | `Planned — v1.1` | `None` |
+| **`ACT-32`** | Private On-Device Document Import, Read & Delete (`ذاتی دستاویز درآمد کریں`, `ذاتی دستاویزات` — `MKB-91`) | M, D *(W: Not Supported)* | `v1.1` *(P1-6)* | Native OS capability (SAF/Files/Tauri dialog); Proposed local filesystem & isolated DB op | Read-only `ACTION_OPEN_DOCUMENT` (`openInputStream`, zero storage perms) / iOS `UIDocumentPickerViewController` / Tauri dialog → staged validation → **proposed targets** `private_imports/files/{doc_id}.{ext}` + `private_imports/private_imports.db` (`005_private_imports.sql`) (`docs/13_private_on_device_document_import_and_isolation_firewall.md`); mandatory zero-upload / zero-catalog / zero-Tantivy / zero-sync firewall (*unverified until impl & QA*); **PDF/TXT planned; EPUB Blocked / Not Available until 6-point parser audit passes** | `Spec Locked — Not Implemented (MKB-91)` | `None` *(Offline & Guest-Accessible; firewall QA & EPUB parser audit pending)* |
 
 ---
 
@@ -156,7 +157,7 @@
 
 | Condition | Exact UI / Menu Behavior |
 | :--- | :--- |
-| **Offline (Mobile & Desktop)** | `کتب خانہ`, `تلاش`, `محفوظات`, `مطالعہ`, **Local SAF Backup/Restore (`ACT-24A`)**, and **Local Data Reset Controls (`ACT-24B`)** stay 100% active offline. Download buttons, `دوبارہ جانچیں`, Sign-In, Manage Devices, Cloud Export (`ACT-24`), and Delete Account show disabled state + plain Urdu offline notice. |
+| **Offline (Mobile & Desktop)** | `کتب خانہ`, `تلاش`, `محفوظات`, `مطالعہ`, **Local SAF Backup/Restore (`ACT-24A`)**, **Local Data Reset Controls (`ACT-24B`)**, and **Private On-Device Document Import (`ACT-32`, `v1.1`)** stay 100% active offline. Download buttons, `دوبارہ جانچیں`, Sign-In, Manage Devices, Cloud Export (`ACT-24`), and Delete Account show disabled state + plain Urdu offline notice. |
 | **Guest Mode (Not Signed In)** | **Local SAF Backup/Restore (`ACT-24A`)** and **4-Category Local Data Reset Controls (`ACT-24B`)** remain fully visible and active with zero login wall. `میری الماری` (Cloud Shelf), Sync Now, Manage Devices, Privacy Toggles, Cloud Export (`ACT-24`), and Delete Account are hidden. On Web, `/search` remains accessible to Guests without sign-in once live. |
 | **Email OTP Auth Gate (`TB-1` + `TB-3`)** | Controls visibility of `اکاؤنٹ میں داخل ہوں` (Sign-In) and Safe Sign-Out. Independent of `Gate 1` — **however, signing in while `Gate 1` is unresolved must NEVER silently migrate guest data or activate synchronization.** |
 | **Migration & Sync Gate (`Gate 1` + `TB-1` + `TB-2` + `TB-4`)** | Controls visibility of Guest-to-Account Migration, `ابھی ہم آہنگ کریں` (Sync Now), and Cloud Shelf Write actions (`الماری میں شامل کریں` / `ہٹائیں`). Remains hidden/disabled if `Gate 1` is unresolved. |
