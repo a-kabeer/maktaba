@@ -56,7 +56,7 @@ cargo run --release -p maktaba-ingest -- ingest `
 - `[ ]` Dual SHA-256 (`zst_sha256` and `db_sha256`) recorded in `manifests/catalog-v1.json` under edition-scoped key `books/{book_id}/{edition_id}/v{version}/book.db.zst`.
 - `[ ]` `is_print_verified: true` set **only** when all AMD-02 provenance conditions (`edition_label`, `publisher_id`, `source_hash`, matching `book_id`/`edition_id`, signed manifest) are satisfied.
 - `[ ]` Verify signed manifest before publishing:
-  ```
+  ```bash
   cargo run --release -p maktaba-ingest -- verify-manifest \
     --manifest services/api/data/manifests/catalog-v1.json \
     --signature services/api/data/manifests/catalog-v1.sig \
@@ -205,7 +205,7 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
 
 #### 6.4.5 Per-ABI Binary-Size & Bundle-Budget Specification
 - **Android Per-ABI Procedure (`bundletool`):**
-  ```
+  ```bash
   cd apps/mobile
   flutter build appbundle --release
   bundletool build-apks \
