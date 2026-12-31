@@ -3,24 +3,40 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Search } from 'lucide-react';
+import { BookOpen, Search, ShieldCheck } from 'lucide-react';
 import { getCatalogBooks, type WebCatalogBookMetadata } from '../lib/api';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 import { formatLanguageLabelUr } from '../lib/libraryFilters';
+import {
+  CHOOSER_SEARCH_SCOPE_OPTIONS,
+  filterChooserBooks,
+  formatMetadataField,
+  resolveBookVerificationBadge,
+  type ChooserSearchScope,
+} from '../lib/bookChooser';
 import { Badge, Modal } from './ui';
 
-export type ChooserSearchScope = 'title' | 'title_publisher' | 'all';
+export type { ChooserSearchScope } from '../lib/bookChooser';
 
 export interface BookChooserModalProps {
   open: boolean;
   onClose: () => void;
+  /**
+   * Authoritative signed-manifest verification state. Defaults fail-closed to false
+   * so unverified catalog payloads never render a print-verified badge.
+   */
+  manifestSignatureVerified?: boolean;
 }
 
-export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
+export function BookChooserModal({
+  open,
+  onClose,
+  manifestSignatureVerified = false,
+}: BookChooserModalProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<ChooserSearchScope>('title_publisher');
+  const [scope, setScope] = useState<ChooserSearchScope>('title_author');
   const [activeIndex, setActiveIndex] = useState(0);
 
   const catalogQuery = useQuery({
@@ -40,16 +56,7 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
 
   const matches = useMemo(() => {
     const books: WebCatalogBookMetadata[] = catalogQuery.data?.books ?? [];
-    const q = query.trim().toLowerCase();
-    if (!q) return books;
-    return books.filter((b) => {
-      if (b.title.toLowerCase().includes(q)) return true;
-      if (scope === 'title') return false;
-      const pub = `${b.publisher_name ?? ''} ${b.edition_label ?? ''}`.toLowerCase();
-      if (pub.includes(q)) return true;
-      if (scope === 'all' && b.excerpt.toLowerCase().includes(q)) return true;
-      return false;
-    });
+    return filterChooserBooks(books, query, scope);
   }, [catalogQuery.data, query, scope]);
 
   useEffect(() => {
@@ -59,6 +66,9 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
   }, [matches.length, activeIndex]);
 
   const selectedBook = matches[activeIndex] ?? null;
+  const selectedBadge = selectedBook
+    ? resolveBookVerificationBadge(selectedBook, { manifestSignatureVerified })
+    : null;
 
   const openBook = (book: WebCatalogBookMetadata) => {
     onClose();
@@ -87,7 +97,12 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
       title="کتاب منتخب کریں (F10)"
       maxWidth={720}
     >
-      <div dir="rtl" style={{ display: 'grid', gap: 12 }} onKeyDown={handleKeyDown}>
+      <div
+        dir="rtl"
+        data-testid="book-chooser-modal"
+        style={{ display: 'grid', gap: 12 }}
+        onKeyDown={handleKeyDown}
+      >
         <div
           style={{
             display: 'flex',
@@ -111,24 +126,29 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
             }}
             placeholder="کتاب تلاش کریں…"
             aria-label="کتاب تلاش کریں"
+            data-testid="book-chooser-search"
             className="mk-shell-search-input"
             style={{ fontSize: 14 }}
           />
           <select
             aria-label="تلاش کا دائرہ"
+            data-testid="book-chooser-scope"
             value={scope}
             onChange={(e) => setScope(e.target.value as ChooserSearchScope)}
             className="mk-shell-search-select"
           >
-            <option value="title">صرف عنوان</option>
-            <option value="title_publisher">عنوان اور ناشر</option>
-            <option value="all">عنوان، ناشر اور متن</option>
+            {CHOOSER_SEARCH_SCOPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.labelUr}
+              </option>
+            ))}
           </select>
         </div>
 
         <div
           role="listbox"
           aria-label="دستیاب کتب"
+          data-testid="book-chooser-list"
           style={{
             display: 'grid',
             gap: 6,
@@ -149,12 +169,16 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
           {matches.map((book, idx) => {
             const active = idx === activeIndex;
             const isUrdu = book.language === 'ur';
+            const badge = resolveBookVerificationBadge(book, {
+              manifestSignatureVerified,
+            });
             return (
               <button
                 key={`${book.book_id}::${book.edition_id}`}
                 type="button"
                 role="option"
                 aria-selected={active}
+                data-testid="book-chooser-option"
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => openBook(book)}
                 className="mk-focusable"
@@ -178,37 +202,49 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
                   gap: 8,
                 }}
               >
-                <span
-                  style={{
-                    fontFamily: isUrdu
-                      ? 'var(--mk-font-urdu)'
-                      : 'var(--mk-font-arabic-reading)',
-                    fontSize: 17,
-                    lineHeight: isUrdu ? 2 : 1.75,
-                  }}
-                >
-                  {book.title}
+                <span style={{ display: 'grid', gap: 2 }}>
+                  <span
+                    style={{
+                      fontFamily: isUrdu
+                        ? 'var(--mk-font-urdu)'
+                        : 'var(--mk-font-arabic-reading)',
+                      fontSize: 17,
+                      lineHeight: isUrdu ? 2 : 1.75,
+                    }}
+                  >
+                    {book.title}
+                  </span>
+                  {(book.author_name || book.category_name) && (
+                    <span className="mk-book-card__meta" style={{ fontSize: 12 }}>
+                      {[book.author_name, book.category_name]
+                        .filter((v): v is string => Boolean(v && v.trim()))
+                        .join(' · ')}
+                    </span>
+                  )}
                 </span>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                   <Badge variant="neutral">
                     {formatLanguageLabelUr(book.language)}
                   </Badge>
-                  <Badge variant="digital">ترقيم رقمي</Badge>
+                  <Badge variant={badge.variant} data-testid="book-verification-badge">
+                    {badge.labelUr}
+                  </Badge>
                 </span>
               </button>
             );
           })}
         </div>
 
-        {selectedBook && (
+        {selectedBook && selectedBadge && (
           <div
+            data-testid="book-chooser-preview"
             style={{
               padding: 12,
               borderRadius: 'var(--mk-radius-md)',
               backgroundColor: 'var(--mk-footnote-bg)',
               border: '1px solid var(--mk-border)',
               display: 'grid',
-              gap: 6,
+              gap: 8,
             }}
           >
             <div
@@ -221,13 +257,7 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
               }}
             >
               <span className="mk-book-card__meta">
-                {formatBookTypeLabel(selectedBook.book_format)}
-                {selectedBook.page_count != null
-                  ? ` · ${selectedBook.page_count} صفحات`
-                  : ''}
-                {selectedBook.publisher_name
-                  ? ` · ${selectedBook.publisher_name}`
-                  : ''}
+                {`مصنف: ${formatMetadataField(selectedBook.author_name)} · زمرہ: ${formatMetadataField(selectedBook.category_name)}`}
               </span>
               <span
                 className="mk-btn mk-btn--primary mk-btn--sm"
@@ -241,6 +271,31 @@ export function BookChooserModal({ open, onClose }: BookChooserModalProps) {
                 <BookOpen size={14} />
                 <span>کھولیں</span>
               </span>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span className="mk-book-card__meta">
+                {formatBookTypeLabel(selectedBook.book_format)}
+                {selectedBook.page_count != null
+                  ? ` · ${selectedBook.page_count} صفحات`
+                  : ''}
+                {selectedBook.publisher_name
+                  ? ` · ${selectedBook.publisher_name}`
+                  : ''}
+                {selectedBook.edition_label
+                  ? ` · ${selectedBook.edition_label}`
+                  : ''}
+              </span>
+              <Badge variant={selectedBadge.variant}>
+                <ShieldCheck size={12} aria-hidden="true" />
+                <span>{selectedBadge.labelUr}</span>
+              </Badge>
             </div>
             {selectedBook.excerpt && (
               <p

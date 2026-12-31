@@ -6,25 +6,46 @@ import { BookOpen, ShieldCheck } from 'lucide-react';
 import type { WebCatalogBookMetadata } from '../lib/api';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 import { formatLanguageLabelUr } from '../lib/libraryFilters';
+import {
+  formatMetadataField,
+  resolveBookVerificationBadge,
+} from '../lib/bookChooser';
 import { Badge, Drawer } from './ui';
 
 export interface BookInfoDrawerProps {
   book: WebCatalogBookMetadata | null;
   open: boolean;
   onClose: () => void;
+  /**
+   * Authoritative signed-manifest verification state. Defaults fail-closed to false
+   * so unverified catalog payloads never render a print-verified badge.
+   */
+  manifestSignatureVerified?: boolean;
 }
 
 /**
  * Shamila-inspired `بطاقة الكتاب` (Book Card) slide-over drawer.
  */
-export function BookInfoDrawer({ book, open, onClose }: BookInfoDrawerProps) {
+export function BookInfoDrawer({
+  book,
+  open,
+  onClose,
+  manifestSignatureVerified = false,
+}: BookInfoDrawerProps) {
   if (!book) return null;
   const isUrdu = book.language === 'ur';
   const href = buildBookDeepLink(book.book_id, 1, 1, book.edition_id);
+  const badge = resolveBookVerificationBadge(book, {
+    manifestSignatureVerified,
+  });
 
   return (
     <Drawer open={open} onClose={onClose} title="کتاب کا تعارف" side="start">
-      <div dir="rtl" style={{ display: 'grid', gap: 16 }}>
+      <div
+        dir="rtl"
+        data-testid="book-info-drawer"
+        style={{ display: 'grid', gap: 16 }}
+      >
         <div style={{ display: 'grid', gap: 8 }}>
           <h3
             style={{
@@ -45,14 +66,15 @@ export function BookInfoDrawer({ book, open, onClose }: BookInfoDrawerProps) {
             <Badge variant="neutral">
               {formatBookTypeLabel(book.book_format)}
             </Badge>
-            <Badge variant="digital">
+            <Badge variant={badge.variant} data-testid="drawer-verification-badge">
               <ShieldCheck size={12} aria-hidden="true" />
-              <span>ترقيم رقمي</span>
+              <span>{badge.labelUr}</span>
             </Badge>
           </div>
         </div>
 
         <dl
+          data-testid="drawer-metadata-list"
           style={{
             margin: 0,
             display: 'grid',
@@ -65,10 +87,16 @@ export function BookInfoDrawer({ book, open, onClose }: BookInfoDrawerProps) {
             fontSize: 13,
           }}
         >
+          <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>مصنف</dt>
+          <dd style={{ margin: 0 }}>{formatMetadataField(book.author_name)}</dd>
+          <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>زمرہ</dt>
+          <dd style={{ margin: 0 }}>{formatMetadataField(book.category_name)}</dd>
           <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>ناشر</dt>
-          <dd style={{ margin: 0 }}>{book.publisher_name ?? '—'}</dd>
+          <dd style={{ margin: 0 }}>{formatMetadataField(book.publisher_name)}</dd>
           <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>طباعت</dt>
-          <dd style={{ margin: 0 }}>{book.edition_label ?? '—'}</dd>
+          <dd style={{ margin: 0 }}>{formatMetadataField(book.edition_label)}</dd>
+          <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>توثیق</dt>
+          <dd style={{ margin: 0 }}>{badge.labelUr}</dd>
           <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>جلدیں</dt>
           <dd style={{ margin: 0 }}>{book.volume_count}</dd>
           <dt style={{ color: 'var(--mk-text-secondary)', fontWeight: 600 }}>صفحات</dt>
