@@ -75,31 +75,80 @@ fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Validates strict UTC timestamp grammar required by `001_catalog.sql`:
-/// `YYYY-MM-DDTHH:MM:SSZ`.
+fn is_leap_year(year: u32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Validates strict calendar-valid UTC timestamp required by `001_catalog.sql`:
+/// `YYYY-MM-DDTHH:MM:SSZ` with valid Gregorian calendar date and 24-hour clock bounds.
 pub fn is_valid_utc_timestamp(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 20 {
         return false;
     }
     let digit_positions = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
-    digit_positions.iter().all(|&i| bytes[i].is_ascii_digit())
+    let grammar_ok = digit_positions.iter().all(|&i| bytes[i].is_ascii_digit())
         && bytes[4] == b'-'
         && bytes[7] == b'-'
         && bytes[10] == b'T'
         && bytes[13] == b':'
         && bytes[16] == b':'
-        && bytes[19] == b'Z'
+        && bytes[19] == b'Z';
+    if !grammar_ok {
+        return false;
+    }
+
+    let Ok(year) = value[0..4].parse::<u32>() else {
+        return false;
+    };
+    let Ok(month) = value[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = value[8..10].parse::<u32>() else {
+        return false;
+    };
+    let Ok(hour) = value[11..13].parse::<u32>() else {
+        return false;
+    };
+    let Ok(minute) = value[14..16].parse::<u32>() else {
+        return false;
+    };
+    let Ok(second) = value[17..19].parse::<u32>() else {
+        return false;
+    };
+
+    year >= 1
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year, month)).contains(&day)
+        && hour <= 23
+        && minute <= 59
+        && second <= 59
 }
 
 /// Strict AMD-02 + MKB-83 fail-closed parity resolver.
 ///
 /// `is_print_verified = true` and `print_parity_status = "VERIFIED"` are emitted
 /// ONLY when ALL of the following verified provenance fields are present and valid:
-/// - `claimed_verified` is true (or `requested_parity_status == Some("VERIFIED")`)
+/// - `claimed_verified` is `true` (when `false`, `is_print_verified` ALWAYS fails closed to `false`)
+/// - `requested_parity_status` is `None` or `Some("VERIFIED")`
 /// - non-empty `edition_label`, `publisher_id`, `source_hash`
 /// - non-empty `print_parity_evidence_ref`
-/// - valid UTC `print_parity_verified_at_utc` (`YYYY-MM-DDTHH:MM:SSZ`)
+/// - calendar-valid UTC `print_parity_verified_at_utc` (`YYYY-MM-DDTHH:MM:SSZ`)
 /// - `print_parity_coverage` equals `"FULL_EDITION"` or starts with `"FULL_EDITION:"`
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_amd02_parity_state(
@@ -128,8 +177,9 @@ pub fn resolve_amd02_parity_state(
 
     let status_req = requested_parity_status.map(str::trim);
 
-    // Check full VERIFIED parity path.
-    let wants_verified = claimed_verified || status_req == Some("VERIFIED");
+    // Check full VERIFIED parity path: `claimed_verified` MUST be true.
+    let wants_verified =
+        claimed_verified && (status_req.is_none() || status_req == Some("VERIFIED"));
     let coverage_is_full = coverage.as_deref().is_some_and(|c| {
         c == "FULL_EDITION" || (c.starts_with("FULL_EDITION:") && !c[13..].trim().is_empty())
     });
@@ -206,6 +256,9 @@ pub fn open_or_init_catalog_db(catalog_db_path: &Path) -> Result<Connection, Box
 /// Incrementally upsert a verified book edition and its normalized entities into `catalog.db`.
 /// Uses `ON CONFLICT ... DO UPDATE` exclusively (never `INSERT OR REPLACE`) to preserve
 /// previously ingested records and avoid triggering `DELETE` / FK cascades.
+/// For the re-ingested `(book_id, edition_id)`, replaces any obsolete `'author'` link in
+/// `book_authors` when the authoritative `author_id` changes while preserving other roles and
+/// all other books/editions.
 pub fn upsert_catalog_book(
     conn: &mut Connection,
     input: &CatalogBookInput,
@@ -349,7 +402,14 @@ pub fn upsert_catalog_book(
         ],
     )?;
 
-    // 5. Book-Author junction row (composite PK: book_id, edition_id, author_id, role)
+    // 5. Book-Author junction row (composite PK: book_id, edition_id, author_id, role).
+    // Remove any stale 'author' mapping for this exact (book_id, edition_id) if author_id changed,
+    // while preserving other roles (editor_muhaqqiq, translator, commentator) and other books.
+    tx.execute(
+        "DELETE FROM book_authors
+         WHERE book_id = ?1 AND edition_id = ?2 AND role = 'author' AND author_id != ?3",
+        params![input.book_id, input.edition_id, input.author_id],
+    )?;
     tx.execute(
         "INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order)
          VALUES (?1, ?2, ?3, 'author', 0)
@@ -505,6 +565,64 @@ mod tests {
         std::env::temp_dir().join(format!("mk_cat_{prefix}_{}_{nanos}", std::process::id()))
     }
 
+    fn sample_book_input(book_id: &str, edition_id: &str, author_id: &str) -> CatalogBookInput {
+        CatalogBookInput {
+            book_id: book_id.to_string(),
+            edition_id: edition_id.to_string(),
+            version: 1,
+            category_id: "cat-1".to_string(),
+            category_name_ar: None,
+            category_name_ur: Some("تفسیر".to_string()),
+            category_name_en: None,
+            author_id: author_id.to_string(),
+            author_name_ar: None,
+            author_name_ur: Some(format!("مصنف {author_id}")),
+            author_name_en: None,
+            author_century_hijri: Some(14),
+            publisher_id: None,
+            publisher_name_ar: None,
+            publisher_name_ur: None,
+            publisher_name_en: None,
+            title_ar: None,
+            title_ur: Some(format!("کتاب {book_id}")),
+            title_en: None,
+            language: "ur".to_string(),
+            rtl_script: "arab-ur".to_string(),
+            book_format: "unicode".to_string(),
+            is_dictionary: false,
+            edition_label: None,
+            volume_count: 1,
+            page_count: Some(10),
+            db_compressed_bytes: 512,
+            db_uncompressed_bytes: 2048,
+            db_zst_sha256: "a".repeat(64),
+            db_sha256: "b".repeat(64),
+            source_library: "test_fixture".to_string(),
+            source_hash: None,
+            rights_status: "public_domain".to_string(),
+            parity: resolve_amd02_parity_state(false, None, None, None, None, None, None, None, None),
+        }
+    }
+
+    #[test]
+    fn utc_timestamp_validates_calendar_and_clock_bounds() {
+        assert!(is_valid_utc_timestamp("2026-01-01T00:00:00Z"));
+        assert!(is_valid_utc_timestamp("2024-02-29T23:59:59Z")); // leap year
+        assert!(is_valid_utc_timestamp("2000-02-29T12:30:45Z")); // 400-year leap year
+
+        assert!(!is_valid_utc_timestamp("2026-01-01"));
+        assert!(!is_valid_utc_timestamp("2026-02-29T00:00:00Z")); // non-leap year
+        assert!(!is_valid_utc_timestamp("1900-02-29T00:00:00Z")); // 100-year non-leap
+        assert!(!is_valid_utc_timestamp("2026-04-31T00:00:00Z")); // April has 30 days
+        assert!(!is_valid_utc_timestamp("2026-13-01T00:00:00Z")); // invalid month
+        assert!(!is_valid_utc_timestamp("2026-00-10T00:00:00Z")); // zero month
+        assert!(!is_valid_utc_timestamp("2026-01-00T00:00:00Z")); // zero day
+        assert!(!is_valid_utc_timestamp("2026-01-01T24:00:00Z")); // hour 24
+        assert!(!is_valid_utc_timestamp("2026-01-01T00:60:00Z")); // minute 60
+        assert!(!is_valid_utc_timestamp("2026-01-01T00:00:60Z")); // second 60
+        assert!(!is_valid_utc_timestamp("0000-01-01T00:00:00Z")); // year 0
+    }
+
     #[test]
     fn amd02_parity_fails_closed_without_complete_provenance() {
         // Missing parity evidence -> fails closed even if edition, publisher, source_hash exist
@@ -524,7 +642,24 @@ mod tests {
         assert_eq!(missing_ev.print_parity_coverage, "NONE");
         assert_eq!(missing_ev.text_provenance_level, "LEVEL_2_DIGITIZED_UNICODE");
 
-        // Invalid timestamp format -> fails closed
+        // claimed_verified = false MUST fail closed even when print_parity_status="VERIFIED" and all provenance is present
+        let unclaimed = resolve_amd02_parity_state(
+            false,
+            Some("طبع اول ۱۴۴۶ھ"),
+            Some("pub-kabeer"),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+            Some("VERIFIED"),
+            Some("ev-parity-001"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
+            Some("LEVEL_1_PRINT_VERIFIED_PROOFREAD"),
+        );
+        assert!(!unclaimed.is_print_verified);
+        assert_eq!(unclaimed.print_parity_status, "NOT_VERIFIED");
+        assert_eq!(unclaimed.print_parity_coverage, "NONE");
+        assert_eq!(unclaimed.text_provenance_level, "LEVEL_2_DIGITIZED_UNICODE");
+
+        // Invalid calendar timestamp -> fails closed
         let bad_ts = resolve_amd02_parity_state(
             true,
             Some("Ed 1"),
@@ -533,7 +668,7 @@ mod tests {
             Some("VERIFIED"),
             Some("ev-001"),
             Some("FULL_EDITION"),
-            Some("2026-01-01"),
+            Some("2026-02-29T00:00:00Z"),
             None,
         );
         assert!(!bad_ts.is_print_verified);
@@ -558,6 +693,136 @@ mod tests {
             verified.text_provenance_level,
             "LEVEL_1_PRINT_VERIFIED_PROOFREAD"
         );
+    }
+
+    #[test]
+    fn amd02_partial_and_mismatch_parity_resolution_and_fail_closed() {
+        // Valid PARTIAL with full evidence -> PARTIAL, is_print_verified = false
+        let partial = resolve_amd02_parity_state(
+            false,
+            Some("Ed 1"),
+            Some("pub-1"),
+            Some("deadbeef"),
+            Some("PARTIAL"),
+            Some("ev-partial-01"),
+            Some("PARTIAL:v1:p1-100"),
+            Some("2026-03-15T08:00:00Z"),
+            Some("LEVEL_2_DIGITIZED_UNICODE"),
+        );
+        assert!(!partial.is_print_verified);
+        assert_eq!(partial.print_parity_status, "PARTIAL");
+        assert_eq!(partial.print_parity_coverage, "PARTIAL:v1:p1-100");
+        assert_eq!(
+            partial.print_parity_evidence_ref.as_deref(),
+            Some("ev-partial-01")
+        );
+
+        // Valid MISMATCH with full evidence -> MISMATCH, is_print_verified = false (even if claimed_verified = true)
+        let mismatch = resolve_amd02_parity_state(
+            true,
+            Some("Ed 1"),
+            Some("pub-1"),
+            Some("deadbeef"),
+            Some("MISMATCH"),
+            Some("ev-mismatch-01"),
+            Some("MISMATCH:v1:p42-offset+1"),
+            Some("2026-03-15T09:00:00Z"),
+            Some("LEVEL_3_MACHINE_OCR"),
+        );
+        assert!(!mismatch.is_print_verified);
+        assert_eq!(mismatch.print_parity_status, "MISMATCH");
+        assert_eq!(mismatch.print_parity_coverage, "MISMATCH:v1:p42-offset+1");
+        assert_eq!(mismatch.text_provenance_level, "LEVEL_3_MACHINE_OCR");
+
+        // Malformed PARTIAL/MISMATCH coverage -> fails closed to NOT_VERIFIED
+        let bad_partial = resolve_amd02_parity_state(
+            false,
+            None,
+            None,
+            None,
+            Some("PARTIAL"),
+            Some("ev-partial-02"),
+            Some("PARTIAL:   "),
+            Some("2026-03-15T08:00:00Z"),
+            None,
+        );
+        assert!(!bad_partial.is_print_verified);
+        assert_eq!(bad_partial.print_parity_status, "NOT_VERIFIED");
+        assert_eq!(bad_partial.print_parity_coverage, "NONE");
+    }
+
+    #[test]
+    fn reingest_same_edition_replaces_obsolete_author_and_preserves_other_books() {
+        let root = unique_temp_dir("reingest_author");
+        let db_path = root.join("catalog/catalog.db");
+        let mut conn = open_or_init_catalog_db(&db_path).unwrap();
+
+        let book_a_v1 = sample_book_input("book-a", "ed-1", "auth-old");
+        let book_b = sample_book_input("book-b", "ed-1", "auth-other");
+        upsert_catalog_book(&mut conn, &book_a_v1).unwrap();
+        upsert_catalog_book(&mut conn, &book_b).unwrap();
+
+        // Add a non-'author' role on book-a to ensure only obsolete 'author' rows are replaced.
+        conn.execute(
+            "INSERT INTO authors (author_id, name_ur) VALUES ('ed-muhaqqiq', 'محقق')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order)
+             VALUES ('book-a', 'ed-1', 'ed-muhaqqiq', 'editor_muhaqqiq', 1)",
+            [],
+        )
+        .unwrap();
+
+        // Re-ingest book-a with corrected author_id = 'auth-new'
+        let mut book_a_v2 = sample_book_input("book-a", "ed-1", "auth-new");
+        book_a_v2.version = 2;
+        upsert_catalog_book(&mut conn, &book_a_v2).unwrap();
+        validate_catalog_db(&conn).unwrap();
+
+        // book-a must have ONLY 'auth-new' for role='author'
+        let mut stmt = conn
+            .prepare(
+                "SELECT author_id FROM book_authors
+                 WHERE book_id = 'book-a' AND edition_id = 'ed-1' AND role = 'author'",
+            )
+            .unwrap();
+        let book_a_authors: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(book_a_authors, vec!["auth-new".to_string()]);
+
+        // Non-'author' role on book-a must still be preserved
+        let editor_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM book_authors
+                 WHERE book_id = 'book-a' AND edition_id = 'ed-1' AND role = 'editor_muhaqqiq'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(editor_count, 1);
+
+        // book-b and its author mapping must remain untouched
+        let book_b_author: String = conn
+            .query_row(
+                "SELECT author_id FROM book_authors
+                 WHERE book_id = 'book-b' AND edition_id = 'ed-1' AND role = 'author'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(book_b_author, "auth-other");
+
+        let total_books: i64 = conn
+            .query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total_books, 2);
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

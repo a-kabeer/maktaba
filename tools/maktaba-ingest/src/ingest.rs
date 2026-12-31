@@ -1278,6 +1278,155 @@ mod tests {
     }
 
     #[test]
+    fn mkb102_reingest_author_change_and_unclaimed_parity_fail_closed() {
+        let root = unique_temp_dir("mkb102_reingest_hardening");
+        let keys_dir = root.join("keys");
+        let out_dir = root.join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        let seed_hex = "33445566778899001122aabbccddeeff33445566778899001122aabbccddeeff";
+        let kp = generate_offline_keypair("prod-hard-01", &keys_dir, Some(seed_hex)).unwrap();
+
+        // 1. Ingest book-1 with claimed_print_verified=false BUT full VERIFIED parity provenance -> MUST fail closed.
+        let b1_v1_path = root.join("b1_v1.json");
+        let b1_v1 = AuthorizedBookExport {
+            title: "کتابِ تصحیح".to_string(),
+            language: "ur".to_string(),
+            rtl_script: None,
+            author_id: "auth-initial".to_string(),
+            author_name_ar: None,
+            author_name_ur: Some("ابتدائی مصنف".to_string()),
+            author_name_en: None,
+            category_id: "cat-hadith".to_string(),
+            category_name_ar: None,
+            category_name_ur: Some("حدیث".to_string()),
+            category_name_en: None,
+            century_hijri: 14,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "public_domain".to_string(),
+            claimed_print_verified: false,
+            text_provenance_level: Some("LEVEL_1_PRINT_VERIFIED_PROOFREAD".to_string()),
+            print_parity_status: Some("VERIFIED".to_string()),
+            print_parity_evidence_ref: Some("ev-unclaimed-01".to_string()),
+            print_parity_coverage: Some("FULL_EDITION".to_string()),
+            print_parity_verified_at_utc: Some("2026-04-01T12:00:00Z".to_string()),
+            edition_label: Some("طبع اول".to_string()),
+            publisher_id: Some("pub-1".to_string()),
+            publisher_name: Some("ناشر".to_string()),
+            source_library: Some("authorized_export".to_string()),
+            source_record_id: Some("rec-h1".to_string()),
+            source_hash: Some("11".repeat(32)),
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "h1-p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(1),
+                printed_page_no: Some(1),
+                pdf_page_no: None,
+                raw_markup: "متن".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&b1_v1_path, serde_json::to_string(&b1_v1).unwrap()).unwrap();
+
+        let s1 = ingest_authorized_export(&IngestOptions {
+            input_path: b1_v1_path,
+            book_id: "book-hard-1".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(!s1.is_print_verified);
+
+        // 2. Ingest an independent second book to verify multi-book preservation.
+        let b2_path = root.join("b2.json");
+        let mut b2 = b1_v1.clone();
+        b2.title = "دوسری کتاب".to_string();
+        b2.author_id = "auth-keep".to_string();
+        b2.author_name_ur = Some("محفوظ مصنف".to_string());
+        fs::write(&b2_path, serde_json::to_string(&b2).unwrap()).unwrap();
+
+        ingest_authorized_export(&IngestOptions {
+            input_path: b2_path,
+            book_id: "book-hard-2".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+
+        // 3. Re-ingest book-hard-1/ed-1 with corrected author_id = "auth-corrected".
+        let b1_v2_path = root.join("b1_v2.json");
+        let mut b1_v2 = b1_v1;
+        b1_v2.author_id = "auth-corrected".to_string();
+        b1_v2.author_name_ur = Some("درست مصنف".to_string());
+        fs::write(&b1_v2_path, serde_json::to_string(&b1_v2).unwrap()).unwrap();
+
+        let s3 = ingest_authorized_export(&IngestOptions {
+            input_path: b1_v2_path,
+            book_id: "book-hard-1".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 2,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(!s3.is_print_verified);
+        assert_eq!(s3.manifest_version, 3);
+
+        // Verify catalog.db: book-hard-1 has ONLY auth-corrected, is_print_verified=0, NOT_VERIFIED; book-hard-2 untouched.
+        let conn = Connection::open(out_dir.join("catalog/catalog.db")).unwrap();
+        validate_catalog_db(&conn).unwrap();
+
+        let (verified_flag, parity_status): (i64, String) = conn
+            .query_row(
+                "SELECT is_print_verified, print_parity_status FROM books WHERE book_id = 'book-hard-1' AND edition_id = 'ed-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(verified_flag, 0);
+        assert_eq!(parity_status, "NOT_VERIFIED");
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT author_id FROM book_authors WHERE book_id = 'book-hard-1' AND edition_id = 'ed-1' AND role = 'author'",
+            )
+            .unwrap();
+        let authors: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(authors, vec!["auth-corrected".to_string()]);
+
+        let b2_author: String = conn
+            .query_row(
+                "SELECT author_id FROM book_authors WHERE book_id = 'book-hard-2' AND edition_id = 'ed-1' AND role = 'author'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(b2_author, "auth-keep");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn step4_c05_ingest_rejects_restricted_rights_and_invalid_ids() {
         let root = unique_temp_dir("ingest_reject");
         fs::create_dir_all(&root).unwrap();

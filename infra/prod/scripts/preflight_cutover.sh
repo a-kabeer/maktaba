@@ -78,14 +78,57 @@ case "$MODE" in
       [[ -s "${DATA_DIR}/${rel}" ]] || fail "Required provisioned artifact missing or empty: ${DATA_DIR}/${rel}"
     done
 
-    if command -v sqlite3 >/dev/null 2>&1; then
-      QC="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA quick_check;")"
-      [[ "$QC" == "ok" ]] || fail "catalog.db PRAGMA quick_check failed: $QC"
-      FK="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA foreign_keys = ON; PRAGMA foreign_key_check;")"
-      [[ -z "$FK" ]] || fail "catalog.db PRAGMA foreign_key_check failed: $FK"
+    # Fail closed if sqlite3 CLI is unavailable.
+    command -v sqlite3 >/dev/null 2>&1 || fail "sqlite3 CLI is required for check-data SQLite integrity validation"
+
+    QC="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA quick_check;")"
+    [[ "$QC" == "ok" ]] || fail "catalog.db PRAGMA quick_check failed: $QC"
+    FK="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA foreign_keys = ON; PRAGMA foreign_key_check;")"
+    [[ -z "$FK" ]] || fail "catalog.db PRAGMA foreign_key_check failed: $FK"
+    FTS5="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "SELECT COUNT(*) FROM sqlite_master WHERE lower(coalesce(sql, '')) LIKE '%fts5%';")"
+    [[ "$FTS5" == "0" ]] || fail "catalog.db compliance violation: found ${FTS5} forbidden FTS5 objects"
+
+    # Compute local SHA-256 digests (fail closed if no SHA-256 tool is installed).
+    if command -v sha256sum >/dev/null 2>&1; then
+      ACTUAL_RAW_SHA="$(sha256sum "${DATA_DIR}/catalog/catalog.db" | awk '{print $1}')"
+      ACTUAL_ZST_SHA="$(sha256sum "${DATA_DIR}/catalog/catalog.db.zst" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+      ACTUAL_RAW_SHA="$(shasum -a 256 "${DATA_DIR}/catalog/catalog.db" | awk '{print $1}')"
+      ACTUAL_ZST_SHA="$(shasum -a 256 "${DATA_DIR}/catalog/catalog.db.zst" | awk '{print $1}')"
+    else
+      fail "sha256sum or shasum is required for check-data manifest hash verification"
     fi
 
-    echo "OK: runtime data directory verified (${DATA_DIR}/catalog/catalog.db + signed manifest present)"
+    # Extract expected catalog_db metadata from manifests/catalog-v1.json (fail closed if parser unavailable).
+    MANIFEST_PATH="${DATA_DIR}/manifests/catalog-v1.json"
+    if command -v jq >/dev/null 2>&1; then
+      EXPECTED_URL="$(jq -er '.catalog_db.url // empty' "$MANIFEST_PATH")" || fail "manifest missing catalog_db.url"
+      EXPECTED_RAW_SHA="$(jq -er '.catalog_db.sha256_raw // empty' "$MANIFEST_PATH")" || fail "manifest missing catalog_db.sha256_raw"
+      EXPECTED_ZST_SHA="$(jq -er '.catalog_db.sha256_zst // empty' "$MANIFEST_PATH")" || fail "manifest missing catalog_db.sha256_zst"
+    elif command -v python3 >/dev/null 2>&1; then
+      IFS=$'\t' read -r EXPECTED_URL EXPECTED_RAW_SHA EXPECTED_ZST_SHA < <(
+        python3 - "$MANIFEST_PATH" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    data = json.load(f)
+cat = data.get("catalog_db") or {}
+url = str(cat.get("url") or "").strip()
+raw = str(cat.get("sha256_raw") or "").strip()
+zst = str(cat.get("sha256_zst") or "").strip()
+if not (url and raw and zst):
+    sys.exit(1)
+print(f"{url}\t{raw}\t{zst}")
+PY
+      ) || fail "manifest missing required catalog_db fields (url, sha256_raw, sha256_zst)"
+    else
+      fail "jq or python3 is required for check-data manifest hash verification"
+    fi
+
+    [[ "$EXPECTED_URL" == "catalog/catalog.db.zst" ]] || fail "manifest catalog_db.url mismatch: expected 'catalog/catalog.db.zst', got '${EXPECTED_URL}'"
+    [[ "$ACTUAL_RAW_SHA" == "$EXPECTED_RAW_SHA" ]] || fail "catalog/catalog.db sha256 mismatch: expected ${EXPECTED_RAW_SHA}, got ${ACTUAL_RAW_SHA}"
+    [[ "$ACTUAL_ZST_SHA" == "$EXPECTED_ZST_SHA" ]] || fail "catalog/catalog.db.zst sha256 mismatch: expected ${EXPECTED_ZST_SHA}, got ${ACTUAL_ZST_SHA}"
+
+    echo "OK: runtime data directory verified (${DATA_DIR}/catalog/catalog.db + catalog.db.zst match manifest SHA-256 + SQLite checks passed)"
     ;;
 
   smoke)
