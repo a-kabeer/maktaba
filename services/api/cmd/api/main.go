@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -108,16 +110,7 @@ func main() {
 		})
 	})
 
-	mux.HandleFunc("GET /api/v1/catalog/books", func(w http.ResponseWriter, r *http.Request) {
-		resp, status, err := buildCatalogBooksResponse(r.Context(), localBooksDir)
-		if err != nil {
-			log.Printf("catalog books metadata failed: %v", err)
-			http.Error(w, "catalog metadata unavailable", status)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
-	})
+	mux.HandleFunc("GET /api/v1/catalog/books", catalogBooksHandler(localBooksDir))
 
 	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}", func(w http.ResponseWriter, r *http.Request) {
 		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
@@ -405,8 +398,18 @@ func healthHandler(database databasePinger) http.Handler {
 var validBookID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 var validEditionID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+type localCatalogDBArtifact struct {
+	URL       string `json:"url"`
+	ObjectKey string `json:"object_key"`
+	Sha256Raw string `json:"sha256_raw"`
+	DbSha256  string `json:"db_sha256"`
+	Sha256Zst string `json:"sha256_zst"`
+	ZstSha256 string `json:"zst_sha256"`
+}
+
 type localCatalogManifest struct {
-	ManifestVersion int `json:"manifest_version"`
+	ManifestVersion int                     `json:"manifest_version"`
+	CatalogDb       *localCatalogDBArtifact `json:"catalog_db"`
 	Books           []struct {
 		BookID          string          `json:"book_id"`
 		EditionID       string          `json:"edition_id"`
@@ -418,24 +421,38 @@ type localCatalogManifest struct {
 	} `json:"books"`
 }
 
+const (
+	canonicalCatalogDBZstURL     = "catalog/catalog.db.zst"
+	printParityStatusNotVerified = "NOT_VERIFIED"
+	printParityStatusVerified    = "VERIFIED"
+	printParityStatusPartial     = "PARTIAL"
+	printParityStatusMismatch    = "MISMATCH"
+)
+
+var validSHA256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 type catalogBookMetadata struct {
-	BookID          string          `json:"book_id"`
-	EditionID       string          `json:"edition_id"`
-	Version         int             `json:"version"`
-	Title           string          `json:"title"`
-	Language        string          `json:"language"`
-	RtlScript       string          `json:"rtl_script"`
-	BookFormat      string          `json:"book_format"`
-	IsPrintVerified bool            `json:"is_print_verified"`
-	EditionLabel    *string         `json:"edition_label"`
-	PublisherID     *string         `json:"publisher_id"`
-	PublisherName   *string         `json:"publisher_name"`
-	RightsStatus    string          `json:"rights_status"`
-	VolumeCount     int             `json:"volume_count"`
-	PageCount       *int            `json:"page_count"`
-	Excerpt         string          `json:"excerpt"`
-	DbArtifact      json.RawMessage `json:"db_artifact"`
-	PdfArtifact     json.RawMessage `json:"pdf_artifact"`
+	BookID            string          `json:"book_id"`
+	EditionID         string          `json:"edition_id"`
+	Version           int             `json:"version"`
+	Title             string          `json:"title"`
+	AuthorName        *string         `json:"author_name"`
+	CategoryName      *string         `json:"category_name"`
+	Language          string          `json:"language"`
+	RtlScript         string          `json:"rtl_script"`
+	BookFormat        string          `json:"book_format"`
+	IsPrintVerified   bool            `json:"is_print_verified"`
+	PrintParityStatus string          `json:"print_parity_status"`
+	EditionLabel      *string         `json:"edition_label"`
+	PublisherID       *string         `json:"publisher_id"`
+	PublisherName     *string         `json:"publisher_name"`
+	SourceHash        *string         `json:"source_hash"`
+	RightsStatus      string          `json:"rights_status"`
+	VolumeCount       int             `json:"volume_count"`
+	PageCount         *int            `json:"page_count"`
+	Excerpt           string          `json:"excerpt"`
+	DbArtifact        json.RawMessage `json:"db_artifact"`
+	PdfArtifact       json.RawMessage `json:"pdf_artifact"`
 }
 
 type catalogBooksResponse struct {
@@ -443,9 +460,287 @@ type catalogBooksResponse struct {
 	Books           []catalogBookMetadata `json:"books"`
 }
 
-// buildCatalogBooksResponse enriches catalog manifest entries with live SQLite
-// book_meta and first-passage excerpts without modifying the signed manifest.
-// Print verification stays strictly fail-closed until full AMD-02 attestation exists.
+type catalogBookKey struct {
+	BookID    string
+	EditionID string
+}
+
+type catalogDBRow struct {
+	BookID                   string  `json:"book_id"`
+	EditionID                string  `json:"edition_id"`
+	Version                  int     `json:"version"`
+	Language                 string  `json:"language"`
+	RtlScript                string  `json:"rtl_script"`
+	BookFormat               string  `json:"book_format"`
+	TitleAr                  *string `json:"title_ar"`
+	TitleUr                  *string `json:"title_ur"`
+	TitleEn                  *string `json:"title_en"`
+	EditionLabel             *string `json:"edition_label"`
+	PublisherID              *string `json:"publisher_id"`
+	PublisherNameAr          *string `json:"publisher_name_ar"`
+	PublisherNameUr          *string `json:"publisher_name_ur"`
+	PublisherNameEn          *string `json:"publisher_name_en"`
+	SourceHash               *string `json:"source_hash"`
+	RightsStatus             string  `json:"rights_status"`
+	IsHidden                 int     `json:"is_hidden"`
+	VolumeCount              int     `json:"volume_count"`
+	PageCount                *int    `json:"page_count"`
+	IsPrintVerified          int     `json:"is_print_verified"`
+	PrintParityStatus        string  `json:"print_parity_status"`
+	PrintParityEvidenceRef   *string `json:"print_parity_evidence_ref"`
+	PrintParityCoverage      string  `json:"print_parity_coverage"`
+	PrintParityVerifiedAtUTC *string `json:"print_parity_verified_at_utc"`
+	CategoryNameAr           *string `json:"category_name_ar"`
+	CategoryNameUr           *string `json:"category_name_ur"`
+	CategoryNameEn           *string `json:"category_name_en"`
+	AuthorNameAr             *string `json:"author_name_ar"`
+	AuthorNameUr             *string `json:"author_name_ur"`
+	AuthorNameEn             *string `json:"author_name_en"`
+	EvidenceArtifactVerified int     `json:"evidence_artifact_verified"`
+}
+
+const catalogBooksBatchQuery = `SELECT
+  b.book_id,
+  b.edition_id,
+  b.version,
+  b.language,
+  b.rtl_script,
+  b.book_format,
+  b.title_ar,
+  b.title_ur,
+  b.title_en,
+  b.edition_label,
+  b.publisher_id,
+  p.name_ar AS publisher_name_ar,
+  p.name_ur AS publisher_name_ur,
+  p.name_en AS publisher_name_en,
+  b.source_hash,
+  b.rights_status,
+  b.is_hidden,
+  b.volume_count,
+  b.page_count,
+  b.is_print_verified,
+  b.print_parity_status,
+  b.print_parity_evidence_ref,
+  b.print_parity_coverage,
+  b.print_parity_verified_at_utc,
+  c.name_ar AS category_name_ar,
+  c.name_ur AS category_name_ur,
+  c.name_en AS category_name_en,
+  (SELECT a.name_ar FROM book_authors ba JOIN authors a ON a.author_id = ba.author_id WHERE ba.book_id = b.book_id AND ba.edition_id = b.edition_id AND ba.role = 'author' ORDER BY ba.sort_order ASC, ba.author_id ASC LIMIT 1) AS author_name_ar,
+  (SELECT a.name_ur FROM book_authors ba JOIN authors a ON a.author_id = ba.author_id WHERE ba.book_id = b.book_id AND ba.edition_id = b.edition_id AND ba.role = 'author' ORDER BY ba.sort_order ASC, ba.author_id ASC LIMIT 1) AS author_name_ur,
+  (SELECT a.name_en FROM book_authors ba JOIN authors a ON a.author_id = ba.author_id WHERE ba.book_id = b.book_id AND ba.edition_id = b.edition_id AND ba.role = 'author' ORDER BY ba.sort_order ASC, ba.author_id ASC LIMIT 1) AS author_name_en,
+  CASE WHEN ea.evidence_ref IS NOT NULL THEN 1 ELSE 0 END AS evidence_artifact_verified
+FROM books b
+LEFT JOIN categories c ON c.category_id = b.category_id
+LEFT JOIN publishers p ON p.publisher_id = b.publisher_id
+LEFT JOIN evidence_artifacts ea
+  ON ea.evidence_ref = b.print_parity_evidence_ref
+ AND ea.artifact_type = 'PARITY_AUDIT_LOG'
+ AND ea.verification_state = 'VERIFIED';`
+
+func catalogBooksHandler(localBooksDir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, status, err := buildCatalogBooksResponse(r.Context(), localBooksDir)
+		if err != nil {
+			log.Printf("catalog books metadata failed: %v", err)
+			http.Error(w, "catalog metadata unavailable", status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}
+}
+
+func trimOptionalString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+// selectLocalizedName resolves a display name in book-language-first fallback order:
+//   - "ur" (and default): ur -> ar -> en
+//   - "ar": ar -> ur -> en
+//   - "en": en -> ur -> ar
+// Returns nil when all localized fields are NULL or whitespace-only (never falls back to raw IDs).
+func selectLocalizedName(lang string, nameUr, nameAr, nameEn *string) *string {
+	var order []*string
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "ar":
+		order = []*string{nameAr, nameUr, nameEn}
+	case "en":
+		order = []*string{nameEn, nameUr, nameAr}
+	default:
+		order = []*string{nameUr, nameAr, nameEn}
+	}
+	for _, candidate := range order {
+		if trimmed := trimOptionalString(candidate); trimmed != nil {
+			return trimmed
+		}
+	}
+	return nil
+}
+
+func normalizeManifestObjectPath(raw string) string {
+	return strings.TrimPrefix(strings.TrimSpace(raw), "/")
+}
+
+// validateCatalogDBDescriptor checks that the manifest catalog_db descriptor points to
+// catalog/catalog.db.zst, has no conflicting canonical/legacy aliases, and provides a
+// valid 64-char lowercase hex SHA-256 for the uncompressed catalog/catalog.db file.
+func validateCatalogDBDescriptor(art *localCatalogDBArtifact) (string, bool) {
+	if art == nil {
+		return "", false
+	}
+	urlPath := normalizeManifestObjectPath(art.URL)
+	objPath := normalizeManifestObjectPath(art.ObjectKey)
+	if urlPath != "" && objPath != "" && urlPath != objPath {
+		return "", false
+	}
+	effectivePath := urlPath
+	if effectivePath == "" {
+		effectivePath = objPath
+	}
+	if effectivePath != canonicalCatalogDBZstURL {
+		return "", false
+	}
+
+	rawLegacy := strings.ToLower(strings.TrimSpace(art.Sha256Raw))
+	rawCanon := strings.ToLower(strings.TrimSpace(art.DbSha256))
+	if rawLegacy != "" && rawCanon != "" && rawLegacy != rawCanon {
+		return "", false
+	}
+	expectedRaw := rawLegacy
+	if expectedRaw == "" {
+		expectedRaw = rawCanon
+	}
+	if !validSHA256Hex.MatchString(expectedRaw) {
+		return "", false
+	}
+
+	zstLegacy := strings.ToLower(strings.TrimSpace(art.Sha256Zst))
+	zstCanon := strings.ToLower(strings.TrimSpace(art.ZstSha256))
+	if zstLegacy != "" && zstCanon != "" && zstLegacy != zstCanon {
+		return "", false
+	}
+
+	return expectedRaw, true
+}
+
+func verifyFileSHA256(path, expectedHex string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == expectedHex
+}
+
+// loadCatalogDBMetadata verifies LOCAL_BOOKS_DIR/catalog/catalog.db against the manifest
+// catalog_db descriptor and SHA-256, then executes a single batch SQLite query for all rows.
+// Returns nil when catalog.db is missing, invalid, or hash-mismatched so callers degrade
+// gracefully without breaking legacy consumers.
+func loadCatalogDBMetadata(ctx context.Context, booksRoot string, manifest localCatalogManifest) map[catalogBookKey]catalogDBRow {
+	expectedRawSHA, ok := validateCatalogDBDescriptor(manifest.CatalogDb)
+	if !ok {
+		return nil
+	}
+	catalogDBPath := filepath.Join(booksRoot, "catalog", "catalog.db")
+	if !verifyFileSHA256(catalogDBPath, expectedRawSHA) {
+		return nil
+	}
+	rawJSON, err := querySQLiteJSON(ctx, catalogDBPath, catalogBooksBatchQuery)
+	if err != nil {
+		return nil
+	}
+	var rows []catalogDBRow
+	if err := json.Unmarshal(rawJSON, &rows); err != nil {
+		return nil
+	}
+	indexed := make(map[catalogBookKey]catalogDBRow, len(rows))
+	for _, row := range rows {
+		indexed[catalogBookKey{BookID: row.BookID, EditionID: row.EditionID}] = row
+	}
+	return indexed
+}
+
+func isValidCalendarUTCTimestamp(ts string) bool {
+	if len(ts) != len("2006-01-02T15:04:05Z") {
+		return false
+	}
+	parsed, err := time.Parse("2006-01-02T15:04:05Z", ts)
+	if err != nil {
+		return false
+	}
+	return parsed.UTC().Format("2006-01-02T15:04:05Z") == ts
+}
+
+// resolveCatalogBookParity enforces the strict AMD-02 fail-closed trust boundary.
+// Independent server-side cryptographic manifest verification (Ed25519 trust bundle)
+// AND a live VERIFIED PARITY_AUDIT_LOG record in evidence_artifacts are both required
+// before emitting is_print_verified=true or any audited non-NOT_VERIFIED parity status.
+// Until both prerequisites are provisioned, serverTrustVerified is false and every
+// VERIFIED, PARTIAL, and MISMATCH claim fails closed to (false, "NOT_VERIFIED").
+func resolveCatalogBookParity(
+	serverTrustVerified bool,
+	manifestClaimedVerified bool,
+	catRow *catalogDBRow,
+) (bool, string) {
+	if !serverTrustVerified || catRow == nil || catRow.EvidenceArtifactVerified == 0 {
+		return false, printParityStatusNotVerified
+	}
+	evidenceRef := trimOptionalString(catRow.PrintParityEvidenceRef)
+	verifiedAt := trimOptionalString(catRow.PrintParityVerifiedAtUTC)
+	if evidenceRef == nil || verifiedAt == nil || !isValidCalendarUTCTimestamp(*verifiedAt) {
+		return false, printParityStatusNotVerified
+	}
+	status := strings.TrimSpace(catRow.PrintParityStatus)
+	coverage := strings.TrimSpace(catRow.PrintParityCoverage)
+
+	switch status {
+	case printParityStatusVerified:
+		coverageFull := coverage == "FULL_EDITION" ||
+			(strings.HasPrefix(coverage, "FULL_EDITION:") && strings.TrimSpace(strings.TrimPrefix(coverage, "FULL_EDITION:")) != "")
+		if manifestClaimedVerified &&
+			catRow.IsPrintVerified == 1 &&
+			coverageFull &&
+			trimOptionalString(catRow.EditionLabel) != nil &&
+			trimOptionalString(catRow.PublisherID) != nil &&
+			trimOptionalString(catRow.SourceHash) != nil {
+			return true, printParityStatusVerified
+		}
+	case printParityStatusPartial:
+		if strings.HasPrefix(coverage, "PARTIAL:") && strings.TrimSpace(strings.TrimPrefix(coverage, "PARTIAL:")) != "" {
+			return false, printParityStatusPartial
+		}
+	case printParityStatusMismatch:
+		if strings.HasPrefix(coverage, "MISMATCH:") && strings.TrimSpace(strings.TrimPrefix(coverage, "MISMATCH:")) != "" {
+			return false, printParityStatusMismatch
+		}
+	}
+	return false, printParityStatusNotVerified
+}
+
+// buildCatalogBooksResponse enriches catalog manifest entries with verified catalog/catalog.db
+// metadata (author, category, source_hash, visibility/rights) and per-book SQLite book_meta
+// excerpts without modifying the signed manifest.
+// AMD-02 trust boundary: the Go API currently lacks a server-side Ed25519 manifest trust bundle
+// and MKB-102 does not populate evidence_artifacts, so print verification stays strictly
+// fail-closed (is_print_verified=false, print_parity_status="NOT_VERIFIED").
 func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBooksResponse, int, error) {
 	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
 	manifestBytes, err := os.ReadFile(manifestPath)
@@ -456,6 +751,12 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		return catalogBooksResponse{}, http.StatusServiceUnavailable, err
 	}
+
+	// One batch SQLite query against verified catalog/catalog.db (nil if missing/invalid/hash mismatch).
+	catalogRows := loadCatalogDBMetadata(ctx, booksRoot, manifest)
+
+	// Prerequisite gate: server-side Ed25519 trust bundle is not yet configured in services/api.
+	const serverManifestTrustVerified = false
 
 	items := make([]catalogBookMetadata, 0, len(manifest.Books))
 	for _, entry := range manifest.Books {
@@ -468,83 +769,146 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 			pdfArt = json.RawMessage("null")
 		}
 
+		var matchedCatRow *catalogDBRow
+		if catalogRows != nil {
+			if row, exists := catalogRows[catalogBookKey{BookID: entry.BookID, EditionID: entry.EditionID}]; exists {
+				// Enforce hidden and non-public rights restrictions fail-closed.
+				if row.IsHidden != 0 || !rightsStatusIsPublic(row.RightsStatus) {
+					continue
+				}
+				// Only trust catalog metadata when edition version matches the manifest exactly.
+				if row.Version == entry.Version {
+					rowCopy := row
+					matchedCatRow = &rowCopy
+				}
+			}
+		}
+
 		item := catalogBookMetadata{
-			BookID:          entry.BookID,
-			EditionID:       entry.EditionID,
-			Version:         entry.Version,
-			Title:           entry.BookID,
-			Language:        "ur",
-			RtlScript:       "Arab",
-			BookFormat:      entry.BookFormat,
-			IsPrintVerified: false,
-			RightsStatus:    "public_domain",
-			VolumeCount:     1,
-			Excerpt:         "",
-			DbArtifact:      dbArt,
-			PdfArtifact:     pdfArt,
+			BookID:            entry.BookID,
+			EditionID:         entry.EditionID,
+			Version:           entry.Version,
+			Title:             entry.BookID,
+			AuthorName:        nil,
+			CategoryName:      nil,
+			Language:          "ur",
+			RtlScript:         "Arab",
+			BookFormat:        entry.BookFormat,
+			IsPrintVerified:   false,
+			PrintParityStatus: printParityStatusNotVerified,
+			SourceHash:        nil,
+			RightsStatus:      "public_domain",
+			VolumeCount:       1,
+			Excerpt:           "",
+			DbArtifact:        dbArt,
+			PdfArtifact:       pdfArt,
+		}
+
+		// Apply verified catalog.db metadata first (overridden by book_meta where richer).
+		if matchedCatRow != nil {
+			if strings.TrimSpace(matchedCatRow.Language) != "" {
+				item.Language = strings.TrimSpace(matchedCatRow.Language)
+			}
+			if strings.TrimSpace(matchedCatRow.RtlScript) != "" {
+				item.RtlScript = strings.TrimSpace(matchedCatRow.RtlScript)
+			}
+			if strings.TrimSpace(matchedCatRow.BookFormat) != "" {
+				item.BookFormat = strings.TrimSpace(matchedCatRow.BookFormat)
+			}
+			if localizedTitle := selectLocalizedName(item.Language, matchedCatRow.TitleUr, matchedCatRow.TitleAr, matchedCatRow.TitleEn); localizedTitle != nil {
+				item.Title = *localizedTitle
+			}
+			item.EditionLabel = trimOptionalString(matchedCatRow.EditionLabel)
+			item.PublisherID = trimOptionalString(matchedCatRow.PublisherID)
+			item.PublisherName = selectLocalizedName(item.Language, matchedCatRow.PublisherNameUr, matchedCatRow.PublisherNameAr, matchedCatRow.PublisherNameEn)
+			item.SourceHash = trimOptionalString(matchedCatRow.SourceHash)
+			item.RightsStatus = matchedCatRow.RightsStatus
+			if matchedCatRow.VolumeCount > 0 {
+				item.VolumeCount = matchedCatRow.VolumeCount
+			}
+			if matchedCatRow.PageCount != nil && *matchedCatRow.PageCount > 0 {
+				item.PageCount = matchedCatRow.PageCount
+			}
 		}
 
 		dbPath, status := resolveBookDatabase(booksRoot, entry.BookID, entry.EditionID)
-		if status != 0 {
-			items = append(items, item)
-			continue
+		if status == 0 {
+			metaJSON, err := querySQLiteJSON(
+				ctx,
+				dbPath,
+				`SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, publisher_name, source_hash, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, COALESCE((SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(DISTINCT pdf_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(*), 0) FROM passages)) AS page_count, COALESCE((SELECT substr(body_display, 1, 220) FROM passages ORDER BY seq_no LIMIT 1), '') AS excerpt FROM book_meta LIMIT 1;`,
+			)
+			if err == nil {
+				var rows []struct {
+					BookID        string  `json:"book_id"`
+					EditionID     string  `json:"edition_id"`
+					Version       int     `json:"version"`
+					Title         string  `json:"title"`
+					Language      string  `json:"language"`
+					RtlScript     string  `json:"rtl_script"`
+					BookFormat    string  `json:"book_format"`
+					EditionLabel  *string `json:"edition_label"`
+					PublisherID   *string `json:"publisher_id"`
+					PublisherName *string `json:"publisher_name"`
+					SourceHash    *string `json:"source_hash"`
+					RightsStatus  string  `json:"rights_status"`
+					VolumeCount   int     `json:"volume_count"`
+					PageCount     *int    `json:"page_count"`
+					Excerpt       string  `json:"excerpt"`
+				}
+				if err := json.Unmarshal(metaJSON, &rows); err == nil && len(rows) > 0 {
+					row := rows[0]
+					if !rightsStatusIsPublic(row.RightsStatus) {
+						continue
+					}
+					if row.Title != "" {
+						item.Title = row.Title
+					}
+					if row.Language != "" {
+						item.Language = row.Language
+					}
+					if row.RtlScript != "" {
+						item.RtlScript = row.RtlScript
+					}
+					if row.BookFormat != "" {
+						item.BookFormat = row.BookFormat
+					}
+					if label := trimOptionalString(row.EditionLabel); label != nil {
+						item.EditionLabel = label
+					}
+					if pubID := trimOptionalString(row.PublisherID); pubID != nil {
+						item.PublisherID = pubID
+					}
+					if pubName := trimOptionalString(row.PublisherName); pubName != nil {
+						item.PublisherName = pubName
+					}
+					if item.SourceHash == nil {
+						item.SourceHash = trimOptionalString(row.SourceHash)
+					}
+					item.RightsStatus = row.RightsStatus
+					if row.VolumeCount > 0 {
+						item.VolumeCount = row.VolumeCount
+					}
+					if row.PageCount != nil {
+						item.PageCount = row.PageCount
+					}
+					item.Excerpt = strings.TrimSpace(row.Excerpt)
+				}
+			}
 		}
 
-		metaJSON, err := querySQLiteJSON(
-			ctx,
-			dbPath,
-			`SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, publisher_name, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, COALESCE((SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(DISTINCT pdf_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(*), 0) FROM passages)) AS page_count, COALESCE((SELECT substr(body_display, 1, 220) FROM passages ORDER BY seq_no LIMIT 1), '') AS excerpt FROM book_meta LIMIT 1;`,
+		// Resolve localized author/category names using effective book language.
+		if matchedCatRow != nil {
+			item.AuthorName = selectLocalizedName(item.Language, matchedCatRow.AuthorNameUr, matchedCatRow.AuthorNameAr, matchedCatRow.AuthorNameEn)
+			item.CategoryName = selectLocalizedName(item.Language, matchedCatRow.CategoryNameUr, matchedCatRow.CategoryNameAr, matchedCatRow.CategoryNameEn)
+		}
+
+		item.IsPrintVerified, item.PrintParityStatus = resolveCatalogBookParity(
+			serverManifestTrustVerified,
+			entry.IsPrintVerified,
+			matchedCatRow,
 		)
-		if err != nil {
-			items = append(items, item)
-			continue
-		}
 
-		var rows []struct {
-			BookID        string  `json:"book_id"`
-			EditionID     string  `json:"edition_id"`
-			Version       int     `json:"version"`
-			Title         string  `json:"title"`
-			Language      string  `json:"language"`
-			RtlScript     string  `json:"rtl_script"`
-			BookFormat    string  `json:"book_format"`
-			EditionLabel  *string `json:"edition_label"`
-			PublisherID   *string `json:"publisher_id"`
-			PublisherName *string `json:"publisher_name"`
-			RightsStatus  string  `json:"rights_status"`
-			VolumeCount   int     `json:"volume_count"`
-			PageCount     *int    `json:"page_count"`
-			Excerpt       string  `json:"excerpt"`
-		}
-		if err := json.Unmarshal(metaJSON, &rows); err != nil || len(rows) == 0 {
-			items = append(items, item)
-			continue
-		}
-		row := rows[0]
-		if !rightsStatusIsPublic(row.RightsStatus) {
-			continue
-		}
-		if row.Title != "" {
-			item.Title = row.Title
-		}
-		if row.Language != "" {
-			item.Language = row.Language
-		}
-		if row.RtlScript != "" {
-			item.RtlScript = row.RtlScript
-		}
-		if row.BookFormat != "" {
-			item.BookFormat = row.BookFormat
-		}
-		item.EditionLabel = row.EditionLabel
-		item.PublisherID = row.PublisherID
-		item.PublisherName = row.PublisherName
-		item.RightsStatus = row.RightsStatus
-		if row.VolumeCount > 0 {
-			item.VolumeCount = row.VolumeCount
-		}
-		item.PageCount = row.PageCount
-		item.Excerpt = strings.TrimSpace(row.Excerpt)
 		items = append(items, item)
 	}
 
