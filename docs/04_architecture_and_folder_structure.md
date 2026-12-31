@@ -65,27 +65,29 @@ maktaba/
 - `core/` — theme engine, print verification (`AMD-02`), passage anchors (`AMD-04`), resumable installer, local SQLite user DB, secure token store, sync client
 - `features/` — `reader/` (`pdfrx` PDF pane, Unicode/PDF page sync, separated `حواشی`)
 
-## 4. On-Device Local Storage Layout & Private Import Firewall (`MKB-91`)
-On Mobile (`apps/mobile`) and Desktop (`apps/desktop`), app-private storage enforces a **hard filesystem and database firewall** between signed public catalog data and user-imported private documents (`docs/13_private_on_device_document_import_and_isolation_firewall.md`):
+## 4. On-Device Local Storage Layout & Proposed Private Import Firewall (`MKB-91`)
+> **Proposed Implementation Target — Not Yet Implemented or Verified:** The `private_imports/` directory tree, `private_imports.db`, and `005_private_imports.sql` below are **proposed implementation targets** specified by `MKB-91` (`docs/13_private_on_device_document_import_and_isolation_firewall.md`). This documentation specification does **not** implement or establish the filesystem/database firewall; all isolation and zero-upload invariants remain **unverified** until application implementation and physical QA (`docs/10` §10).
+
+On Mobile (`apps/mobile`) and Desktop (`apps/desktop`), app-private storage MUST enforce a **hard filesystem and database firewall** once implemented between signed public catalog data and user-imported private documents:
 
 ```text
 <app_private_data_dir>/
 ├── catalog/
-│   └── catalog.db                  # Signed public catalog metadata (001_catalog.sql; never contains private imports)
+│   └── catalog.db                  # Signed public catalog metadata (001_catalog.sql; must never contain private imports)
 ├── books/
-│   └── {book_id}/{edition_id}/v{ver}/  # Signed public book.db & book.pdf (never contains private imports)
+│   └── {book_id}/{edition_id}/v{ver}/  # Signed public book.db & book.pdf (must never contain private imports)
 ├── device/
-│   └── local_downloads.db          # Signed public download state (003_local_downloads.sql; never tracks private imports)
+│   └── local_downloads.db          # Signed public download state (003_local_downloads.sql; must never track private imports)
 ├── users/
 │   └── user_data_{guest|user_id}.db    # Public-catalog user annotations & optional sync_outbox (004_user_data.sql)
-├── tantivy_index/                  # Public catalog Rust Tantivy index (never indexes private imports)
+├── tantivy_index/                  # Public catalog Rust Tantivy index (must never index private imports)
 ├── staging/                        # Public download & SAF backup/restore staging (MKB-90)
-└── private_imports/                # HARD FIREWALL: 100% local-only, 0 bytes uploaded, never synced or catalog-indexed
-    ├── files/{doc_id}.{ext}        # Validated user-imported PDF / EPUB / TXT copies (priv_ UUID namespace)
-    ├── private_imports.db          # Dedicated local-only metadata & private annotations (zero sync_outbox coupling)
-    ├── cache/{doc_id}/             # Disposable thumbnails / sanitized chunks (cleared by Reset Control 3)
-    └── staging/{import_uuid}/      # Ephemeral import validation workspace (swept on commit/cancel/error/startup)
+└── private_imports/                # [PROPOSED TARGET] Hard firewall: local-only, 0 bytes uploaded, never synced or catalog-indexed
+    ├── files/{doc_id}.{ext}        # [PROPOSED] Validated PDF / TXT copies (EPUB blocked until parser audit; priv_ UUID namespace)
+    ├── private_imports.db          # [PROPOSED — 005_private_imports.sql] Local-only metadata & private annotations (zero sync_outbox coupling)
+    ├── cache/{doc_id}/             # [PROPOSED] Disposable thumbnails / sanitized chunks (cleared by Reset Control 3)
+    └── staging/{import_uuid}/      # [PROPOSED] Ephemeral import validation workspace (swept on commit/cancel/error/startup)
 ```
 
-- **Zero Upload / Zero Sync Leakage:** Nothing inside `private_imports/` is ever inserted into `catalog.db`, `local_downloads.db`, `user_data_*.db` (`sync_outbox` / `user_library_items` / `guest_migration_journal`), `tantivy_index/`, CDN/R2 storage, or Go API / PostgreSQL 16 endpoints.
+- **Mandatory Isolation Requirement (Unverified Until Implementation & QA):** Once implemented, nothing inside proposed `private_imports/` may ever be inserted into `catalog.db`, `local_downloads.db`, `user_data_*.db` (`sync_outbox` / `user_library_items` / `guest_migration_journal`), `tantivy_index/`, CDN/R2 storage, or Go API / PostgreSQL 16 endpoints.
 - **Web (`apps/web`) Boundary:** Web has no local filesystem sandbox or client SQLite; private on-device document import is `Not Supported` on Web.
