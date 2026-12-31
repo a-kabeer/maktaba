@@ -447,7 +447,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         serde_json::to_string_pretty(&env)?,
     )?;
     let val: serde_json::Value = serde_json::from_str(&canonical_json)?;
-    verify_manifest(&val, &env, &trust, &HashSet::new(), 1_750_000_000, 1)?;
+    verify_manifest(&val, &env, &trust, &HashSet::new(), 1_750_000_000, 0)?;
     println!("[MANIFEST] RFC 8785 JCS + Ed25519 signature generated & VERIFIED.");
 
     // 4. Index unpacked passages & dictionary headwords into real local Rust Tantivy
