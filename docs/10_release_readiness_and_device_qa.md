@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-30 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89`, `MKB-86` & `MKB-90`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-31 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89`, `MKB-86` & `MKB-90`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -205,7 +205,7 @@ All benchmarks MUST execute on release builds (never debug builds) against the r
 
 #### 6.4.5 Per-ABI Binary-Size & Bundle-Budget Specification
 - **Android Per-ABI Procedure (`bundletool`):**
-  ```
+  ```bash
   cd apps/mobile
   flutter build appbundle --release
   bundletool build-apks \
@@ -263,8 +263,8 @@ All `v1.0` release candidates MUST pass both accessibility gates below on physic
 
 > **Pre-Release Verification (`docs/12_local_backup_restore_and_data_reset.md`, `F-120A`, `F-120B`):** Must pass on physical Android (`API 24+` and `API 33+`) and Desktop builds in **Airplane Mode / Guest Mode** before `v1.0` release.
 
-- `[ ]` **Zero Storage Permissions & Android SAF Compliance:** Verified zero `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, or `MANAGE_EXTERNAL_STORAGE` prompts on launch or during backup/restore; verified `ACTION_CREATE_DOCUMENT` and `ACTION_OPEN_DOCUMENT` work across device local storage and an external document provider, with clean cancellation cleanup.
+- `[ ]` **Zero Storage Permissions & Android SAF Safety:** Verified zero `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, or `MANAGE_EXTERNAL_STORAGE` prompts on launch or during backup/restore; verified `ACTION_CREATE_DOCUMENT` creates unique timestamped backups (never silently overwriting existing files; honoring OS/provider suffixing on collision), checks `FLAG_SUPPORTS_WRITE` immediately before any optional existing-document write without promising atomic SAF replacement, handles provider write failures / missing `FLAG_SUPPORTS_DELETE` or `FLAG_SUPPORTS_RENAME` / cancellation cleanly, and uses read-only `ACTION_OPEN_DOCUMENT` (`openInputStream`) for restore.
 - `[ ]` **Three Backup Format Contracts:** Verified `.json` (envelope, `backup_schema_version`, `table_counts`, `sha256_payload`, all 10 `004_user_data.sql` tables), `.md` (human-readable export + explicit rejection on full relational restore), and `.db` (self-contained single-file SQLite snapshot with `PRAGMA integrity_check; = ok` and zero `-wal`/`-shm` dependency) plus explicit unencrypted-export warning shown before write.
-- `[ ]` **Corrupt / Unsupported Rejection & Atomic Rollback:** Verified fail-closed rejection of truncated, checksum-mismatched, FK-broken, `.md`, and newer unsupported `schema_version` files with live `user_data_*.db` untouched; verified injected mid-swap fault rolls back cleanly from `user_data_*.db.pre_restore.bak` and passes `PRAGMA quick_check;`.
+- `[ ]` **Staged Validation, Corrupt / Unsupported Rejection & Atomic Local Rollback:** Verified complete backup is staged via read-only `openInputStream` and validated before touching live `user_data_*.db`; verified fail-closed rejection of truncated, checksum-mismatched, FK-broken, `.md`, and newer unsupported `schema_version` files; verified injected mid-swap fault cleans partial `-wal`/`-shm` sidecars, rolls back cleanly from `user_data_*.db.pre_restore.bak`, and passes `PRAGMA quick_check;`.
 - `[ ]` **JSON Merge Conflict Preservation:** Verified JSON Merge Mode skips identical rows idempotently and preserves conflicting `notes` / `research_workspaces` edits via `conflict_of_id` without silent overwrite.
 - `[ ]` **4-Category Local Data Reset Isolation & Non-Deletion Boundary:** Verified each of the 4 controls (User-Created Data, Downloaded Books, Search Indexes & Caches, App Preferences) clears strictly its scoped target, passes post-reset verification, aborts cleanly on cancel, and leaves previously exported SAF backup files (and any remote cloud copies) completely untouched.
