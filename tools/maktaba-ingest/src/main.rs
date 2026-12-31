@@ -1,3 +1,4 @@
+mod catalog;
 mod ingest;
 mod manifest;
 mod packer;
@@ -31,7 +32,7 @@ enum Commands {
         out_dir: PathBuf,
     },
     /// Ingest an authorized unencrypted JSON book export into edition-scoped .db.zst,
-    /// Tantivy index, and signed catalog manifest (Step 4 / C-05).
+    /// catalog/catalog.db, Tantivy index, and signed catalog manifest (Step 4 / C-05).
     Ingest {
         #[arg(long)]
         input: PathBuf,
@@ -128,9 +129,13 @@ fn main() {
                         summary.manifest_version,
                         summary.manifest_signed
                     );
-                    println!("  zst: {}", summary.zst_path.display());
-                    println!("  db_sha256:  {}", summary.db_sha256);
-                    println!("  zst_sha256: {}", summary.zst_sha256);
+                    println!("  zst:             {}", summary.zst_path.display());
+                    println!("  db_sha256:       {}", summary.db_sha256);
+                    println!("  zst_sha256:      {}", summary.zst_sha256);
+                    println!("  catalog_db:      {}", summary.catalog_db_path.display());
+                    println!("  catalog_zst:     {}", summary.catalog_zst_path.display());
+                    println!("  catalog_db_sha:  {}", summary.catalog_db_sha256);
+                    println!("  catalog_zst_sha: {}", summary.catalog_zst_sha256);
                 }
                 Err(e) => {
                     eprintln!("Ingest failed: {e}");
@@ -192,6 +197,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::catalog::CATALOG_DB_ZST_URL;
     use super::manifest::{
         build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
     };
@@ -238,7 +244,7 @@ mod tests {
         let payload = CatalogManifestPayload {
             manifest_version: 1,
             catalog_db: DbArtifactEntry {
-                url: "catalog/v1/catalog.db.zst".to_string(),
+                url: CATALOG_DB_ZST_URL.to_string(),
                 sha256_zst: packed.zst_sha256.clone(),
                 sha256_raw: packed.db_sha256.clone(),
                 compressed_bytes: packed.compressed_bytes,

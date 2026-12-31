@@ -1,3 +1,6 @@
+use crate::catalog::{
+    localize_single_field, resolve_amd02_parity_state, upsert_and_pack_catalog_db, CatalogBookInput,
+};
 use crate::manifest::{
     build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
 };
@@ -22,7 +25,19 @@ pub struct AuthorizedBookExport {
     #[serde(default)]
     pub rtl_script: Option<String>,
     pub author_id: String,
+    #[serde(default)]
+    pub author_name_ar: Option<String>,
+    #[serde(default)]
+    pub author_name_ur: Option<String>,
+    #[serde(default)]
+    pub author_name_en: Option<String>,
     pub category_id: String,
+    #[serde(default)]
+    pub category_name_ar: Option<String>,
+    #[serde(default)]
+    pub category_name_ur: Option<String>,
+    #[serde(default)]
+    pub category_name_en: Option<String>,
     #[serde(default)]
     pub century_hijri: i64,
     #[serde(default)]
@@ -32,6 +47,16 @@ pub struct AuthorizedBookExport {
     pub rights_status: String,
     #[serde(default)]
     pub claimed_print_verified: bool,
+    #[serde(default)]
+    pub text_provenance_level: Option<String>,
+    #[serde(default)]
+    pub print_parity_status: Option<String>,
+    #[serde(default)]
+    pub print_parity_evidence_ref: Option<String>,
+    #[serde(default)]
+    pub print_parity_coverage: Option<String>,
+    #[serde(default)]
+    pub print_parity_verified_at_utc: Option<String>,
     #[serde(default)]
     pub edition_label: Option<String>,
     #[serde(default)]
@@ -112,6 +137,10 @@ pub struct IngestSummary {
     pub zst_path: PathBuf,
     pub db_sha256: String,
     pub zst_sha256: String,
+    pub catalog_db_path: PathBuf,
+    pub catalog_zst_path: PathBuf,
+    pub catalog_db_sha256: String,
+    pub catalog_zst_sha256: String,
     pub passages_indexed: usize,
     pub footnotes_stored: usize,
     pub dictionary_entries_indexed: usize,
@@ -166,18 +195,29 @@ pub fn is_public_rights_status(status: &str) -> bool {
     )
 }
 
-/// Strict AMD-02 fail-closed print verification check matching `schemas/sqlite/001_catalog.sql`.
+/// Strict AMD-02 + MKB-83 fail-closed print verification check matching `schemas/sqlite/001_catalog.sql`.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_amd02_print_verified(
     claimed_verified: bool,
     edition_label: Option<&str>,
     publisher_id: Option<&str>,
     source_hash: Option<&str>,
+    print_parity_evidence_ref: Option<&str>,
+    print_parity_coverage: Option<&str>,
+    print_parity_verified_at_utc: Option<&str>,
 ) -> bool {
-    let non_empty = |opt: Option<&str>| opt.is_some_and(|s| !s.trim().is_empty());
-    claimed_verified
-        && non_empty(edition_label)
-        && non_empty(publisher_id)
-        && non_empty(source_hash)
+    resolve_amd02_parity_state(
+        claimed_verified,
+        edition_label,
+        publisher_id,
+        source_hash,
+        None,
+        print_parity_evidence_ref,
+        print_parity_coverage,
+        print_parity_verified_at_utc,
+        None,
+    )
+    .is_print_verified
 }
 
 fn default_rtl_script(language: &str) -> &'static str {
@@ -356,6 +396,7 @@ fn read_os_random_32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
 }
 
 /// Ingest an authorized unencrypted JSON book export into edition-scoped `.db.zst`,
+/// incrementally upsert into `catalog/catalog.db` + `catalog/catalog.db.zst`,
 /// update Tantivy search/dictionary indexes, and emit/sign `manifests/catalog-v1.json`.
 pub fn ingest_authorized_export(
     opts: &IngestOptions,
@@ -410,13 +451,28 @@ pub fn ingest_authorized_export(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let is_print_verified = resolve_amd02_print_verified(
+    let parity = resolve_amd02_parity_state(
         export.claimed_print_verified,
         export.edition_label.as_deref(),
         export.publisher_id.as_deref(),
         source_hash.as_deref(),
+        export.print_parity_status.as_deref(),
+        export.print_parity_evidence_ref.as_deref(),
+        export.print_parity_coverage.as_deref(),
+        export.print_parity_verified_at_utc.as_deref(),
+        export.text_provenance_level.as_deref(),
     );
-    let stored_source_hash = source_hash.unwrap_or_else(|| sha256_hex(raw_input.as_bytes()));
+    let is_print_verified = parity.is_print_verified;
+    let stored_source_hash = source_hash
+        .clone()
+        .unwrap_or_else(|| sha256_hex(raw_input.as_bytes()));
+    let source_library = export
+        .source_library
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("authorized_export")
+        .to_string();
 
     let book_dir = opts
         .output_dir
@@ -455,10 +511,7 @@ pub fn ingest_authorized_export(
             export.edition_label,
             export.publisher_id,
             export.publisher_name,
-            export
-                .source_library
-                .as_deref()
-                .unwrap_or("authorized_export"),
+            source_library,
             export
                 .source_record_id
                 .as_deref()
@@ -485,8 +538,21 @@ pub fn ingest_authorized_export(
 
     let mut passage_docs = Vec::with_capacity(export.passages.len());
     let mut footnotes_stored = 0usize;
+    let mut max_volume_no: i64 = 1;
+    let mut max_page_no: Option<i64> = None;
 
     for p in &export.passages {
+        if let Some(v) = p.volume_no {
+            if v > max_volume_no {
+                max_volume_no = v;
+            }
+        }
+        if let Some(pg) = p.printed_page_no.or(p.pdf_page_no) {
+            if pg >= 1 {
+                max_page_no = Some(max_page_no.map_or(pg, |cur| cur.max(pg)));
+            }
+        }
+
         let parsed = parse_content_markup(&p.raw_markup);
         conn.execute(
             "INSERT INTO passages (passage_id, seq_no, toc_node_id, volume_no, printed_page_no, pdf_page_no, content_json, body_display)
@@ -568,6 +634,50 @@ pub fn ingest_authorized_export(
         return Err("db_sha256 verification failed after zstd round-trip".into());
     }
 
+    // Incrementally upsert into authoritative catalog/catalog.db and pack catalog/catalog.db.zst.
+    let (title_ar, title_ur, title_en) =
+        localize_single_field(&export.language, Some(&export.title));
+    let (publisher_name_ar, publisher_name_ur, publisher_name_en) =
+        localize_single_field(&export.language, export.publisher_name.as_deref());
+    let catalog_input = CatalogBookInput {
+        book_id: opts.book_id.clone(),
+        edition_id: opts.edition_id.clone(),
+        version: opts.version,
+        category_id: export.category_id.clone(),
+        category_name_ar: export.category_name_ar.clone(),
+        category_name_ur: export.category_name_ur.clone(),
+        category_name_en: export.category_name_en.clone(),
+        author_id: export.author_id.clone(),
+        author_name_ar: export.author_name_ar.clone(),
+        author_name_ur: export.author_name_ur.clone(),
+        author_name_en: export.author_name_en.clone(),
+        author_century_hijri: (export.century_hijri > 0).then_some(export.century_hijri),
+        publisher_id: export.publisher_id.clone(),
+        publisher_name_ar,
+        publisher_name_ur,
+        publisher_name_en,
+        title_ar,
+        title_ur,
+        title_en,
+        language: export.language.clone(),
+        rtl_script,
+        book_format: book_format.clone(),
+        is_dictionary: export.is_dictionary,
+        edition_label: export.edition_label.clone(),
+        volume_count: max_volume_no,
+        page_count: max_page_no,
+        db_compressed_bytes: packed.compressed_bytes,
+        db_uncompressed_bytes: packed.uncompressed_bytes,
+        db_zst_sha256: packed.zst_sha256.clone(),
+        db_sha256: packed.db_sha256.clone(),
+        source_library,
+        source_hash,
+        rights_status: export.rights_status.clone(),
+        parity,
+    };
+    let catalog_artifacts =
+        upsert_and_pack_catalog_db(&opts.output_dir, &[catalog_input], opts.zstd_level)?;
+
     // Index passages & optional dictionary entries into Rust Tantivy (zero SQLite FTS5).
     let idx_root = opts.output_dir.join("tantivy_index");
     let passage_idx = PassageSearchIndex::open_or_create(&idx_root.join("passages"))?;
@@ -601,7 +711,7 @@ pub fn ingest_authorized_export(
         version: opts.version,
         book_format,
         is_print_verified,
-        db_artifact: Some(db_entry.clone()),
+        db_artifact: Some(db_entry),
         pdf_artifact: None,
     };
 
@@ -609,6 +719,7 @@ pub fn ingest_authorized_export(
         let existing_raw = fs::read_to_string(&manifest_json_path)?;
         let mut existing: CatalogManifestPayload = serde_json::from_str(&existing_raw)?;
         existing.manifest_version = existing.manifest_version.saturating_add(1);
+        existing.catalog_db = catalog_artifacts.manifest_entry.clone();
         existing
             .books
             .retain(|b| !(b.book_id == opts.book_id && b.edition_id == opts.edition_id));
@@ -620,7 +731,7 @@ pub fn ingest_authorized_export(
     } else {
         CatalogManifestPayload {
             manifest_version: 1,
-            catalog_db: db_entry,
+            catalog_db: catalog_artifacts.manifest_entry.clone(),
             books: vec![book_entry],
         }
     };
@@ -674,6 +785,10 @@ pub fn ingest_authorized_export(
         zst_path,
         db_sha256: packed.db_sha256,
         zst_sha256: packed.zst_sha256,
+        catalog_db_path: catalog_artifacts.db_path,
+        catalog_zst_path: catalog_artifacts.zst_path,
+        catalog_db_sha256: catalog_artifacts.packed.db_sha256,
+        catalog_zst_sha256: catalog_artifacts.packed.zst_sha256,
         passages_indexed: passage_docs.len(),
         footnotes_stored,
         dictionary_entries_indexed: dict_docs.len(),
@@ -733,6 +848,7 @@ pub fn verify_signed_manifest_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::{validate_catalog_db, CATALOG_DB_ZST_URL};
     use tantivy_index::normalizer::SearchMode;
     use tantivy_index::SearchQueryRequest;
 
@@ -750,31 +866,56 @@ mod tests {
             false,
             Some("Ed 1"),
             Some("pub-1"),
-            Some("abc123")
+            Some("abc123"),
+            Some("ev-1"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
         ));
         assert!(!resolve_amd02_print_verified(
             true,
             None,
             Some("pub-1"),
-            Some("abc123")
+            Some("abc123"),
+            Some("ev-1"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
         ));
         assert!(!resolve_amd02_print_verified(
             true,
             Some("Ed 1"),
             Some("   "),
-            Some("abc123")
+            Some("abc123"),
+            Some("ev-1"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
         ));
         assert!(!resolve_amd02_print_verified(
             true,
             Some("Ed 1"),
             Some("pub-1"),
-            None
+            None,
+            Some("ev-1"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
+        ));
+        // Missing parity evidence fails closed under tightened AMD-02
+        assert!(!resolve_amd02_print_verified(
+            true,
+            Some("Ed 1"),
+            Some("pub-1"),
+            Some("deadbeef01234567"),
+            None,
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
         ));
         assert!(resolve_amd02_print_verified(
             true,
             Some("دار الاشاعت ۱۴۰۴ھ"),
             Some("pub-darul-ishaat"),
-            Some("deadbeef01234567")
+            Some("deadbeef01234567"),
+            Some("ev-parity-001"),
+            Some("FULL_EDITION"),
+            Some("2026-01-01T00:00:00Z"),
         ));
     }
 
@@ -796,12 +937,23 @@ mod tests {
             language: "ur".to_string(),
             rtl_script: Some("arab-ur".to_string()),
             author_id: "auth-ur-1".to_string(),
+            author_name_ar: None,
+            author_name_ur: Some("مولانا نمونہ".to_string()),
+            author_name_en: None,
             category_id: "cat-tafsir".to_string(),
+            category_name_ar: Some("التفسير".to_string()),
+            category_name_ur: Some("تفسیر".to_string()),
+            category_name_en: Some("Tafsir".to_string()),
             century_hijri: 14,
             book_format: Some("unicode".to_string()),
             is_dictionary: false,
             rights_status: "authorized_partner".to_string(),
             claimed_print_verified: true,
+            text_provenance_level: Some("LEVEL_1_PRINT_VERIFIED_PROOFREAD".to_string()),
+            print_parity_status: Some("VERIFIED".to_string()),
+            print_parity_evidence_ref: Some("ev-parity-tafsir-001".to_string()),
+            print_parity_coverage: Some("FULL_EDITION".to_string()),
+            print_parity_verified_at_utc: Some("2026-01-15T12:00:00Z".to_string()),
             edition_label: Some("طبع اول ۱۴۴۶ھ".to_string()),
             publisher_id: Some("pub-kabeer".to_string()),
             publisher_name: Some("مکتبۃ الکبیر".to_string()),
@@ -863,6 +1015,50 @@ mod tests {
         assert!(summary
             .zst_path
             .ends_with(Path::new("books/tafsir-ur-001/ed-print-1/v1/book.db.zst")));
+        assert!(summary.catalog_db_path.ends_with(Path::new("catalog/catalog.db")));
+        assert!(summary
+            .catalog_zst_path
+            .ends_with(Path::new("catalog/catalog.db.zst")));
+        assert!(summary.catalog_db_path.exists());
+        assert!(summary.catalog_zst_path.exists());
+
+        // Verify catalog.db schema, FKs, and populated rows.
+        let cat_conn = Connection::open(&summary.catalog_db_path).unwrap();
+        validate_catalog_db(&cat_conn).unwrap();
+        let (author_ur, cat_ur, parity_status, verified_flag): (
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+        ) = cat_conn
+            .query_row(
+                "SELECT a.name_ur, c.name_ur, b.print_parity_status, b.is_print_verified
+                 FROM books b
+                 JOIN categories c ON c.category_id = b.category_id
+                 JOIN book_authors ba ON ba.book_id = b.book_id AND ba.edition_id = b.edition_id
+                 JOIN authors a ON a.author_id = ba.author_id
+                 WHERE b.book_id = 'tafsir-ur-001' AND b.edition_id = 'ed-print-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(author_ur.as_deref(), Some("مولانا نمونہ"));
+        assert_eq!(cat_ur.as_deref(), Some("تفسیر"));
+        assert_eq!(parity_status, "VERIFIED");
+        assert_eq!(verified_flag, 1);
+
+        // Verify manifest catalog_db descriptor points to catalog/catalog.db.zst with exact hashes.
+        let manifest_raw = fs::read_to_string(out_dir.join("manifests/catalog-v1.json")).unwrap();
+        let manifest_payload: CatalogManifestPayload = serde_json::from_str(&manifest_raw).unwrap();
+        assert_eq!(manifest_payload.catalog_db.url, CATALOG_DB_ZST_URL);
+        assert_eq!(
+            manifest_payload.catalog_db.sha256_raw,
+            summary.catalog_db_sha256
+        );
+        assert_eq!(
+            manifest_payload.catalog_db.sha256_zst,
+            summary.catalog_zst_sha256
+        );
 
         // Verify Tantivy index honors Urdu ہ vs ھ distinction.
         let idx = PassageSearchIndex::open_existing(&out_dir.join("tantivy_index/passages"))
@@ -897,6 +1093,340 @@ mod tests {
     }
 
     #[test]
+    fn mkb102_incremental_ingest_preserves_prior_books_and_fails_closed() {
+        let root = unique_temp_dir("mkb102_incremental");
+        let keys_dir = root.join("keys");
+        let out_dir = root.join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        let seed_hex = "22334455667788990011aabbccddeeff22334455667788990011aabbccddeeff";
+        let kp = generate_offline_keypair("prod-inc-01", &keys_dir, Some(seed_hex)).unwrap();
+
+        // Book 1: verified parity + localized names
+        let export1_path = root.join("book1.json");
+        let export1 = AuthorizedBookExport {
+            title: "کتاب اول".to_string(),
+            language: "ur".to_string(),
+            rtl_script: None,
+            author_id: "auth-1".to_string(),
+            author_name_ar: None,
+            author_name_ur: Some("مصنف اول".to_string()),
+            author_name_en: None,
+            category_id: "cat-fiqh".to_string(),
+            category_name_ar: None,
+            category_name_ur: Some("فقہ".to_string()),
+            category_name_en: None,
+            century_hijri: 13,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "public_domain".to_string(),
+            claimed_print_verified: true,
+            text_provenance_level: Some("LEVEL_1_PRINT_VERIFIED_PROOFREAD".to_string()),
+            print_parity_status: Some("VERIFIED".to_string()),
+            print_parity_evidence_ref: Some("ev-parity-book1".to_string()),
+            print_parity_coverage: Some("FULL_EDITION".to_string()),
+            print_parity_verified_at_utc: Some("2026-02-01T10:00:00Z".to_string()),
+            edition_label: Some("طبع اول".to_string()),
+            publisher_id: Some("pub-1".to_string()),
+            publisher_name: Some("ناشر اول".to_string()),
+            source_library: Some("authorized_export".to_string()),
+            source_record_id: Some("rec-1".to_string()),
+            source_hash: Some(
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            ),
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "b1-p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(2),
+                printed_page_no: Some(42),
+                pdf_page_no: None,
+                raw_markup: "متن اول".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&export1_path, serde_json::to_string(&export1).unwrap()).unwrap();
+
+        let s1 = ingest_authorized_export(&IngestOptions {
+            input_path: export1_path,
+            book_id: "book-one".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-inc-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(s1.is_print_verified);
+
+        // Book 2: minimal metadata + claimed_print_verified=true WITHOUT parity evidence -> must fail closed, no fabricated names
+        let export2_path = root.join("book2.json");
+        let export2 = AuthorizedBookExport {
+            title: "كتاب ثان".to_string(),
+            language: "ar".to_string(),
+            rtl_script: None,
+            author_id: "auth-2".to_string(),
+            author_name_ar: None,
+            author_name_ur: None,
+            author_name_en: None,
+            category_id: "cat-unlabeled".to_string(),
+            category_name_ar: None,
+            category_name_ur: None,
+            category_name_en: None,
+            century_hijri: 0,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "open_license".to_string(),
+            claimed_print_verified: true,
+            text_provenance_level: None,
+            print_parity_status: None,
+            print_parity_evidence_ref: None,
+            print_parity_coverage: None,
+            print_parity_verified_at_utc: None,
+            edition_label: Some("الطبعة الثانية".to_string()),
+            publisher_id: Some("pub-2".to_string()),
+            publisher_name: None,
+            source_library: None,
+            source_record_id: None,
+            source_hash: None,
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "b2-p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(1),
+                printed_page_no: Some(10),
+                pdf_page_no: None,
+                raw_markup: "متن ثان".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&export2_path, serde_json::to_string(&export2).unwrap()).unwrap();
+
+        let s2 = ingest_authorized_export(&IngestOptions {
+            input_path: export2_path,
+            book_id: "book-two".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-inc-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(!s2.is_print_verified);
+        assert_eq!(s2.manifest_version, 2);
+        assert_ne!(s1.catalog_db_sha256, s2.catalog_db_sha256);
+
+        // Both books must exist in catalog/catalog.db with zero fabricated fields on Book 2.
+        let conn = Connection::open(out_dir.join("catalog/catalog.db")).unwrap();
+        validate_catalog_db(&conn).unwrap();
+        let total_books: i64 = conn
+            .query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total_books, 2);
+
+        let (b2_author_ar, b2_cat_ar, b2_source_hash, b2_parity, b2_verified): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+        ) = conn
+            .query_row(
+                "SELECT a.name_ar, c.name_ar, b.source_hash, b.print_parity_status, b.is_print_verified
+                 FROM books b
+                 JOIN categories c ON c.category_id = b.category_id
+                 JOIN book_authors ba ON ba.book_id = b.book_id AND ba.edition_id = b.edition_id
+                 JOIN authors a ON a.author_id = ba.author_id
+                 WHERE b.book_id = 'book-two' AND b.edition_id = 'ed-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert!(b2_author_ar.is_none());
+        assert!(b2_cat_ar.is_none());
+        assert!(b2_source_hash.is_none());
+        assert_eq!(b2_parity, "NOT_VERIFIED");
+        assert_eq!(b2_verified, 0);
+
+        // Manifest v2 catalog_db must reflect updated catalog.db.zst hashes & pass Ed25519 check.
+        let manifest_raw = fs::read_to_string(out_dir.join("manifests/catalog-v1.json")).unwrap();
+        let manifest: CatalogManifestPayload = serde_json::from_str(&manifest_raw).unwrap();
+        assert_eq!(manifest.catalog_db.url, CATALOG_DB_ZST_URL);
+        assert_eq!(manifest.catalog_db.sha256_raw, s2.catalog_db_sha256);
+        assert_eq!(manifest.catalog_db.sha256_zst, s2.catalog_zst_sha256);
+        assert_eq!(manifest.books.len(), 2);
+
+        let verified = verify_signed_manifest_files(
+            &out_dir.join("manifests/catalog-v1.json"),
+            &out_dir.join("manifests/catalog-v1.sig"),
+            &kp.public_key_path,
+            current_unix_seconds(),
+            1,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(verified.manifest_version, 2);
+        assert_eq!(verified.book_count, 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mkb102_reingest_author_change_and_unclaimed_parity_fail_closed() {
+        let root = unique_temp_dir("mkb102_reingest_hardening");
+        let keys_dir = root.join("keys");
+        let out_dir = root.join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        let seed_hex = "33445566778899001122aabbccddeeff33445566778899001122aabbccddeeff";
+        let kp = generate_offline_keypair("prod-hard-01", &keys_dir, Some(seed_hex)).unwrap();
+
+        // 1. Ingest book-1 with claimed_print_verified=false BUT full VERIFIED parity provenance -> MUST fail closed.
+        let b1_v1_path = root.join("b1_v1.json");
+        let b1_v1 = AuthorizedBookExport {
+            title: "کتابِ تصحیح".to_string(),
+            language: "ur".to_string(),
+            rtl_script: None,
+            author_id: "auth-initial".to_string(),
+            author_name_ar: None,
+            author_name_ur: Some("ابتدائی مصنف".to_string()),
+            author_name_en: None,
+            category_id: "cat-hadith".to_string(),
+            category_name_ar: None,
+            category_name_ur: Some("حدیث".to_string()),
+            category_name_en: None,
+            century_hijri: 14,
+            book_format: None,
+            is_dictionary: false,
+            rights_status: "public_domain".to_string(),
+            claimed_print_verified: false,
+            text_provenance_level: Some("LEVEL_1_PRINT_VERIFIED_PROOFREAD".to_string()),
+            print_parity_status: Some("VERIFIED".to_string()),
+            print_parity_evidence_ref: Some("ev-unclaimed-01".to_string()),
+            print_parity_coverage: Some("FULL_EDITION".to_string()),
+            print_parity_verified_at_utc: Some("2026-04-01T12:00:00Z".to_string()),
+            edition_label: Some("طبع اول".to_string()),
+            publisher_id: Some("pub-1".to_string()),
+            publisher_name: Some("ناشر".to_string()),
+            source_library: Some("authorized_export".to_string()),
+            source_record_id: Some("rec-h1".to_string()),
+            source_hash: Some("11".repeat(32)),
+            toc_nodes: vec![],
+            passages: vec![ExportPassage {
+                passage_id: "h1-p1".to_string(),
+                seq_no: 1,
+                toc_node_id: None,
+                volume_no: Some(1),
+                printed_page_no: Some(1),
+                pdf_page_no: None,
+                raw_markup: "متن".to_string(),
+            }],
+            dictionary_entries: vec![],
+        };
+        fs::write(&b1_v1_path, serde_json::to_string(&b1_v1).unwrap()).unwrap();
+
+        let s1 = ingest_authorized_export(&IngestOptions {
+            input_path: b1_v1_path,
+            book_id: "book-hard-1".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(!s1.is_print_verified);
+
+        // 2. Ingest an independent second book to verify multi-book preservation.
+        let b2_path = root.join("b2.json");
+        let mut b2 = b1_v1.clone();
+        b2.title = "دوسری کتاب".to_string();
+        b2.author_id = "auth-keep".to_string();
+        b2.author_name_ur = Some("محفوظ مصنف".to_string());
+        fs::write(&b2_path, serde_json::to_string(&b2).unwrap()).unwrap();
+
+        ingest_authorized_export(&IngestOptions {
+            input_path: b2_path,
+            book_id: "book-hard-2".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 1,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+
+        // 3. Re-ingest book-hard-1/ed-1 with corrected author_id = "auth-corrected".
+        let b1_v2_path = root.join("b1_v2.json");
+        let mut b1_v2 = b1_v1;
+        b1_v2.author_id = "auth-corrected".to_string();
+        b1_v2.author_name_ur = Some("درست مصنف".to_string());
+        fs::write(&b1_v2_path, serde_json::to_string(&b1_v2).unwrap()).unwrap();
+
+        let s3 = ingest_authorized_export(&IngestOptions {
+            input_path: b1_v2_path,
+            book_id: "book-hard-1".to_string(),
+            edition_id: "ed-1".to_string(),
+            version: 2,
+            output_dir: out_dir.clone(),
+            signing_key_file: Some(kp.private_key_path.clone()),
+            key_id: Some("prod-hard-01".to_string()),
+            valid_days: 30,
+            zstd_level: 3,
+        })
+        .unwrap();
+        assert!(!s3.is_print_verified);
+        assert_eq!(s3.manifest_version, 3);
+
+        // Verify catalog.db: book-hard-1 has ONLY auth-corrected, is_print_verified=0, NOT_VERIFIED; book-hard-2 untouched.
+        let conn = Connection::open(out_dir.join("catalog/catalog.db")).unwrap();
+        validate_catalog_db(&conn).unwrap();
+
+        let (verified_flag, parity_status): (i64, String) = conn
+            .query_row(
+                "SELECT is_print_verified, print_parity_status FROM books WHERE book_id = 'book-hard-1' AND edition_id = 'ed-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(verified_flag, 0);
+        assert_eq!(parity_status, "NOT_VERIFIED");
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT author_id FROM book_authors WHERE book_id = 'book-hard-1' AND edition_id = 'ed-1' AND role = 'author'",
+            )
+            .unwrap();
+        let authors: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(authors, vec!["auth-corrected".to_string()]);
+
+        let b2_author: String = conn
+            .query_row(
+                "SELECT author_id FROM book_authors WHERE book_id = 'book-hard-2' AND edition_id = 'ed-1' AND role = 'author'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(b2_author, "auth-keep");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn step4_c05_ingest_rejects_restricted_rights_and_invalid_ids() {
         let root = unique_temp_dir("ingest_reject");
         fs::create_dir_all(&root).unwrap();
@@ -906,12 +1436,23 @@ mod tests {
             language: "ur".to_string(),
             rtl_script: None,
             author_id: "a1".to_string(),
+            author_name_ar: None,
+            author_name_ur: None,
+            author_name_en: None,
             category_id: "c1".to_string(),
+            category_name_ar: None,
+            category_name_ur: None,
+            category_name_en: None,
             century_hijri: 14,
             book_format: None,
             is_dictionary: false,
             rights_status: "restricted_hidden".to_string(),
             claimed_print_verified: false,
+            text_provenance_level: None,
+            print_parity_status: None,
+            print_parity_evidence_ref: None,
+            print_parity_coverage: None,
+            print_parity_verified_at_utc: None,
             edition_label: None,
             publisher_id: None,
             publisher_name: None,
@@ -979,12 +1520,23 @@ mod tests {
             language: "ur".to_string(),
             rtl_script: None,
             author_id: "a1".to_string(),
+            author_name_ar: None,
+            author_name_ur: None,
+            author_name_en: None,
             category_id: "c1".to_string(),
+            category_name_ar: None,
+            category_name_ur: None,
+            category_name_en: None,
             century_hijri: 14,
             book_format: None,
             is_dictionary: false,
             rights_status: "public_domain".to_string(),
             claimed_print_verified: false,
+            text_provenance_level: None,
+            print_parity_status: None,
+            print_parity_evidence_ref: None,
+            print_parity_coverage: None,
+            print_parity_verified_at_utc: None,
             edition_label: None,
             publisher_id: None,
             publisher_name: None,

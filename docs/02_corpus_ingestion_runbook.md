@@ -28,15 +28,20 @@
    - For PDF-bearing formats (`pdf_only`, `hybrid_pdf_unicode`, `pdf_with_toc_index`), linearize PDFs via `qpdf --linearize` for fast range/page streaming and compute `pdf_sha256` + `page_count`.
    - Compute dual SHA-256 digests (`db_sha256` raw and `zst_sha256` compressed).
    - Emit artifacts under canonical edition-scoped keys: `books/{book_id}/{edition_id}/v{version}/book.db.zst` (and `book.pdf` when applicable).
-3. **Sign Manifest (`src/manifest.rs`)**
-   - Generate `CatalogManifestPayload` with `db_artifact`, optional `pdf_artifact`, `source_hash`, and `is_print_verified`.
+3. **Build, Validate & Pack Authoritative Catalog DB (`src/catalog.rs`)**
+   - Initialize or open `<output_dir>/catalog/catalog.db` strictly from `schemas/sqlite/001_catalog.sql` (`PRAGMA foreign_keys = ON`, zero FTS5).
+   - Incrementally upsert `categories`, `authors`, optional `publishers`, `books`, and `book_authors` via `ON CONFLICT ... DO UPDATE` (never `INSERT OR REPLACE`) so previously ingested records are preserved and FK cascades are never triggered.
+   - Populate localized names (`name_ar`/`name_ur`/`name_en`) and `source_hash` strictly from verified export fields; leave absent optional fields `NULL` rather than fabricating metadata.
+   - Validate `PRAGMA foreign_key_check`, `PRAGMA quick_check`, and zero-FTS5 compliance; pack to `<output_dir>/catalog/catalog.db.zst` and verify dual SHA-256 round-trip integrity.
+4. **Sign Manifest (`src/manifest.rs`)**
+   - Generate `CatalogManifestPayload` pointing `catalog_db` to `catalog/catalog.db.zst` (with verified `sha256_zst`, `sha256_raw`, `compressed_bytes`, `uncompressed_bytes`), plus edition-scoped `books[]` entries (`db_artifact`, optional `pdf_artifact`, `is_print_verified`).
    - Canonicalize with **RFC 8785 JCS** and sign with **Ed25519** (`crates/crypto-jcs`).
-   - **AMD-02 Rule:** Set `is_print_verified: true` only when full edition/publisher/source-hash provenance is verified (enforced by `CHECK` constraints in both `001_catalog.sql` and `002_book.sql`).
-4. **Build Search Index (`crates/tantivy-index`)**
+   - **AMD-02 Rule:** Set `is_print_verified: true` and `print_parity_status = 'VERIFIED'` only when full edition, publisher, source-hash, and parity provenance (`print_parity_evidence_ref`, UTC `print_parity_verified_at_utc`, and `FULL_EDITION` coverage) are verified; otherwise fail closed to `is_print_verified = 0` and `print_parity_status = 'NOT_VERIFIED'` (enforced by `CHECK` constraints in `001_catalog.sql`).
+5. **Build Search Index (`crates/tantivy-index`)**
    - Index passages (`text_exact` default, `text_broad` opt-in) and dictionary headwords into Tantivy.
    - Store `book_id`, `edition_id`, passage ID, volume/page coordinates, display text, and fail-closed print-verification state with each passage document.
    - The Go API invokes the `maktaba-search` binary against this index; it does not scan per-book SQLite databases for search.
-- The `maktaba-search` JSON response contains an exact `total_hits` count and a bounded top-hit array; all returned `is_print_verified` values are treated as untrusted by the Go HTTP API until signed-manifest provenance is verified.
+   - The `maktaba-search` JSON response contains an exact `total_hits` count and a bounded top-hit array; all returned `is_print_verified` values are treated as untrusted by the Go HTTP API until signed-manifest provenance is verified.
    - **Zero SQLite FTS5** tables or triggers.
 
 ### Build the Go API Search Executable
@@ -54,12 +59,13 @@ and switch `TANTIVY_INDEX_DIR` only after the new index passes search smoke test
 ### Verified Synthetic Vertical Slice
 ```powershell
 cd E:\MaktabatulKabeer
-cargo run --release -p maktaba-ingest -- vertical-slice
+cargo run --release -p maktaba-ingest -- vertical-slice --out-dir services/api/data
 ```
-Expected outputs under `services/api/data/`:
-- `books/sample-ar-001/ed-1/v1/book.db.zst` & `books/sample-ur-002/ed-1/v1/book.db.zst`
+Expected outputs under `services/api/data/` (runtime `LOCAL_BOOKS_DIR`):
+- `catalog/catalog.db` & `catalog/catalog.db.zst`
+- `books/sample-ar-001/v1/book.db.zst` & `books/sample-ur-002/v1/book.db.zst`
 - `manifests/catalog-v1.json` & `manifests/catalog-v1.sig`
-- Verified `PRAGMA quick_check == "ok"`, Ed25519 signature check, and Tantivy sub-millisecond warm queries.
+- Verified `PRAGMA quick_check == "ok"`, `PRAGMA foreign_key_check` clean, Ed25519 signature check, and Tantivy sub-millisecond warm queries.
 
 ### Authorized Unencrypted Corpus Export (Offline Workstation Only)
 ```powershell
@@ -70,4 +76,10 @@ cargo run --release -p maktaba-ingest -- ingest `
   --edition-id "<edition_id>" `
   --version 1 `
   --output "services/api/data"
+```
+
+### Runtime Provisioning & Pre-Cutover Data Verification
+The production API container mounts `${HOST_DATA_DIR:-/srv/maktaba/data}` read-only to `LOCAL_BOOKS_DIR=/srv/maktaba/data`. Provision the ingestion output directory so both `LOCAL_BOOKS_DIR/catalog/catalog.db` and `LOCAL_BOOKS_DIR/manifests/catalog-v1.json` are present, then verify before cutover:
+```bash
+./infra/prod/scripts/preflight_cutover.sh check-data /srv/maktaba/data
 ```
