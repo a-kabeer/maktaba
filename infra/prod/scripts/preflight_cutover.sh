@@ -2,6 +2,7 @@
 # Production Cutover Preflight & Live Smoke Validator (`O-03`, `O-04`, `O-05`, `O-06`)
 # Usage:
 #   ./infra/prod/scripts/preflight_cutover.sh check-env infra/prod/.env.prod
+#   ./infra/prod/scripts/preflight_cutover.sh check-data /srv/maktaba/data
 #   ./infra/prod/scripts/preflight_cutover.sh smoke https://api.yourdomain.tld [https://cdn.yourdomain.tld/books/.../book.db.zst]
 
 set -euo pipefail
@@ -9,7 +10,7 @@ set -euo pipefail
 MODE="${1:-}"
 
 if [[ -z "$MODE" ]]; then
-  echo "Usage: $0 {check-env <env-file>|smoke <api-base-url> [r2-sample-artifact-url]}" >&2
+  echo "Usage: $0 {check-env <env-file>|check-data <local-books-dir>|smoke <api-base-url> [r2-sample-artifact-url]}" >&2
   exit 1
 fi
 
@@ -65,6 +66,28 @@ case "$MODE" in
     echo "OK: production env preflight passed for ${API_DOMAIN}"
     ;;
 
+  check-data)
+    DATA_DIR="${2:?path to LOCAL_BOOKS_DIR is required (e.g. /srv/maktaba/data)}"
+    [[ -d "$DATA_DIR" ]] || fail "Data directory not found: $DATA_DIR"
+
+    for rel in \
+      "catalog/catalog.db" \
+      "catalog/catalog.db.zst" \
+      "manifests/catalog-v1.json" \
+      "manifests/catalog-v1.sig"; do
+      [[ -s "${DATA_DIR}/${rel}" ]] || fail "Required provisioned artifact missing or empty: ${DATA_DIR}/${rel}"
+    done
+
+    if command -v sqlite3 >/dev/null 2>&1; then
+      QC="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA quick_check;")"
+      [[ "$QC" == "ok" ]] || fail "catalog.db PRAGMA quick_check failed: $QC"
+      FK="$(sqlite3 "${DATA_DIR}/catalog/catalog.db" "PRAGMA foreign_keys = ON; PRAGMA foreign_key_check;")"
+      [[ -z "$FK" ]] || fail "catalog.db PRAGMA foreign_key_check failed: $FK"
+    fi
+
+    echo "OK: runtime data directory verified (${DATA_DIR}/catalog/catalog.db + signed manifest present)"
+    ;;
+
   smoke)
     API_BASE="${2:?API base URL is required (e.g. https://api.yourdomain.tld)}"
     API_BASE="${API_BASE%/}"
@@ -102,6 +125,6 @@ case "$MODE" in
     ;;
 
   *)
-    fail "Unknown mode: $MODE (expected check-env or smoke)"
+    fail "Unknown mode: $MODE (expected check-env, check-data, or smoke)"
     ;;
 esac
