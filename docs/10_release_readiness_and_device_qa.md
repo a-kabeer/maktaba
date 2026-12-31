@@ -1,6 +1,6 @@
 # Maktabatul Kabeer — Release-Readiness & Physical Device QA Sign-Off (`Blocker 3`)
 
-Last updated: 2026-12-31 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89`, `MKB-86` & `MKB-90`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
+Last updated: 2026-12-31 *(Reconciled via `MKB-88`, `MKB-87`, `MKB-85`, `MKB-89`, `MKB-86`, `MKB-90` & `MKB-91`)* | Package ID: `com.maktabatulkabeer.app` | SSOT: `docs/ADR-001_v1.3_unified.md`
 
 This runbook consolidates the remaining **external / operational release gates** (`M-03`, `C-05`, `O-03`–`O-06`) that require physical hardware, authorized unencrypted corpus input, or live cloud credentials before promoting `v1.0` to production.
 
@@ -268,3 +268,15 @@ All `v1.0` release candidates MUST pass both accessibility gates below on physic
 - `[ ]` **Staged Validation, Corrupt / Unsupported Rejection & Atomic Local Rollback:** Verified complete backup is staged via read-only `openInputStream` and validated before touching live `user_data_*.db`; verified fail-closed rejection of truncated, checksum-mismatched, FK-broken, `.md`, and newer unsupported `schema_version` files; verified injected mid-swap fault cleans partial `-wal`/`-shm` sidecars, rolls back cleanly from `user_data_*.db.pre_restore.bak`, and passes `PRAGMA quick_check;`.
 - `[ ]` **JSON Merge Conflict Preservation:** Verified JSON Merge Mode skips identical rows idempotently and preserves conflicting `notes` / `research_workspaces` edits via `conflict_of_id` without silent overwrite.
 - `[ ]` **4-Category Local Data Reset Isolation & Non-Deletion Boundary:** Verified each of the 4 controls (User-Created Data, Downloaded Books, Search Indexes & Caches, App Preferences) clears strictly its scoped target, passes post-reset verification, aborts cleanly on cancel, and leaves previously exported SAF backup files (and any remote cloud copies) completely untouched.
+
+---
+
+## 10. Private On-Device Document Import & Public-Catalog Isolation Firewall QA Gate (`MKB-91`)
+
+> **Pre-Release Verification (`docs/13_private_on_device_document_import_and_isolation_firewall.md`, `F-128`, `ACT-32`):** Must pass on physical Android (`API 24+` and `API 33+`) and Desktop builds in **Airplane Mode / Guest Mode** (plus controlled network-capture verification) before enabling Private On-Device Document Import (`v1.1` / `P1-6`).
+
+- `[ ]` **Zero-Upload & Six-Surface Isolation Verification:** Verified under packet/proxy capture and Airplane Mode that importing, reading, searching, bookmarking, and deleting local `PDF`, `EPUB` *(once parser audited)*, and `TXT` files transmits **`0` bytes** off-device (including zero external `<img src="http://...">`/CSS/font/PDF `/URI` auto-fetches) and writes zero rows to `catalog.db`, `local_downloads.db`, `user_data_*.db` (`sync_outbox`, `user_library_items`, `guest_migration_journal`), or the public catalog Tantivy index.
+- `[ ]` **Minimal Permissions & Atomic Staging:** Verified zero `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, or `MANAGE_EXTERNAL_STORAGE` prompts on launch or during import (`ACTION_OPEN_DOCUMENT` read-only `openInputStream` on Android); verified mid-import cancellation and forced-crash startup sweep leave zero orphaned files in `private_imports/staging/`.
+- `[ ]` **Untrusted Input & Resource-Exhaustion Hardening:** Verified fail-closed rejection with plain-Urdu errors (and zero private filename/path/content leakage in logs) on spoofed magic-byte files, truncated/corrupt PDFs, DRM-locked EPUBs, ZIP-bomb and `../` path-traversal EPUB fixtures, `<script>`/external-URL EPUB fixtures, and oversized files; verified `100 MB` PDF renders smoothly within `MKB-89` RAM-aware DPI caps (`150`/`300` DPI) without OOM on `3–4 GB RAM` `Tier A1` hardware.
+- `[ ]` **UX Distinction & Reset/Backup Reconciliation:** Verified `ذاتی دستاویز — صرف اس آلے پر` badge is shown and `AMD-02` badges, Cloud Shelf, and public Deep Links are hidden; verified `MKB-90` SAF backups (`ACT-24A`) and Reset Controls 1, 2, and 4 leave `private_imports/` untouched, Reset Control 3 clears only `private_imports/cache/` and `private_imports/staging/`, and per-document deletion + dedicated Private Imports Reset clean up completely without touching public `books/` or `user_data_*.db`.
+- `[ ]` **EPUB Parser Pre-Implementation Gate:** Verified permissive license (`MIT`/`Apache-2.0`/`BSD`, zero GPL/AGPL, zero telemetry) and `bundletool` `< 30 MB` provisional `arm64-v8a` budget compliance in `docs/PACKAGE_MATRIX_AND_LICENSE_AUDIT.md` before enabling EPUB import.
