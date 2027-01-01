@@ -182,6 +182,62 @@ components:
         books:
           type: array
           items: { $ref: "#/components/schemas/CatalogManifestBook" }
+    CatalogBookMetadata:
+      type: object
+      description: "Enriched public catalog book entry served by GET /api/v1/catalog/books (MKB-101). Additive fields (author_name, category_name, source_hash, print_parity_status) are sourced from SHA-256-verified LOCAL_BOOKS_DIR/catalog/catalog.db without mutating the signed manifest. AMD-02 fail-closed boundary: is_print_verified remains false and print_parity_status remains NOT_VERIFIED until independent server-side Ed25519 manifest trust and live VERIFIED PARITY_AUDIT_LOG evidence_artifacts validation are provisioned."
+      required:
+        - book_id
+        - edition_id
+        - version
+        - title
+        - language
+        - rtl_script
+        - book_format
+        - is_print_verified
+        - print_parity_status
+        - rights_status
+        - volume_count
+        - excerpt
+        - db_artifact
+        - pdf_artifact
+      properties:
+        book_id: { type: string }
+        edition_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        title: { type: string }
+        author_name: { type: [string, "null"], description: "Localized primary author display name resolved via book-language-first fallback (ur->ar->en, ar->ur->en, en->ur->ar); null when unavailable (never exposes raw author_id)." }
+        category_name: { type: [string, "null"], description: "Localized category display name resolved via book-language-first fallback (ur->ar->en, ar->ur->en, en->ur->ar); null when unavailable (never exposes raw category_id)." }
+        language: { type: string, enum: [ur, ar, en] }
+        rtl_script: { type: string }
+        book_format: { type: string, enum: [unicode, pdf_only, hybrid_pdf_unicode, pdf_with_toc_index] }
+        is_print_verified: { type: boolean, description: "Fail-closed AMD-02 compatibility flag. Always false until independent server-side Ed25519 manifest verification and live VERIFIED PARITY_AUDIT_LOG evidence_artifacts validation are provisioned." }
+        print_parity_status:
+          $ref: "#/components/schemas/PrintParityStatus"
+          description: "Fail-closed 4-state print parity status. Defaults to NOT_VERIFIED whenever server-side cryptographic trust or verifiable PARITY_AUDIT_LOG evidence is unavailable."
+        edition_label: { type: [string, "null"] }
+        publisher_id: { type: [string, "null"] }
+        publisher_name: { type: [string, "null"] }
+        source_hash: { type: [string, "null"], description: "Authoritative source digest from verified catalog.db (falling back to book_meta when catalog.db is unavailable); null when absent." }
+        rights_status: { type: string, enum: [public_domain, authorized_partner, open_license, restricted_hidden] }
+        volume_count: { type: integer, minimum: 1 }
+        page_count: { type: [integer, "null"], minimum: 1 }
+        excerpt: { type: string }
+        db_artifact:
+          oneOf:
+            - { $ref: "#/components/schemas/DbArtifact" }
+            - { type: "null" }
+        pdf_artifact:
+          oneOf:
+            - { $ref: "#/components/schemas/PdfArtifact" }
+            - { type: "null" }
+    CatalogBooksResponse:
+      type: object
+      required: [manifest_version, books]
+      properties:
+        manifest_version: { type: integer, minimum: 1 }
+        books:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogBookMetadata" }
     TocNode:
       type: object
       required: [node_id, title, sort_order]
@@ -480,6 +536,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CatalogManifestEnvelope"
+
+  /api/v1/catalog/books:
+    get:
+      summary: Enriched public catalog book listing (Guest-accessible; fail-closed AMD-02)
+      description: |
+        Enriches manifest catalog entries with SHA-256-verified `catalog/catalog.db` metadata
+        (localized `author_name`, `category_name`, `source_hash`, visibility/rights checks)
+        and per-book `book_meta` excerpts without mutating the signed manifest.
+        Missing or hash-mismatched `catalog/catalog.db` degrades gracefully with `null`
+        localized fields and fail-closed AMD-02 verification (`is_print_verified: false`,
+        `print_parity_status: "NOT_VERIFIED"`).
+      responses:
+        "200":
+          description: Enriched catalog books listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogBooksResponse"
+        "404":
+          description: Catalog manifest not found
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: Catalog manifest invalid or unavailable
+          content:
+            text/plain:
+              schema: { type: string }
 
   /api/v1/books/{bookId}/{editionId}:
     get:

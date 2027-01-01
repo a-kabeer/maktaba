@@ -1,3 +1,6 @@
+use crate::catalog::{
+    localize_single_field, resolve_amd02_parity_state, upsert_and_pack_catalog_db, CatalogBookInput,
+};
 use crate::manifest::{
     build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
 };
@@ -22,6 +25,7 @@ struct SamplePassage {
     raw_markup: &'static str,
 }
 
+/// SYNTHETIC TEST FIXTURE — NOT A LEGAL RIGHTS DETERMINATION.
 struct SampleBook {
     book_id: &'static str,
     edition_id: &'static str,
@@ -29,7 +33,11 @@ struct SampleBook {
     language: &'static str,
     rtl_script: &'static str,
     author_id: &'static str,
+    author_name_ar: Option<&'static str>,
+    author_name_ur: Option<&'static str>,
     category_id: &'static str,
+    category_name_ar: Option<&'static str>,
+    category_name_ur: Option<&'static str>,
     century_hijri: i64,
     is_dictionary: bool,
     passages: Vec<SamplePassage>,
@@ -133,7 +141,11 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
             language: "ar",
             rtl_script: "arab",
             author_id: "auth-1",
+            author_name_ar: Some("مؤلف تجريبي (عربي)"),
+            author_name_ur: None,
             category_id: "cat-hadith",
+            category_name_ar: Some("الحديث"),
+            category_name_ur: Some("حدیث"),
             century_hijri: 3,
             is_dictionary: false,
             passages: vec![
@@ -161,7 +173,11 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
             language: "ur",
             rtl_script: "arab-ur",
             author_id: "auth-2",
+            author_name_ar: None,
+            author_name_ur: Some("مصنف نمونہ (اردو)"),
             category_id: "cat-lughat",
+            category_name_ar: Some("المعاجم واللغة"),
+            category_name_ur: Some("لغات"),
             century_hijri: 14,
             is_dictionary: true,
             passages: vec![
@@ -185,6 +201,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     ];
 
     let mut manifest_books = Vec::new();
+    let mut catalog_inputs = Vec::new();
     let mut passage_docs_for_tantivy = Vec::new();
     let mut dict_docs_for_tantivy = Vec::new();
     let mut total_footnotes_verified = 0usize;
@@ -329,6 +346,59 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         drop(rconn);
         let _ = fs::remove_file(&unpacked_path);
 
+        let (title_ar, title_ur, title_en) =
+            localize_single_field(book.language, Some(book.title));
+        let max_vol = book.passages.iter().map(|p| p.vol).max().unwrap_or(1);
+        let max_page = book.passages.iter().map(|p| p.page).max();
+        let parity = resolve_amd02_parity_state(
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+
+        catalog_inputs.push(CatalogBookInput {
+            book_id: book.book_id.to_string(),
+            edition_id: book.edition_id.to_string(),
+            version: 1,
+            category_id: book.category_id.to_string(),
+            category_name_ar: book.category_name_ar.map(str::to_string),
+            category_name_ur: book.category_name_ur.map(str::to_string),
+            category_name_en: None,
+            author_id: book.author_id.to_string(),
+            author_name_ar: book.author_name_ar.map(str::to_string),
+            author_name_ur: book.author_name_ur.map(str::to_string),
+            author_name_en: None,
+            author_century_hijri: (book.century_hijri > 0).then_some(book.century_hijri),
+            publisher_id: None,
+            publisher_name_ar: None,
+            publisher_name_ur: None,
+            publisher_name_en: None,
+            title_ar,
+            title_ur,
+            title_en,
+            language: book.language.to_string(),
+            rtl_script: book.rtl_script.to_string(),
+            book_format: "unicode".to_string(),
+            is_dictionary: book.is_dictionary,
+            edition_label: None,
+            volume_count: max_vol,
+            page_count: max_page,
+            db_compressed_bytes: packed.compressed_bytes,
+            db_uncompressed_bytes: packed.uncompressed_bytes,
+            db_zst_sha256: packed.zst_sha256.clone(),
+            db_sha256: packed.db_sha256.clone(),
+            source_library: "synthetic_sample".to_string(),
+            source_hash: None,
+            rights_status: "public_domain".to_string(),
+            parity,
+        });
+
         manifest_books.push(BookManifestEntry {
             book_id: book.book_id.to_string(),
             edition_id: book.edition_id.to_string(),
@@ -346,6 +416,17 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         });
     }
 
+    // 2b. Generate, validate, and pack authoritative catalog/catalog.db + catalog/catalog.db.zst
+    let catalog_artifacts = upsert_and_pack_catalog_db(out_dir, &catalog_inputs, 19)?;
+    println!(
+        "[CATALOG] {} -> raw={} bytes, zst={} bytes, db_sha256={}..., zst_sha256={}...",
+        catalog_artifacts.db_path.display(),
+        catalog_artifacts.packed.uncompressed_bytes,
+        catalog_artifacts.packed.compressed_bytes,
+        &catalog_artifacts.packed.db_sha256[..12],
+        &catalog_artifacts.packed.zst_sha256[..12]
+    );
+
     // 3. Sign & verify RFC 8785 (JCS) + Ed25519 manifest (ephemeral dev test key, never stored)
     let sk = SigningKey::from_bytes(&[42u8; 32]);
     let mut trust = HashMap::new();
@@ -353,7 +434,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
 
     let payload = CatalogManifestPayload {
         manifest_version: 1,
-        catalog_db: manifest_books[0].db_artifact.clone().unwrap(),
+        catalog_db: catalog_artifacts.manifest_entry,
         books: manifest_books,
     };
     let (canonical_json, env) =
@@ -366,7 +447,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         serde_json::to_string_pretty(&env)?,
     )?;
     let val: serde_json::Value = serde_json::from_str(&canonical_json)?;
-    verify_manifest(&val, &env, &trust, &HashSet::new(), 1_750_000_000, 1)?;
+    verify_manifest(&val, &env, &trust, &HashSet::new(), 1_750_000_000, 0)?;
     println!("[MANIFEST] RFC 8785 JCS + Ed25519 signature generated & VERIFIED.");
 
     // 4. Index unpacked passages & dictionary headwords into real local Rust Tantivy
@@ -461,4 +542,52 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     );
     println!("=== VERTICAL SLICE PASSED ===");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{validate_catalog_db, CATALOG_DB_ZST_URL};
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(prefix: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("mk_vs_{prefix}_{}_{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn mkb102_vertical_slice_emits_authoritative_catalog_db_and_manifest() {
+        let out_dir = unique_temp_dir("catalog");
+        run_vertical_slice(&out_dir).unwrap();
+
+        let catalog_db = out_dir.join("catalog/catalog.db");
+        let catalog_zst = out_dir.join("catalog/catalog.db.zst");
+        assert!(catalog_db.exists());
+        assert!(catalog_zst.exists());
+
+        let conn = Connection::open(&catalog_db).unwrap();
+        validate_catalog_db(&conn).unwrap();
+        let book_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(book_count, 2);
+
+        let manifest_raw = fs::read_to_string(out_dir.join("manifests/catalog-v1.json")).unwrap();
+        let payload: CatalogManifestPayload = serde_json::from_str(&manifest_raw).unwrap();
+        assert_eq!(payload.catalog_db.url, CATALOG_DB_ZST_URL);
+        assert_eq!(
+            payload.catalog_db.sha256_zst,
+            sha256_hex(&fs::read(&catalog_zst).unwrap())
+        );
+        assert_eq!(
+            payload.catalog_db.sha256_raw,
+            sha256_hex(&fs::read(&catalog_db).unwrap())
+        );
+
+        let _ = fs::remove_dir_all(&out_dir);
+    }
 }
