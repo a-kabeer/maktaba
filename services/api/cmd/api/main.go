@@ -770,20 +770,21 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 		}
 
 		var matchedCatRow *catalogDBRow
+		publicRightsConfirmed := false
 		if catalogRows != nil {
-			if row, exists := catalogRows[catalogBookKey{BookID: entry.BookID, EditionID: entry.EditionID}]; exists {
-				// Enforce hidden and non-public rights restrictions fail-closed.
-				if row.IsHidden != 0 || !rightsStatusIsPublic(row.RightsStatus) {
-					continue
-				}
-				// Only trust catalog metadata when edition version matches the manifest exactly.
-				if row.Version == entry.Version {
-					rowCopy := row
-					matchedCatRow = &rowCopy
-				}
+			// When a verified catalog.db is available, require an exact (book_id, edition_id, version)
+			// match with is_hidden=0 and public rights_status; never let stale per-book metadata bypass
+			// a missing or version-mismatched catalog entry.
+			row, exists := catalogRows[catalogBookKey{BookID: entry.BookID, EditionID: entry.EditionID}]
+			if !exists || row.IsHidden != 0 || !rightsStatusIsPublic(row.RightsStatus) || row.Version != entry.Version {
+				continue
 			}
+			rowCopy := row
+			matchedCatRow = &rowCopy
+			publicRightsConfirmed = true
 		}
 
+		// Never default an unverified or unavailable book to public_domain.
 		item := catalogBookMetadata{
 			BookID:            entry.BookID,
 			EditionID:         entry.EditionID,
@@ -797,14 +798,14 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 			IsPrintVerified:   false,
 			PrintParityStatus: printParityStatusNotVerified,
 			SourceHash:        nil,
-			RightsStatus:      "public_domain",
+			RightsStatus:      "",
 			VolumeCount:       1,
 			Excerpt:           "",
 			DbArtifact:        dbArt,
 			PdfArtifact:       pdfArt,
 		}
 
-		// Apply verified catalog.db metadata first (overridden by book_meta where richer).
+		// Apply verified catalog.db metadata first (overridden by matching book_meta where richer).
 		if matchedCatRow != nil {
 			if strings.TrimSpace(matchedCatRow.Language) != "" {
 				item.Language = strings.TrimSpace(matchedCatRow.Language)
@@ -858,43 +859,52 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 				}
 				if err := json.Unmarshal(metaJSON, &rows); err == nil && len(rows) > 0 {
 					row := rows[0]
-					if !rightsStatusIsPublic(row.RightsStatus) {
-						continue
+					// Require exact (book_id, edition_id, version) match before trusting book_meta.
+					if row.BookID == entry.BookID && row.EditionID == entry.EditionID && row.Version == entry.Version {
+						if !rightsStatusIsPublic(row.RightsStatus) {
+							continue
+						}
+						publicRightsConfirmed = true
+						if row.Title != "" {
+							item.Title = row.Title
+						}
+						if row.Language != "" {
+							item.Language = row.Language
+						}
+						if row.RtlScript != "" {
+							item.RtlScript = row.RtlScript
+						}
+						if row.BookFormat != "" {
+							item.BookFormat = row.BookFormat
+						}
+						if label := trimOptionalString(row.EditionLabel); label != nil {
+							item.EditionLabel = label
+						}
+						if pubID := trimOptionalString(row.PublisherID); pubID != nil {
+							item.PublisherID = pubID
+						}
+						if pubName := trimOptionalString(row.PublisherName); pubName != nil {
+							item.PublisherName = pubName
+						}
+						if item.SourceHash == nil {
+							item.SourceHash = trimOptionalString(row.SourceHash)
+						}
+						item.RightsStatus = row.RightsStatus
+						if row.VolumeCount > 0 {
+							item.VolumeCount = row.VolumeCount
+						}
+						if row.PageCount != nil {
+							item.PageCount = row.PageCount
+						}
+						item.Excerpt = strings.TrimSpace(row.Excerpt)
 					}
-					if row.Title != "" {
-						item.Title = row.Title
-					}
-					if row.Language != "" {
-						item.Language = row.Language
-					}
-					if row.RtlScript != "" {
-						item.RtlScript = row.RtlScript
-					}
-					if row.BookFormat != "" {
-						item.BookFormat = row.BookFormat
-					}
-					if label := trimOptionalString(row.EditionLabel); label != nil {
-						item.EditionLabel = label
-					}
-					if pubID := trimOptionalString(row.PublisherID); pubID != nil {
-						item.PublisherID = pubID
-					}
-					if pubName := trimOptionalString(row.PublisherName); pubName != nil {
-						item.PublisherName = pubName
-					}
-					if item.SourceHash == nil {
-						item.SourceHash = trimOptionalString(row.SourceHash)
-					}
-					item.RightsStatus = row.RightsStatus
-					if row.VolumeCount > 0 {
-						item.VolumeCount = row.VolumeCount
-					}
-					if row.PageCount != nil {
-						item.PageCount = row.PageCount
-					}
-					item.Excerpt = strings.TrimSpace(row.Excerpt)
 				}
 			}
+		}
+
+		// Fail closed: never expose an entry or its artifacts unless public rights are independently confirmed.
+		if !publicRightsConfirmed || !rightsStatusIsPublic(item.RightsStatus) {
+			continue
 		}
 
 		// Resolve localized author/category names using effective book language.

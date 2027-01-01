@@ -238,29 +238,42 @@ func TestBuildCatalogBooksResponseHandlesMissingAndFallbackEntries(t *testing.T)
 		t.Fatalf("missing manifest = (%d, %v), want (404, err)", status, err)
 	}
 
-	manifestDir := filepath.Join(root, "manifests")
-	if err := os.MkdirAll(manifestDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `{"manifest_version":7,"books":[{"book_id":"rich-ur-001","edition_id":"ed-1","version":1,"book_format":"hybrid_pdf_unicode","is_print_verified":true,"db_artifact":null,"pdf_artifact":null}]}`
-	if err := os.WriteFile(filepath.Join(manifestDir, "catalog-v1.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	manifest := `{"manifest_version":7,"books":[{"book_id":"rich-ur-001","edition_id":"ed-1","version":1,"book_format":"hybrid_pdf_unicode","is_print_verified":true,"db_artifact":{"url":"books/rich-ur-001/ed-1/v1/book.db.zst"},"pdf_artifact":null}]}`
+	writeCatalogManifest(t, root, manifest)
 
+	// Without catalog.db and without a readable per-book book.db, entry must be excluded fail-closed.
 	resp, status, err := buildCatalogBooksResponse(context.Background(), root)
 	if err != nil || status != 0 {
 		t.Fatalf("buildCatalogBooksResponse() = (%d, %v), want (0, nil)", status, err)
 	}
+	if resp.ManifestVersion != 7 || len(resp.Books) != 0 {
+		t.Fatalf("unverified entry without catalog.db or book.db must be excluded, got: %+v", resp)
+	}
+
+	// Once a valid public per-book book.db matching (book_id, edition_id, version) exists,
+	// backward-compatible legacy fallback succeeds with fail-closed AMD-02.
+	initBookDBFromSchema(t, root, "rich-ur-001", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'rich-ur-001', 'ed-1', 1, 'منتخب کتاب', 'ur', 'Nastaliq', 'hybrid_pdf_unicode',
+  0, 1, 'open_test', 'rec-rich-1', 'public_domain', '1111111111111111111111111111111111111111111111111111111111111111'
+);
+`)
+	resp, status, err = buildCatalogBooksResponse(context.Background(), root)
+	if err != nil || status != 0 {
+		t.Fatalf("buildCatalogBooksResponse() with valid per-book DB = (%d, %v), want (0, nil)", status, err)
+	}
 	if resp.ManifestVersion != 7 || len(resp.Books) != 1 {
-		t.Fatalf("unexpected response: %+v", resp)
+		t.Fatalf("unexpected fallback response: %+v", resp)
 	}
 	book := resp.Books[0]
-	if book.BookID != "rich-ur-001" || book.Title != "rich-ur-001" || book.BookFormat != "hybrid_pdf_unicode" {
+	if book.BookID != "rich-ur-001" || book.Title != "منتخب کتاب" || book.BookFormat != "hybrid_pdf_unicode" || book.RightsStatus != "public_domain" {
 		t.Fatalf("unexpected fallback book: %+v", book)
 	}
-	// Strictly fail-closed even if manifest flag is true.
-	if book.IsPrintVerified {
-		t.Fatal("buildCatalogBooksResponse() must keep is_print_verified fail-closed (false)")
+	if book.IsPrintVerified || book.PrintParityStatus != printParityStatusNotVerified {
+		t.Fatalf("buildCatalogBooksResponse() must keep AMD-02 fail-closed: verified=%v status=%q", book.IsPrintVerified, book.PrintParityStatus)
 	}
 }
 
@@ -472,6 +485,27 @@ INSERT INTO passages (passage_id, seq_no, volume_no, printed_page_no, body_displ
 VALUES ('p1', 1, 1, 1, 'بسم اللہ الرحمن الرحیم', '{"text":"بسم اللہ الرحمن الرحیم"}');
 `)
 
+	// Plant public per-book DBs for book-ver-mismatch (v2) and book-missing-from-catalog (v1)
+	// to prove stale/unlisted per-book DBs cannot bypass a valid catalog.db.
+	initBookDBFromSchema(t, root, "book-ver-mismatch", "ed-1", 2, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'book-ver-mismatch', 'ed-1', 2, 'Stale Bypass Attempt', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-vm', 'public_domain', '2222222222222222222222222222222222222222222222222222222222222222'
+);
+`)
+	initBookDBFromSchema(t, root, "book-missing-from-catalog", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'book-missing-from-catalog', 'ed-1', 1, 'Missing From Catalog', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-mfc', 'public_domain', '3333333333333333333333333333333333333333333333333333333333333333'
+);
+`)
+
 	manifest := fmt.Sprintf(`{
   "manifest_version": 12,
   "catalog_db": {
@@ -485,7 +519,8 @@ VALUES ('p1', 1, 1, 1, 'بسم اللہ الرحمن الرحیم', '{"text":"ب
     {"book_id":"book-en-3","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null},
     {"book_id":"book-hidden","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null},
     {"book_id":"book-restricted","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null},
-    {"book_id":"book-ver-mismatch","edition_id":"ed-1","version":2,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null}
+    {"book_id":"book-ver-mismatch","edition_id":"ed-1","version":2,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null},
+    {"book_id":"book-missing-from-catalog","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null}
   ]
 }`, rawSHA)
 	writeCatalogManifest(t, root, manifest)
@@ -497,9 +532,9 @@ VALUES ('p1', 1, 1, 1, 'بسم اللہ الرحمن الرحیم', '{"text":"ب
 	if resp.ManifestVersion != 12 {
 		t.Fatalf("manifest_version = %d, want 12", resp.ManifestVersion)
 	}
-	// hidden and restricted_hidden must be excluded -> 4 books remain.
-	if len(resp.Books) != 4 {
-		t.Fatalf("len(books) = %d, want 4 (hidden & restricted excluded): %+v", len(resp.Books), resp.Books)
+	// hidden, restricted_hidden, version-mismatched, and missing-from-catalog entries must all be excluded -> 3 books remain.
+	if len(resp.Books) != 3 {
+		t.Fatalf("len(books) = %d, want 3 (hidden, restricted, version-mismatched, and unlisted excluded): %+v", len(resp.Books), resp.Books)
 	}
 
 	byID := map[string]catalogBookMetadata{}
@@ -553,13 +588,12 @@ VALUES ('p1', 1, 1, 1, 'بسم اللہ الرحمن الرحیم', '{"text":"ب
 		t.Errorf("b3 MISMATCH without server trust/evidence must fail closed: verified=%v status=%q", b3.IsPrintVerified, b3.PrintParityStatus)
 	}
 
-	// 4. Version mismatch (manifest v2 vs catalog.db v1): catalog metadata must not be trusted.
-	b4 := byID["book-ver-mismatch"]
-	if b4.AuthorName != nil || b4.CategoryName != nil || b4.SourceHash != nil {
-		t.Errorf("version-mismatched book must ignore catalog.db metadata: author=%v cat=%v hash=%v", b4.AuthorName, b4.CategoryName, b4.SourceHash)
+	// 4. Version-mismatched and unlisted books must not be exposed even with public per-book DBs.
+	if _, exists := byID["book-ver-mismatch"]; exists {
+		t.Errorf("version-mismatched book must be excluded when valid catalog.db is present")
 	}
-	if b4.IsPrintVerified || b4.PrintParityStatus != printParityStatusNotVerified {
-		t.Errorf("version-mismatched book must fail closed: verified=%v status=%q", b4.IsPrintVerified, b4.PrintParityStatus)
+	if _, exists := byID["book-missing-from-catalog"]; exists {
+		t.Errorf("book missing from valid catalog.db must be excluded even with per-book DB")
 	}
 }
 
@@ -571,9 +605,19 @@ INSERT INTO books (book_id, edition_id, version, category_id, title_ur, language
 VALUES ('book-1', 'ed-1', 1, 'cat-1', 'کتاب', 'ur', 'Nastaliq', 'unicode', 'open_test', 'public_domain');
 INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order) VALUES ('book-1', 'ed-1', 'auth-1', 'author', 0);
 `
-	t.Run("hash mismatch ignores catalog.db", func(t *testing.T) {
+	seedBookDB := `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'book-1', 'ed-1', 1, 'کتاب (فول بیک)', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-1', 'public_domain', '4444444444444444444444444444444444444444444444444444444444444444'
+);
+`
+	t.Run("hash mismatch ignores catalog.db and falls back to verified public book.db", func(t *testing.T) {
 		root := t.TempDir()
 		_, _ = initCatalogDBFromSchema(t, root, seed)
+		initBookDBFromSchema(t, root, "book-1", "ed-1", 1, seedBookDB)
 		manifest := `{
   "manifest_version": 3,
   "catalog_db": {"url":"catalog/catalog.db.zst","sha256_raw":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
@@ -593,7 +637,25 @@ INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order) VALU
 		}
 	})
 
-	t.Run("corrupt catalog.db matching hash degrades gracefully", func(t *testing.T) {
+	t.Run("hash mismatch without readable book.db excludes entry fail-closed", func(t *testing.T) {
+		root := t.TempDir()
+		_, _ = initCatalogDBFromSchema(t, root, seed)
+		manifest := `{
+  "manifest_version": 3,
+  "catalog_db": {"url":"catalog/catalog.db.zst","sha256_raw":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+  "books": [{"book_id":"book-1","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":true,"db_artifact":{"url":"books/book-1/ed-1/v1/book.db.zst"},"pdf_artifact":null}]
+}`
+		writeCatalogManifest(t, root, manifest)
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("entry without verified catalog.db or book.db must be excluded, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("corrupt catalog.db matching hash degrades gracefully via public book.db", func(t *testing.T) {
 		root := t.TempDir()
 		catDir := filepath.Join(root, "catalog")
 		if err := os.MkdirAll(catDir, 0o755); err != nil {
@@ -603,6 +665,7 @@ INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order) VALU
 		if err := os.WriteFile(corruptPath, []byte("not a valid sqlite database"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		initBookDBFromSchema(t, root, "book-1", "ed-1", 1, seedBookDB)
 		rawSHA := sha256FileHex(t, corruptPath)
 		manifest := fmt.Sprintf(`{
   "manifest_version": 4,
@@ -612,7 +675,7 @@ INSERT INTO book_authors (book_id, edition_id, author_id, role, sort_order) VALU
 		writeCatalogManifest(t, root, manifest)
 		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
 		if err != nil || status != 0 || len(resp.Books) != 1 {
-			t.Fatalf("corrupt catalog.db should degrade gracefully: status=%d err=%v", status, err)
+			t.Fatalf("corrupt catalog.db should degrade gracefully via public book.db: status=%d err=%v books=%d", status, err, len(resp.Books))
 		}
 		b := resp.Books[0]
 		if b.AuthorName != nil || b.CategoryName != nil || b.IsPrintVerified || b.PrintParityStatus != printParityStatusNotVerified {
@@ -684,8 +747,17 @@ func TestCatalogBooksHTTPHandler(t *testing.T) {
 		t.Fatalf("invalid manifest HTTP status = %d, want 503", res503.Code)
 	}
 
-	// 200 backward-compatible response with explicit JSON keys (including null for absent optional fields).
+	// 200 backward-compatible response on a valid legacy volume (per-book DB confirms public rights).
 	legacyRoot := t.TempDir()
+	initBookDBFromSchema(t, legacyRoot, "legacy-1", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'legacy-1', 'ed-1', 1, 'Legacy Book', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-legacy-1', 'public_domain', '5555555555555555555555555555555555555555555555555555555555555555'
+);
+`)
 	writeCatalogManifest(t, legacyRoot, `{"manifest_version":5,"books":[{"book_id":"legacy-1","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":true,"db_artifact":null,"pdf_artifact":null}]}`)
 	res200 := httptest.NewRecorder()
 	catalogBooksHandler(legacyRoot).ServeHTTP(res200, httptest.NewRequest(http.MethodGet, "/api/v1/catalog/books", nil))
@@ -709,8 +781,11 @@ func TestCatalogBooksHTTPHandler(t *testing.T) {
 			t.Errorf("response missing additive key %q: %s", key, res200.Body.String())
 		}
 	}
-	if entry["author_name"] != nil || entry["category_name"] != nil || entry["source_hash"] != nil {
-		t.Errorf("expected null additive fields on legacy manifest: %+v", entry)
+	if entry["author_name"] != nil || entry["category_name"] != nil {
+		t.Errorf("expected null author/category fields on legacy manifest without catalog.db: %+v", entry)
+	}
+	if entry["source_hash"] != "5555555555555555555555555555555555555555555555555555555555555555" {
+		t.Errorf("expected source_hash fallback from book_meta on legacy manifest: %+v", entry)
 	}
 	if entry["is_print_verified"] != false || entry["print_parity_status"] != printParityStatusNotVerified {
 		t.Errorf("expected fail-closed AMD-02 on legacy manifest: %+v", entry)
@@ -745,4 +820,171 @@ func TestCatalogBooksOpenAPIContractConformance(t *testing.T) {
 	if !strings.Contains(string(mainBytes), "GET /api/v1/catalog/books") {
 		t.Errorf("services/api/cmd/api/main.go missing route registration %q", "GET /api/v1/catalog/books")
 	}
+}
+
+func TestBuildCatalogBooksResponseFailClosedFallbackAndIdentityValidation(t *testing.T) {
+	artifactManifest := func(bookID, editionID string, version int) string {
+		return fmt.Sprintf(`{
+  "manifest_version": 9,
+  "books": [{
+    "book_id": %q,
+    "edition_id": %q,
+    "version": %d,
+    "book_format": "unicode",
+    "is_print_verified": true,
+    "db_artifact": {"url": "books/%s/%s/v%d/book.db.zst"},
+    "pdf_artifact": {"url": "books/%s/%s/v%d/book.pdf"}
+  }]
+}`, bookID, editionID, version, bookID, editionID, version, bookID, editionID, version)
+	}
+
+	t.Run("missing catalog DB + valid public per-book DB succeeds", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-ok", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'bk-ok', 'ed-1', 1, 'Public Fallback Book', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-ok', 'open_license', '6666666666666666666666666666666666666666666666666666666666666666'
+);
+`)
+		writeCatalogManifest(t, root, artifactManifest("bk-ok", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 || len(resp.Books) != 1 {
+			t.Fatalf("expected 1 book on valid public per-book DB: status=%d err=%v books=%+v", status, err, resp.Books)
+		}
+		b := resp.Books[0]
+		if b.RightsStatus != "open_license" || b.AuthorName != nil || b.CategoryName != nil || b.IsPrintVerified || b.PrintParityStatus != printParityStatusNotVerified {
+			t.Fatalf("unexpected fallback book metadata: %+v", b)
+		}
+	})
+
+	t.Run("missing catalog DB + missing per-book DB excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		writeCatalogManifest(t, root, artifactManifest("bk-missing", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("entry with missing per-book DB must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("corrupt or unreadable per-book DB excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		bookDir := filepath.Join(root, "books", "bk-corrupt", "ed-1", "v1")
+		if err := os.MkdirAll(bookDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bookDir, "book.db"), []byte("corrupt sqlite bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		writeCatalogManifest(t, root, artifactManifest("bk-corrupt", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("corrupt per-book DB must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("per-book DB with no book_meta row excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-empty", "ed-1", 1, "")
+		writeCatalogManifest(t, root, artifactManifest("bk-empty", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("empty book_meta must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("per-book book_id mismatch excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-id-want", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'bk-id-other', 'ed-1', 1, 'Wrong Book ID', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-1', 'public_domain', '7777777777777777777777777777777777777777777777777777777777777777'
+);
+`)
+		writeCatalogManifest(t, root, artifactManifest("bk-id-want", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("book_id mismatch must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("per-book edition_id mismatch excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-ed", "ed-want", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'bk-ed', 'ed-other', 1, 'Wrong Edition ID', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-1', 'public_domain', '7777777777777777777777777777777777777777777777777777777777777777'
+);
+`)
+		writeCatalogManifest(t, root, artifactManifest("bk-ed", "ed-want", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("edition_id mismatch must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("per-book version mismatch excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-ver", "ed-1", 2, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'bk-ver', 'ed-1', 1, 'Stale Version 1', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-1', 'public_domain', '7777777777777777777777777777777777777777777777777777777777777777'
+);
+`)
+		writeCatalogManifest(t, root, artifactManifest("bk-ver", "ed-1", 2))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("version mismatch must not be exposed, got %+v", resp.Books)
+		}
+	})
+
+	t.Run("per-book restricted_hidden rights status excludes entry", func(t *testing.T) {
+		root := t.TempDir()
+		initBookDBFromSchema(t, root, "bk-restr", "ed-1", 1, `
+INSERT INTO book_meta (
+  singleton_id, book_id, edition_id, version, title, language, rtl_script, book_format,
+  is_print_verified, schema_version, source_library, source_record_id, rights_status, source_hash
+) VALUES (
+  1, 'bk-restr', 'ed-1', 1, 'Restricted Book', 'ur', 'Nastaliq', 'unicode',
+  0, 1, 'open_test', 'rec-1', 'restricted_hidden', '8888888888888888888888888888888888888888888888888888888888888888'
+);
+`)
+		writeCatalogManifest(t, root, artifactManifest("bk-restr", "ed-1", 1))
+		resp, status, err := buildCatalogBooksResponse(context.Background(), root)
+		if err != nil || status != 0 {
+			t.Fatalf("unexpected error: status=%d err=%v", status, err)
+		}
+		if len(resp.Books) != 0 {
+			t.Fatalf("restricted_hidden entry must remain excluded, got %+v", resp.Books)
+		}
+	})
 }
