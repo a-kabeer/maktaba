@@ -2,8 +2,8 @@ use crate::catalog::{
     localize_single_field, resolve_amd02_parity_state, upsert_and_pack_catalog_db, CatalogBookInput,
 };
 use crate::manifest::{
-    build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
-    PdfArtifactEntry,
+    build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, CoverArtifactEntry,
+    DbArtifactEntry, PdfArtifactEntry,
 };
 use crate::packer::pack_book_db;
 use crate::parser::parse_content_markup;
@@ -124,6 +124,7 @@ pub struct IngestOptions {
     pub version: u32,
     pub output_dir: PathBuf,
     pub pdf_path: Option<PathBuf>,
+    pub cover_path: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
     pub key_id: Option<String>,
     pub valid_days: u64,
@@ -147,6 +148,9 @@ pub struct IngestSummary {
     pub pdf_sha256: Option<String>,
     pub pdf_size_bytes: Option<u64>,
     pub pdf_page_count: Option<u32>,
+    pub cover_path: Option<PathBuf>,
+    pub cover_sha256: Option<String>,
+    pub cover_size_bytes: Option<u64>,
     pub passages_indexed: usize,
     pub footnotes_stored: usize,
     pub dictionary_entries_indexed: usize,
@@ -247,6 +251,33 @@ fn read_and_validate_pdf(path: &Path) -> Result<(Vec<u8>, String, u64, u32), Box
     let size = bytes.len() as u64;
     let pages = count_pdf_pages_from_bytes(&bytes);
     Ok((bytes, sha, size, pages))
+}
+
+fn read_and_validate_cover(
+    path: &Path,
+) -> Result<(Vec<u8>, &'static str, String, u64), Box<dyn std::error::Error>> {
+    if !path.exists() {
+        return Err(format!("cover image not found: {}", path.display()).into());
+    }
+    let bytes = fs::read(path)?;
+    let ext: &'static str = if bytes.len() >= 3 && bytes[0..3] == [0xFF, 0xD8, 0xFF] {
+        "jpg"
+    } else if bytes.len() >= 8
+        && bytes[0..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    {
+        "png"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
+    } else {
+        return Err(format!(
+            "file is not a valid cover image (expected jpg/png/webp magic bytes): {}",
+            path.display()
+        )
+        .into());
+    };
+    let sha = sha256_hex(&bytes);
+    let size = bytes.len() as u64;
+    Ok((bytes, ext, sha, size))
 }
 
 #[derive(Debug, Clone)]
@@ -665,6 +696,10 @@ pub fn ingest_authorized_export(
         Some(path) => Some(read_and_validate_pdf(path)?),
         None => None,
     };
+    let cover_validated = match &opts.cover_path {
+        Some(path) => Some(read_and_validate_cover(path)?),
+        None => None,
+    };
 
     let book_dir = opts
         .output_dir
@@ -852,6 +887,30 @@ pub fn ingest_authorized_export(
             None => (None, None, None, None, None),
         };
 
+    // Copy validated cover image to canonical edition-scoped path if provided.
+    let (cover_artifact, out_cover_path, out_cover_sha256, out_cover_size) = match cover_validated {
+        Some((cover_bytes, ext, cover_sha, cover_size)) => {
+            let file_name = format!("cover.{ext}");
+            let target_cover = book_dir.join(&file_name);
+            fs::write(&target_cover, &cover_bytes)?;
+            let entry = CoverArtifactEntry {
+                url: format!(
+                    "books/{}/{}/v{}/{}",
+                    opts.book_id, opts.edition_id, opts.version, file_name
+                ),
+                sha256_raw: cover_sha.clone(),
+                size_bytes: cover_size,
+            };
+            (
+                Some(entry),
+                Some(target_cover),
+                Some(cover_sha),
+                Some(cover_size),
+            )
+        }
+        None => (None, None, None, None),
+    };
+
     // Pack to deterministic Zstd artifact and verify dual SHA-256 round-trip.
     let packed = pack_book_db(&db_path, &zst_path, None, opts.zstd_level)?;
     let zst_bytes = fs::read(&zst_path)?;
@@ -942,6 +1001,7 @@ pub fn ingest_authorized_export(
         is_print_verified,
         db_artifact: Some(db_entry),
         pdf_artifact,
+        cover_artifact,
     };
 
     let mut payload = if manifest_json_path.exists() {
@@ -1022,6 +1082,9 @@ pub fn ingest_authorized_export(
         pdf_sha256: out_pdf_sha256,
         pdf_size_bytes: out_pdf_size,
         pdf_page_count: out_pdf_pages,
+        cover_path: out_cover_path,
+        cover_sha256: out_cover_sha256,
+        cover_size_bytes: out_cover_size,
         passages_indexed: passage_docs.len(),
         footnotes_stored,
         dictionary_entries_indexed: dict_docs.len(),
@@ -1234,6 +1297,7 @@ mod tests {
             version: 1,
             output_dir: out_dir.clone(),
             pdf_path: None,
+            cover_path: None,
             signing_key_file: Some(kp.private_key_path.clone()),
             key_id: Some("prod-2026-01".to_string()),
             valid_days: 30,
@@ -1714,6 +1778,7 @@ mod tests {
             version: 1,
             output_dir: root.join("out"),
             pdf_path: None,
+            cover_path: None,
             signing_key_file: None,
             key_id: None,
             valid_days: 30,
@@ -1729,6 +1794,7 @@ mod tests {
             version: 1,
             output_dir: root.join("out"),
             pdf_path: None,
+            cover_path: None,
             signing_key_file: None,
             key_id: None,
             valid_days: 30,
@@ -1800,6 +1866,7 @@ mod tests {
             version: 1,
             output_dir: out_dir.clone(),
             pdf_path: None,
+            cover_path: None,
             signing_key_file: Some(kp.private_key_path),
             key_id: Some("prod-rot-01".to_string()),
             valid_days: 7,

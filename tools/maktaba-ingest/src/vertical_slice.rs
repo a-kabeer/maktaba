@@ -413,6 +413,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
                 uncompressed_bytes: packed.uncompressed_bytes,
             }),
             pdf_artifact: None,
+            cover_artifact: None,
         });
     }
 

@@ -1012,3 +1012,27 @@ func TestResolvePdfObjectKeyReturnsManifestKeyOrNil(t *testing.T) {
 		t.Fatalf("resolvePdfObjectKey(missing) = %#v, want nil", got)
 	}
 }
+
+func TestResolveCoverObjectKeyReturnsManifestKeyOrNil(t *testing.T) {
+	root := t.TempDir()
+	manifestDir := filepath.Join(root, "manifests")
+	if err := os.MkdirAll(manifestDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifest_version":2,"books":[
+		{"book_id":"cov-268","edition_id":"ed-1","version":1,"book_format":"pdf_only","is_print_verified":false,"db_artifact":null,"pdf_artifact":null,"cover_artifact":{"url":"books/cov-268/ed-1/v1/cover.jpg","sha256_raw":"abc","size_bytes":12682}},
+		{"book_id":"nocov-3231","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null,"cover_artifact":null}
+	]}`
+	if err := os.WriteFile(filepath.Join(manifestDir, "catalog-v1.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveCoverObjectKey(root, "cov-268", "ed-1"); got != "books/cov-268/ed-1/v1/cover.jpg" {
+		t.Fatalf("resolveCoverObjectKey(cov-268) = %#v, want canonical cover key", got)
+	}
+	if got := resolveCoverObjectKey(root, "nocov-3231", "ed-1"); got != nil {
+		t.Fatalf("resolveCoverObjectKey(nocov-3231) = %#v, want nil", got)
+	}
+	if got := resolveCoverObjectKey(root, "missing", "ed-1"); got != nil {
+		t.Fatalf("resolveCoverObjectKey(missing) = %#v, want nil", got)
+	}
+}

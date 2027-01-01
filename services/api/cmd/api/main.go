@@ -154,7 +154,10 @@ func main() {
 			"edition_label": meta["edition_label"], "publisher_id": meta["publisher_id"],
 			"publisher_name": meta["publisher_name"], "source_hash": meta["source_hash"],
 			"rights_status": meta["rights_status"], "volume_count": meta["volume_count"],
-			"page_count": meta["page_count"], "pdf_object_key": resolvePdfObjectKey(localBooksDir, bookID, editionID), "toc_nodes": json.RawMessage(tocJSON),
+			"page_count": meta["page_count"],
+			"pdf_object_key": resolvePdfObjectKey(localBooksDir, bookID, editionID),
+			"cover_object_key": resolveCoverObjectKey(localBooksDir, bookID, editionID),
+			"toc_nodes": json.RawMessage(tocJSON),
 		})
 	})
 
@@ -418,6 +421,7 @@ type localCatalogManifest struct {
 		IsPrintVerified bool            `json:"is_print_verified"`
 		DbArtifact      json.RawMessage `json:"db_artifact"`
 		PdfArtifact     json.RawMessage `json:"pdf_artifact"`
+		CoverArtifact   json.RawMessage `json:"cover_artifact"`
 	} `json:"books"`
 }
 
@@ -453,6 +457,7 @@ type catalogBookMetadata struct {
 	Excerpt           string          `json:"excerpt"`
 	DbArtifact        json.RawMessage `json:"db_artifact"`
 	PdfArtifact       json.RawMessage `json:"pdf_artifact"`
+	CoverArtifact     json.RawMessage `json:"cover_artifact"`
 }
 
 type catalogBooksResponse struct {
@@ -768,6 +773,10 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 		if len(pdfArt) == 0 {
 			pdfArt = json.RawMessage("null")
 		}
+		coverArt := entry.CoverArtifact
+		if len(coverArt) == 0 {
+			coverArt = json.RawMessage("null")
+		}
 
 		var matchedCatRow *catalogDBRow
 		publicRightsConfirmed := false
@@ -803,6 +812,7 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 			Excerpt:           "",
 			DbArtifact:        dbArt,
 			PdfArtifact:       pdfArt,
+			CoverArtifact:     coverArt,
 		}
 
 		// Apply verified catalog.db metadata first (overridden by matching book_meta where richer).
@@ -926,6 +936,43 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 		ManifestVersion: manifest.ManifestVersion,
 		Books:           items,
 	}, 0, nil
+}
+
+// resolveCoverObjectKey returns the canonical cover image key from the catalog
+// manifest when the edition declares a `cover_artifact.url`, or nil otherwise.
+func resolveCoverObjectKey(booksRoot, bookID, editionID string) any {
+	if !validBookID.MatchString(bookID) || !validEditionID.MatchString(editionID) {
+		return nil
+	}
+	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return nil
+	}
+	var manifest localCatalogManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		return nil
+	}
+	for _, entry := range manifest.Books {
+		if entry.BookID != bookID || entry.EditionID != editionID {
+			continue
+		}
+		if len(entry.CoverArtifact) == 0 || string(entry.CoverArtifact) == "null" {
+			return nil
+		}
+		var art struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(entry.CoverArtifact, &art); err != nil {
+			return nil
+		}
+		url := strings.TrimSpace(art.URL)
+		if url == "" || !strings.HasPrefix(url, "books/") || strings.Contains(url, "..") {
+			return nil
+		}
+		return url
+	}
+	return nil
 }
 
 // resolvePdfObjectKey returns the canonical PDF artifact key from the catalog

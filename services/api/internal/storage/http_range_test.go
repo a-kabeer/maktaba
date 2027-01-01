@@ -90,3 +90,40 @@ func TestServeArtifactWithRangeHandles206_200_412_416(t *testing.T) {
 		t.Fatalf("unexpected 416 Content-Range: %q", rec416.Header().Get("Content-Range"))
 	}
 }
+
+func TestServeArtifactWithRangeImageContentTypes(t *testing.T) {
+	dir := t.TempDir()
+	bookDir := filepath.Join(dir, "books", "mj-268", "ed-1", "v1")
+	if err := os.MkdirAll(bookDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		want string
+	}{
+		{"cover.jpg", "image/jpeg"},
+		{"cover.jpeg", "image/jpeg"},
+		{"cover.png", "image/png"},
+		{"cover.webp", "image/webp"},
+		{"book.pdf", "application/pdf"},
+	}
+	st, err := NewLocalStorage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		if err := os.WriteFile(filepath.Join(bookDir, tc.name), []byte("stub"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		key := "books/mj-268/ed-1/v1/" + tc.name
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/books/"+key, nil)
+		ServeArtifactWithRange(rec, req, st, key)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d", tc.name, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != tc.want {
+			t.Fatalf("%s: expected Content-Type %q, got %q", tc.name, tc.want, got)
+		}
+	}
+}

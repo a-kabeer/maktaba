@@ -47,6 +47,9 @@ enum Commands {
         /// Optional companion or primary PDF copied to books/{book_id}/{edition_id}/v{version}/book.pdf
         #[arg(long)]
         pdf: Option<PathBuf>,
+        /// Optional cover image (jpg/png/webp) copied to books/{book_id}/{edition_id}/v{version}/cover.<ext>
+        #[arg(long)]
+        cover: Option<PathBuf>,
         #[arg(long)]
         signing_key_file: Option<PathBuf>,
         #[arg(long)]
@@ -127,6 +130,7 @@ fn main() {
             version,
             output,
             pdf,
+            cover,
             signing_key_file,
             key_id,
             valid_days,
@@ -139,6 +143,7 @@ fn main() {
                 version,
                 output_dir: output,
                 pdf_path: pdf,
+                cover_path: cover,
                 signing_key_file,
                 key_id,
                 valid_days,
@@ -174,6 +179,15 @@ fn main() {
                         println!("  pdf_sha256:      {sha}");
                         println!("  pdf_size_bytes:  {sz}");
                         println!("  pdf_page_count:  {pg}");
+                    }
+                    if let (Some(cp), Some(csha), Some(csz)) = (
+                        summary.cover_path,
+                        summary.cover_sha256,
+                        summary.cover_size_bytes,
+                    ) {
+                        println!("  cover: {}", cp.display());
+                        println!("  cover_sha256: {csha}");
+                        println!("  cover_size_bytes: {csz}");
                     }
                 }
                 Err(e) => {
@@ -350,6 +364,7 @@ mod tests {
                 is_print_verified: false,
                 db_artifact: None,
                 pdf_artifact: None,
+                cover_artifact: None,
             }],
         };
 

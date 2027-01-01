@@ -70,6 +70,19 @@ def resolve_pdf_path(folder: Path, metadata: dict) -> Path | None:
     return None
 
 
+def resolve_cover_path(folder: Path, metadata: dict) -> Path | None:
+    cover_name = metadata.get("cover_file")
+    if isinstance(cover_name, str) and cover_name.strip():
+        candidate = folder / cover_name.strip()
+        if candidate.is_file():
+            return candidate
+    for ext in (".jpg", ".jpeg", ".png", ".webp"):
+        candidate = folder / f"cover{ext}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def load_manifest_entries(output_dir: Path) -> dict[tuple[str, str, int], dict]:
     manifest_path = output_dir / "manifests" / "catalog-v1.json"
     if not manifest_path.is_file():
@@ -92,6 +105,7 @@ def is_already_ingested(
     edition_id: str,
     version: int,
     expect_pdf: bool,
+    expect_cover: bool = False,
 ) -> bool:
     book_dir = output_dir / "books" / book_id / edition_id / f"v{version}"
     if not (book_dir / "book.db.zst").is_file():
@@ -103,6 +117,14 @@ def is_already_ingested(
         if not (book_dir / "book.pdf").is_file():
             return False
         if not entry.get("pdf_artifact"):
+            return False
+    if expect_cover:
+        cover_art = entry.get("cover_artifact")
+        if not cover_art:
+            return False
+        cover_url = str(cover_art.get("url") or "")
+        cover_file = output_dir / Path(cover_url)
+        if not cover_url or not cover_file.is_file():
             return False
     return True
 
@@ -167,6 +189,7 @@ def main() -> int:
             "book_id": None,
             "book_format": None,
             "pdf_attached": False,
+            "cover_attached": False,
             "status": "unknown",
             "reason": "",
         }
@@ -200,14 +223,23 @@ def main() -> int:
                 continue
 
             expect_pdf = pdf_path is not None
+            cover_path = resolve_cover_path(folder, metadata)
+            expect_cover = cover_path is not None
 
             # 3) Idempotent resume check.
             if not args.force and is_already_ingested(
-                output_dir, manifest_entries, book_id, args.edition_id, args.version, expect_pdf
+                output_dir,
+                manifest_entries,
+                book_id,
+                args.edition_id,
+                args.version,
+                expect_pdf,
+                expect_cover,
             ):
                 skipped += 1
                 record["status"] = "skipped"
                 record["pdf_attached"] = expect_pdf
+                record["cover_attached"] = expect_cover
                 record["reason"] = "already_ingested"
                 results.append(record)
                 print(f"[SKIP]   {book_id} ({book_format}) :: already_ingested")
@@ -253,6 +285,9 @@ def main() -> int:
             if pdf_path is not None:
                 ingest_cmd += ["--pdf", str(pdf_path)]
                 record["pdf_attached"] = True
+            if cover_path is not None:
+                ingest_cmd += ["--cover", str(cover_path)]
+                record["cover_attached"] = True
             if args.signing_key_file and args.key_id:
                 ingest_cmd += [
                     "--signing-key-file", str(args.signing_key_file),
@@ -273,7 +308,7 @@ def main() -> int:
             record["status"] = "ingested"
             record["reason"] = res.stdout.splitlines()[0].strip() if res.stdout else "OK"
             results.append(record)
-            print(f"[OK]     {book_id} ({book_format}, pdf={expect_pdf}) :: {record['reason']}")
+            print(f"[OK]     {book_id} ({book_format}, pdf={expect_pdf}, cover={expect_cover}) :: {record['reason']}")
 
         except Exception as exc:
             failed += 1
@@ -282,6 +317,7 @@ def main() -> int:
             results.append(record)
             print(f"[FAIL]   {folder.name} :: {record['reason']}")
 
+    with_cover = sum(1 for r in results if r.get("cover_attached"))
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "input_dir": str(input_dir),
@@ -292,12 +328,13 @@ def main() -> int:
         "ingested": ingested,
         "skipped": skipped,
         "failed": failed,
+        "with_cover": with_cover,
         "books": results,
     }
     report_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(
-        f"\nSUMMARY: total={summary['total']} ingested={ingested} skipped={skipped} failed={failed}"
+        f"\nSUMMARY: total={summary['total']} ingested={ingested} skipped={skipped} failed={failed} with_cover={with_cover}"
     )
     print(f"REPORT:  {report_path}")
     return 0 if failed == 0 else 1

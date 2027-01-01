@@ -37,8 +37,16 @@ func ServeArtifactWithRange(w http.ResponseWriter, r *http.Request, store *Local
 	strongETag := fmt.Sprintf("\"%s\"", hex.EncodeToString(h.Sum(nil)))
 
 	contentType := "application/octet-stream"
-	if strings.HasSuffix(strings.ToLower(key), ".pdf") {
+	lowerKey := strings.ToLower(key)
+	switch {
+	case strings.HasSuffix(lowerKey, ".pdf"):
 		contentType = "application/pdf"
+	case strings.HasSuffix(lowerKey, ".jpg"), strings.HasSuffix(lowerKey, ".jpeg"):
+		contentType = "image/jpeg"
+	case strings.HasSuffix(lowerKey, ".png"):
+		contentType = "image/png"
+	case strings.HasSuffix(lowerKey, ".webp"):
+		contentType = "image/webp"
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Accept-Ranges", "bytes")

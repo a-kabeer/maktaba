@@ -20,6 +20,13 @@ pub struct PdfArtifactEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoverArtifactEntry {
+    pub url: String,
+    pub sha256_raw: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookManifestEntry {
     pub book_id: String,
     pub edition_id: String,
@@ -28,6 +35,8 @@ pub struct BookManifestEntry {
     pub is_print_verified: bool,
     pub db_artifact: Option<DbArtifactEntry>,
     pub pdf_artifact: Option<PdfArtifactEntry>,
+    #[serde(default)]
+    pub cover_artifact: Option<CoverArtifactEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
