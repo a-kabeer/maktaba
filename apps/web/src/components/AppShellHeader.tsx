@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BookMarked,
   BookOpen,
   Library,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { BookChooserModal } from './BookChooserModal';
 import { getApiHealth } from '../lib/api';
 import {
   WEB_THEME_PREFERENCE_OPTIONS,
@@ -48,6 +50,7 @@ export function AppShellHeader({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [quickQuery, setQuickQuery] = useState(initialSearchQuery);
   const [quickMode, setQuickMode] = useState<WebSearchMode>('exact');
+  const [chooserOpen, setChooserOpen] = useState(false);
 
   const health = useQuery({
     queryKey: ['web-api-health'],
@@ -70,6 +73,9 @@ export function AppShellHeader({
         e.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        setChooserOpen((prev) => !prev);
       } else if (!inEditable && e.key === '/') {
         e.preventDefault();
         inputRef.current?.focus();
@@ -92,6 +98,7 @@ export function AppShellHeader({
   const isOnline = health.isSuccess && health.data.status === 'ok';
 
   return (
+    <>
     <header className="mk-shell-header" dir="rtl">
       <div className="mk-shell-inner">
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
@@ -115,6 +122,15 @@ export function AppShellHeader({
               <Search size={14} />
               <span>تلاش</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => setChooserOpen(true)}
+              className="mk-btn mk-btn--sm mk-btn--ghost"
+              title="کتاب منتخب کریں (F10)"
+            >
+              <BookMarked size={14} />
+              <span>انتخاب</span>
+            </button>
           </nav>
         </div>
 
@@ -193,5 +209,7 @@ export function AppShellHeader({
         </div>
       </div>
     </header>
+    <BookChooserModal open={chooserOpen} onClose={() => setChooserOpen(false)} />
+    </>
   );
 }

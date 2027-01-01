@@ -7,11 +7,13 @@ import {
   BookOpen,
   Check,
   Copy,
+  Info,
   LayoutGrid,
   List,
   ShieldCheck,
   Star,
 } from 'lucide-react';
+import { BookInfoDrawer } from '../components/BookInfoDrawer';
 import { getCatalogBooks, type WebCatalogBookMetadata } from '../lib/api';
 import { buildBookDeepLink, formatBookTypeLabel } from '../lib/reader';
 import {
@@ -48,6 +50,7 @@ import { AppButton, Badge, IconButton, SurfaceCard } from '../components/ui';
 
 export default function HomePage() {
   const [selectedKey, setSelectedKey] = useState<string>('');
+  const [infoBook, setInfoBook] = useState<WebCatalogBookMetadata | null>(null);
   const [copied, setCopied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [uiLang, setUiLang] = useState<WebUiLang>('ur');
@@ -508,6 +511,17 @@ export default function HomePage() {
                       </span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <IconButton
+                          ariaLabel="کتاب کا تعارف"
+                          tooltip="کتاب کا تعارف"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInfoBook(book);
+                          }}
+                        >
+                          <Info size={14} />
+                        </IconButton>
+                        <IconButton
                           ariaLabel={isFav ? 'پسندیدہ سے ہٹائیں' : 'پسندیدہ میں شامل کریں'}
                           tooltip={isFav ? 'پسندیدہ سے ہٹائیں' : 'پسندیدہ میں شامل کریں'}
                           active={isFav}
@@ -649,6 +663,10 @@ export default function HomePage() {
                   <BookOpen size={14} />
                   <span>مطالعہ کھولیں</span>
                 </Link>
+                <AppButton variant="secondary" size="sm" onClick={() => setInfoBook(activeBook)}>
+                  <Info size={14} />
+                  <span>تعارف</span>
+                </AppButton>
                 <AppButton variant="secondary" size="sm" onClick={copyHawala}>
                   {copied ? <Check size={14} /> : <Copy size={14} />}
                   <span>{copied ? 'کاپی ہو گیا' : 'حوالہ'}</span>
@@ -682,6 +700,12 @@ export default function HomePage() {
         state={accountState}
         lang={uiLang}
         onChangeLang={handleChangeUiLang}
+      />
+
+      <BookInfoDrawer
+        book={infoBook}
+        open={Boolean(infoBook)}
+        onClose={() => setInfoBook(null)}
       />
     </div>
   );
