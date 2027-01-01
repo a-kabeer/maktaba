@@ -133,15 +133,27 @@ test('resolveBookVerificationBadge renders verified only when all authoritative 
   assert.equal(unsigned.labelUr, 'ترقيم رقمي');
   assert.ok(unsigned.missingConditions.includes('manifest_signature'));
 
-  // Fail closed when print_parity_status is PARTIAL or MISMATCH even if boolean flag is true
-  const partial = resolveBookVerificationBadge(
-    { ...SAMPLE_BOOKS[0], print_parity_status: 'PARTIAL' },
-    { manifestSignatureVerified: true },
-  );
-  assert.equal(partial.verified, false);
-  assert.equal(partial.variant, 'digital');
-  assert.equal(partial.labelUr, 'ترقيم رقمي');
-  assert.ok(partial.missingConditions.includes('print_parity_status'));
+  // Fail closed when print_parity_status is null, missing, PARTIAL, MISMATCH, or NOT_VERIFIED
+  const { print_parity_status: _omitted, ...withoutParityStatus } = SAMPLE_BOOKS[0];
+  const nonVerifiedCases = [
+    { label: 'null', book: { ...SAMPLE_BOOKS[0], print_parity_status: null } },
+    { label: 'missing', book: withoutParityStatus },
+    { label: 'PARTIAL', book: { ...SAMPLE_BOOKS[0], print_parity_status: 'PARTIAL' } },
+    { label: 'MISMATCH', book: { ...SAMPLE_BOOKS[0], print_parity_status: 'MISMATCH' } },
+    { label: 'NOT_VERIFIED', book: { ...SAMPLE_BOOKS[0], print_parity_status: 'NOT_VERIFIED' } },
+  ];
+  for (const tc of nonVerifiedCases) {
+    const res = resolveBookVerificationBadge(tc.book, {
+      manifestSignatureVerified: true,
+    });
+    assert.equal(res.verified, false, `${tc.label} must fail closed`);
+    assert.equal(res.variant, 'digital', `${tc.label} must render digital variant`);
+    assert.equal(res.labelUr, 'ترقيم رقمي', `${tc.label} must render digital label`);
+    assert.ok(
+      res.missingConditions.includes('print_parity_status'),
+      `${tc.label} must report missing print_parity_status condition`,
+    );
+  }
 
   // Fail closed when source_hash, edition_label, or publisher_id is absent
   const noSourceHash = resolveBookVerificationBadge(

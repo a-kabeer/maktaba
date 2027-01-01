@@ -66,7 +66,8 @@ export function formatMetadataField(value: string | null | undefined): string {
 /**
  * Resolves the authoritative AMD-02 print-parity badge state for a catalog book.
  * Strictly fails closed to `ترقيم رقمي` (`digital`) whenever manifest signature
- * verification or any required provenance field is absent or unverified.
+ * verification, explicit `print_parity_status === 'VERIFIED'`, or any required
+ * provenance field is absent or unverified.
  */
 export function resolveBookVerificationBadge(
   book: Pick<
@@ -87,11 +88,7 @@ export function resolveBookVerificationBadge(
   if (book.is_print_verified !== true) {
     missingConditions.push('is_print_verified');
   }
-  if (
-    book.print_parity_status !== undefined &&
-    book.print_parity_status !== null &&
-    book.print_parity_status !== 'VERIFIED'
-  ) {
+  if (book.print_parity_status !== 'VERIFIED') {
     missingConditions.push('print_parity_status');
   }
   if (!hasNonEmptyText(book.edition_label)) {
