@@ -3,6 +3,7 @@ use crate::catalog::{
 };
 use crate::manifest::{
     build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, DbArtifactEntry,
+    PdfArtifactEntry,
 };
 use crate::packer::pack_book_db;
 use crate::parser::parse_content_markup;
@@ -122,6 +123,7 @@ pub struct IngestOptions {
     pub edition_id: String,
     pub version: u32,
     pub output_dir: PathBuf,
+    pub pdf_path: Option<PathBuf>,
     pub signing_key_file: Option<PathBuf>,
     pub key_id: Option<String>,
     pub valid_days: u64,
@@ -141,6 +143,10 @@ pub struct IngestSummary {
     pub catalog_zst_path: PathBuf,
     pub catalog_db_sha256: String,
     pub catalog_zst_sha256: String,
+    pub pdf_path: Option<PathBuf>,
+    pub pdf_sha256: Option<String>,
+    pub pdf_size_bytes: Option<u64>,
+    pub pdf_page_count: Option<u32>,
     pub passages_indexed: usize,
     pub footnotes_stored: usize,
     pub dictionary_entries_indexed: usize,
@@ -169,6 +175,187 @@ pub struct VerifiedManifestSummary {
     pub key_id: String,
     pub manifest_version: u64,
     pub book_count: usize,
+}
+
+fn count_pdf_pages_from_bytes(bytes: &[u8]) -> u32 {
+    // 1) Prefer counting individual `/Type /Page` dictionaries (excluding `/Pages`).
+    let mut page_count: u32 = 0;
+    let mut i = 0;
+    while i + 5 <= bytes.len() {
+        if &bytes[i..i + 5] == b"/Type" {
+            let mut j = i + 5;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j + 5 <= bytes.len() && &bytes[j..j + 5] == b"/Page" {
+                let next = bytes.get(j + 5).copied();
+                if next.is_none_or(|b| !b.is_ascii_alphabetic()) {
+                    page_count = page_count.saturating_add(1);
+                    i = j + 5;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    if page_count > 0 {
+        return page_count;
+    }
+    // 2) Fallback: max `/Count <N>` integer value found in `/Pages` tree.
+    let mut max_count: u32 = 0;
+    let mut k = 0;
+    while k + 6 <= bytes.len() {
+        if &bytes[k..k + 6] == b"/Count" {
+            let mut m = k + 6;
+            while m < bytes.len() && bytes[m].is_ascii_whitespace() {
+                m += 1;
+            }
+            let start = m;
+            while m < bytes.len() && bytes[m].is_ascii_digit() {
+                m += 1;
+            }
+            if m > start {
+                if let Ok(s) = std::str::from_utf8(&bytes[start..m]) {
+                    if let Ok(n) = s.parse::<u32>() {
+                        if n > max_count {
+                            max_count = n;
+                        }
+                    }
+                }
+            }
+            k = m;
+            continue;
+        }
+        k += 1;
+    }
+    max_count
+}
+
+fn read_and_validate_pdf(path: &Path) -> Result<(Vec<u8>, String, u64, u32), Box<dyn std::error::Error>> {
+    if !path.exists() {
+        return Err(format!("PDF file not found: {}", path.display()).into());
+    }
+    let bytes = fs::read(path)?;
+    if bytes.len() < 5 || &bytes[..5] != b"%PDF-" {
+        return Err(format!(
+            "file is not a valid PDF (missing %PDF- header): {}",
+            path.display()
+        )
+        .into());
+    }
+    let sha = sha256_hex(&bytes);
+    let size = bytes.len() as u64;
+    let pages = count_pdf_pages_from_bytes(&bytes);
+    Ok((bytes, sha, size, pages))
+}
+
+#[derive(Debug, Clone)]
+pub struct CatalogTaxonomyUpsert {
+    pub catalog_db_path: PathBuf,
+    pub author_id: Option<String>,
+    pub author_name_ur: Option<String>,
+    pub author_name_ar: Option<String>,
+    pub author_name_en: Option<String>,
+    pub category_id: Option<String>,
+    pub category_name_ur: Option<String>,
+    pub category_name_ar: Option<String>,
+    pub category_name_en: Option<String>,
+    pub category_parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CatalogTaxonomyUpsertResult {
+    pub author_inserted: Option<bool>,
+    pub category_inserted: Option<bool>,
+    pub author_count: i64,
+    pub category_count: i64,
+}
+
+/// Idempotently inserts an author and/or category into `catalog.db` (`INSERT OR IGNORE`).
+/// Accepts both placeholder IDs (e.g., `mj-author-52`, `mj-category-629`) and real IDs.
+pub fn upsert_catalog_taxonomy(
+    opts: &CatalogTaxonomyUpsert,
+) -> Result<CatalogTaxonomyUpsertResult, Box<dyn std::error::Error>> {
+    if opts.author_id.is_none() && opts.category_id.is_none() {
+        return Err("provide at least --author-id or --category-id".into());
+    }
+    if let Some(parent) = opts.catalog_db_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let conn = Connection::open(&opts.catalog_db_path)?;
+    conn.execute_batch(
+        r#"
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE IF NOT EXISTS categories (
+          category_id TEXT PRIMARY KEY,
+          parent_id   TEXT NULL REFERENCES categories(category_id),
+          name_ar     TEXT NULL,
+          name_ur     TEXT NULL,
+          name_en     TEXT NULL,
+          sort_order  INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS authors (
+          author_id       TEXT PRIMARY KEY,
+          name_ar         TEXT NULL,
+          name_ur         TEXT NULL,
+          name_en         TEXT NULL,
+          death_hijri     INTEGER NULL,
+          death_ce        INTEGER NULL,
+          century_hijri   INTEGER NULL,
+          is_contemporary INTEGER NOT NULL DEFAULT 0,
+          biography_json  TEXT NULL
+        );
+        "#,
+    )?;
+
+    let mut category_inserted = None;
+    if let Some(cat_id) = opts.category_id.as_deref() {
+        validate_identifier("category_id", cat_id)?;
+        if let Some(parent_id) = opts.category_parent_id.as_deref() {
+            validate_identifier("category_parent_id", parent_id)?;
+        }
+        let changed = conn.execute(
+            "INSERT OR IGNORE INTO categories (category_id, parent_id, name_ar, name_ur, name_en, sort_order)
+             VALUES (?, ?, ?, ?, ?, 0)",
+            params![
+                cat_id,
+                opts.category_parent_id,
+                opts.category_name_ar,
+                opts.category_name_ur,
+                opts.category_name_en,
+            ],
+        )?;
+        category_inserted = Some(changed > 0);
+    }
+
+    let mut author_inserted = None;
+    if let Some(auth_id) = opts.author_id.as_deref() {
+        validate_identifier("author_id", auth_id)?;
+        let changed = conn.execute(
+            "INSERT OR IGNORE INTO authors (author_id, name_ar, name_ur, name_en)
+             VALUES (?, ?, ?, ?)",
+            params![
+                auth_id,
+                opts.author_name_ar,
+                opts.author_name_ur,
+                opts.author_name_en,
+            ],
+        )?;
+        author_inserted = Some(changed > 0);
+    }
+
+    let author_count: i64 = conn.query_row("SELECT COUNT(*) FROM authors", [], |r| r.get(0))?;
+    let category_count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
+
+    Ok(CatalogTaxonomyUpsertResult {
+        author_inserted,
+        category_inserted,
+        author_count,
+        category_count,
+    })
 }
 
 /// Fail-closed identifier validation preventing path traversal in artifact keys.
@@ -474,6 +661,11 @@ pub fn ingest_authorized_export(
         .unwrap_or("authorized_export")
         .to_string();
 
+    let pdf_validated = match &opts.pdf_path {
+        Some(path) => Some(read_and_validate_pdf(path)?),
+        None => None,
+    };
+
     let book_dir = opts
         .output_dir
         .join("books")
@@ -623,6 +815,43 @@ pub fn ingest_authorized_export(
     }
     drop(conn);
 
+    // Copy validated PDF to canonical edition-scoped path if provided.
+    let (pdf_artifact, out_pdf_path, out_pdf_sha256, out_pdf_size, out_pdf_pages) =
+        match pdf_validated {
+            Some((pdf_bytes, pdf_sha, pdf_size, detected_pages)) => {
+                let target_pdf = book_dir.join("book.pdf");
+                fs::write(&target_pdf, &pdf_bytes)?;
+                let page_count = if detected_pages > 0 {
+                    detected_pages
+                } else {
+                    export
+                        .passages
+                        .iter()
+                        .filter_map(|p| p.pdf_page_no)
+                        .filter(|n| *n >= 1)
+                        .max()
+                        .unwrap_or(0) as u32
+                };
+                let entry = PdfArtifactEntry {
+                    url: format!(
+                        "books/{}/{}/v{}/book.pdf",
+                        opts.book_id, opts.edition_id, opts.version
+                    ),
+                    sha256_raw: pdf_sha.clone(),
+                    size_bytes: pdf_size,
+                    page_count,
+                };
+                (
+                    Some(entry),
+                    Some(target_pdf),
+                    Some(pdf_sha),
+                    Some(pdf_size),
+                    Some(page_count),
+                )
+            }
+            None => (None, None, None, None, None),
+        };
+
     // Pack to deterministic Zstd artifact and verify dual SHA-256 round-trip.
     let packed = pack_book_db(&db_path, &zst_path, None, opts.zstd_level)?;
     let zst_bytes = fs::read(&zst_path)?;
@@ -712,7 +941,7 @@ pub fn ingest_authorized_export(
         book_format,
         is_print_verified,
         db_artifact: Some(db_entry),
-        pdf_artifact: None,
+        pdf_artifact,
     };
 
     let mut payload = if manifest_json_path.exists() {
@@ -789,6 +1018,10 @@ pub fn ingest_authorized_export(
         catalog_zst_path: catalog_artifacts.zst_path,
         catalog_db_sha256: catalog_artifacts.packed.db_sha256,
         catalog_zst_sha256: catalog_artifacts.packed.zst_sha256,
+        pdf_path: out_pdf_path,
+        pdf_sha256: out_pdf_sha256,
+        pdf_size_bytes: out_pdf_size,
+        pdf_page_count: out_pdf_pages,
         passages_indexed: passage_docs.len(),
         footnotes_stored,
         dictionary_entries_indexed: dict_docs.len(),
@@ -1000,6 +1233,7 @@ mod tests {
             edition_id: "ed-print-1".to_string(),
             version: 1,
             output_dir: out_dir.clone(),
+            pdf_path: None,
             signing_key_file: Some(kp.private_key_path.clone()),
             key_id: Some("prod-2026-01".to_string()),
             valid_days: 30,
@@ -1479,6 +1713,7 @@ mod tests {
             edition_id: "ed-1".to_string(),
             version: 1,
             output_dir: root.join("out"),
+            pdf_path: None,
             signing_key_file: None,
             key_id: None,
             valid_days: 30,
@@ -1493,6 +1728,7 @@ mod tests {
             edition_id: "ed-1".to_string(),
             version: 1,
             output_dir: root.join("out"),
+            pdf_path: None,
             signing_key_file: None,
             key_id: None,
             valid_days: 30,
@@ -1563,6 +1799,7 @@ mod tests {
             edition_id: "ed-1".to_string(),
             version: 1,
             output_dir: out_dir.clone(),
+            pdf_path: None,
             signing_key_file: Some(kp.private_key_path),
             key_id: Some("prod-rot-01".to_string()),
             valid_days: 7,

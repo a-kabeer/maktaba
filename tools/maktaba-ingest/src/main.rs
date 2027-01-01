@@ -44,6 +44,9 @@ enum Commands {
         version: u32,
         #[arg(long)]
         output: PathBuf,
+        /// Optional companion or primary PDF copied to books/{book_id}/{edition_id}/v{version}/book.pdf
+        #[arg(long)]
+        pdf: Option<PathBuf>,
         #[arg(long)]
         signing_key_file: Option<PathBuf>,
         #[arg(long)]
@@ -61,6 +64,29 @@ enum Commands {
         out_dir: PathBuf,
         #[arg(long)]
         seed_hex: Option<String>,
+    },
+    /// Idempotently insert author and/or category rows into catalog.db (INSERT OR IGNORE).
+    CatalogUpsert {
+        #[arg(long)]
+        catalog_db: PathBuf,
+        #[arg(long)]
+        author_id: Option<String>,
+        #[arg(long)]
+        author_name_ur: Option<String>,
+        #[arg(long)]
+        author_name_ar: Option<String>,
+        #[arg(long)]
+        author_name_en: Option<String>,
+        #[arg(long)]
+        category_id: Option<String>,
+        #[arg(long)]
+        category_name_ur: Option<String>,
+        #[arg(long)]
+        category_name_ar: Option<String>,
+        #[arg(long)]
+        category_name_en: Option<String>,
+        #[arg(long)]
+        category_parent_id: Option<String>,
     },
     /// Verify a signed catalog manifest against a trust-bundle public key before promotion (O-06).
     VerifyManifest {
@@ -100,6 +126,7 @@ fn main() {
             edition_id,
             version,
             output,
+            pdf,
             signing_key_file,
             key_id,
             valid_days,
@@ -111,6 +138,7 @@ fn main() {
                 edition_id,
                 version,
                 output_dir: output,
+                pdf_path: pdf,
                 signing_key_file,
                 key_id,
                 valid_days,
@@ -136,9 +164,73 @@ fn main() {
                     println!("  catalog_zst:     {}", summary.catalog_zst_path.display());
                     println!("  catalog_db_sha:  {}", summary.catalog_db_sha256);
                     println!("  catalog_zst_sha: {}", summary.catalog_zst_sha256);
+                    if let (Some(p), Some(sha), Some(sz), Some(pg)) = (
+                        summary.pdf_path,
+                        summary.pdf_sha256,
+                        summary.pdf_size_bytes,
+                        summary.pdf_page_count,
+                    ) {
+                        println!("  pdf:             {}", p.display());
+                        println!("  pdf_sha256:      {sha}");
+                        println!("  pdf_size_bytes:  {sz}");
+                        println!("  pdf_page_count:  {pg}");
+                    }
                 }
                 Err(e) => {
                     eprintln!("Ingest failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::CatalogUpsert {
+            catalog_db,
+            author_id,
+            author_name_ur,
+            author_name_ar,
+            author_name_en,
+            category_id,
+            category_name_ur,
+            category_name_ar,
+            category_name_en,
+            category_parent_id,
+        } => {
+            let opts = ingest::CatalogTaxonomyUpsert {
+                catalog_db_path: catalog_db.clone(),
+                author_id: author_id.clone(),
+                author_name_ur,
+                author_name_ar,
+                author_name_en,
+                category_id: category_id.clone(),
+                category_name_ur,
+                category_name_ar,
+                category_name_en,
+                category_parent_id,
+            };
+            match ingest::upsert_catalog_taxonomy(&opts) {
+                Ok(res) => {
+                    println!(
+                        "OK: catalog-upsert {} (authors={}, categories={})",
+                        catalog_db.display(),
+                        res.author_count,
+                        res.category_count
+                    );
+                    if let Some(ins) = res.category_inserted {
+                        println!(
+                            "  category {}: {}",
+                            category_id.unwrap_or_default(),
+                            if ins { "inserted" } else { "already_exists" }
+                        );
+                    }
+                    if let Some(ins) = res.author_inserted {
+                        println!(
+                            "  author {}: {}",
+                            author_id.unwrap_or_default(),
+                            if ins { "inserted" } else { "already_exists" }
+                        );
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Catalog upsert failed: {e}");
                     std::process::exit(1);
                 }
             }

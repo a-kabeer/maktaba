@@ -39,6 +39,11 @@ key.properties
 *.p12
 *.mobileprovision
 
+# Local Converter Test & Batch Outputs
+converter-test/
+converter-output/
+batch-ingest-report.json
+
 # Logs, OS & IDE
 *.log
 .DS_Store

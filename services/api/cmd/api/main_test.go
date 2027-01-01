@@ -988,3 +988,27 @@ INSERT INTO book_meta (
 		}
 	})
 }
+
+func TestResolvePdfObjectKeyReturnsManifestKeyOrNil(t *testing.T) {
+	root := t.TempDir()
+	manifestDir := filepath.Join(root, "manifests")
+	if err := os.MkdirAll(manifestDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifest_version":2,"books":[
+		{"book_id":"pdf-268","edition_id":"ed-1","version":1,"book_format":"pdf_only","is_print_verified":false,"db_artifact":null,"pdf_artifact":{"url":"books/pdf-268/ed-1/v1/book.pdf","sha256_raw":"abc","size_bytes":100,"page_count":64}},
+		{"book_id":"uni-3231","edition_id":"ed-1","version":1,"book_format":"unicode","is_print_verified":false,"db_artifact":null,"pdf_artifact":null}
+	]}`
+	if err := os.WriteFile(filepath.Join(manifestDir, "catalog-v1.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolvePdfObjectKey(root, "pdf-268", "ed-1"); got != "books/pdf-268/ed-1/v1/book.pdf" {
+		t.Fatalf("resolvePdfObjectKey(pdf-268) = %#v, want canonical PDF key", got)
+	}
+	if got := resolvePdfObjectKey(root, "uni-3231", "ed-1"); got != nil {
+		t.Fatalf("resolvePdfObjectKey(uni-3231) = %#v, want nil", got)
+	}
+	if got := resolvePdfObjectKey(root, "missing", "ed-1"); got != nil {
+		t.Fatalf("resolvePdfObjectKey(missing) = %#v, want nil", got)
+	}
+}

@@ -154,7 +154,7 @@ func main() {
 			"edition_label": meta["edition_label"], "publisher_id": meta["publisher_id"],
 			"publisher_name": meta["publisher_name"], "source_hash": meta["source_hash"],
 			"rights_status": meta["rights_status"], "volume_count": meta["volume_count"],
-			"page_count": meta["page_count"], "pdf_object_key": nil, "toc_nodes": json.RawMessage(tocJSON),
+			"page_count": meta["page_count"], "pdf_object_key": resolvePdfObjectKey(localBooksDir, bookID, editionID), "toc_nodes": json.RawMessage(tocJSON),
 		})
 	})
 
@@ -926,6 +926,43 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 		ManifestVersion: manifest.ManifestVersion,
 		Books:           items,
 	}, 0, nil
+}
+
+// resolvePdfObjectKey returns the canonical PDF artifact key from the catalog
+// manifest when the edition declares a `pdf_artifact.url`, or nil otherwise.
+func resolvePdfObjectKey(booksRoot, bookID, editionID string) any {
+	if !validBookID.MatchString(bookID) || !validEditionID.MatchString(editionID) {
+		return nil
+	}
+	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return nil
+	}
+	var manifest localCatalogManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		return nil
+	}
+	for _, entry := range manifest.Books {
+		if entry.BookID != bookID || entry.EditionID != editionID {
+			continue
+		}
+		if len(entry.PdfArtifact) == 0 || string(entry.PdfArtifact) == "null" {
+			return nil
+		}
+		var art struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(entry.PdfArtifact, &art); err != nil {
+			return nil
+		}
+		url := strings.TrimSpace(art.URL)
+		if url == "" || !strings.HasPrefix(url, "books/") || strings.Contains(url, "..") {
+			return nil
+		}
+		return url
+	}
+	return nil
 }
 
 // resolveBookDatabase resolves a path only from a manifest entry and validates
