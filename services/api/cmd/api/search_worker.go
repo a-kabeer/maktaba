@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -218,9 +219,15 @@ func (p *SearchWorkerPool) Close() {
 	}
 }
 
+type managedPool struct {
+	pool      *SearchWorkerPool
+	metaSize  int64
+	metaMtime time.Time
+}
+
 var (
 	globalSearchPoolMu sync.Mutex
-	globalSearchPools  = map[string]*SearchWorkerPool{}
+	globalSearchPools  = map[string]*managedPool{}
 )
 
 func configuredSearchPoolSize() int {
@@ -245,13 +252,22 @@ func getWorkerPool(binary, indexDir string, dictionaryMode bool) *SearchWorkerPo
 	if dictionaryMode {
 		mode = "dict"
 	}
+	metaSize, metaMtime := statSig(filepath.Join(indexDir, "meta.json"))
 	key := binary + "\x00" + mode + "\x00" + indexDir
 	globalSearchPoolMu.Lock()
 	defer globalSearchPoolMu.Unlock()
-	if pool, ok := globalSearchPools[key]; ok {
-		return pool
+	if mp, ok := globalSearchPools[key]; ok {
+		if mp.metaSize == metaSize && mp.metaMtime.Equal(metaMtime) {
+			return mp.pool
+		}
+		// Index updated on disk: close stale workers and reload cleanly.
+		go mp.pool.Close()
 	}
 	pool := NewSearchWorkerPool(binary, indexDir, configuredSearchPoolSize(), dictionaryMode)
-	globalSearchPools[key] = pool
+	globalSearchPools[key] = &managedPool{
+		pool:      pool,
+		metaSize:  metaSize,
+		metaMtime: metaMtime,
+	}
 	return pool
 }

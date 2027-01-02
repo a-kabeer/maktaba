@@ -242,3 +242,59 @@ func TestSynthetic10kCatalogFilterAndPaginate(t *testing.T) {
 	}
 	t.Logf("SYNTHETIC 10,500-book catalog filter+paginate: total_public_ur=%d returned=%d elapsed=%v", total, len(out.Books), elapsed)
 }
+
+func TestIsPublicArtifactKeyAuthzAndPathTraversal(t *testing.T) {
+	// Preload a deterministic cache entry without relying on external sqlite3.
+	root := t.TempDir()
+	manDir := filepath.Join(root, "manifests")
+	if err := os.MkdirAll(manDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manPath := filepath.Join(manDir, "catalog-v1.json")
+	if err := os.WriteFile(manPath, []byte(`{"manifest_version":1,"books":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mSize, mMtime := statSig(manPath)
+	cSize, cMtime := statSig(filepath.Join(root, "catalog", "catalog.db"))
+
+	cache := &CatalogMemoryCache{
+		entry: &catalogCacheEntry{
+			key: catalogCacheKey{booksRoot: root, manifestSize: mSize, manifestMtime: mMtime, catalogSize: cSize, catalogMtime: cMtime},
+			publicSet: map[catalogBookKey]struct{}{
+				{BookID: "mj-10", EditionID: "ed-1"}: {},
+			},
+			publicVersionSet: map[catalogVersionKey]struct{}{
+				{BookID: "mj-10", EditionID: "ed-1", Version: 1}: {},
+			},
+			publicBookIDs: []string{"mj-10"},
+		},
+	}
+
+	allow := []string{
+		"books/mj-10/ed-1/v1/cover.jpg",
+		"books/mj-10/ed-1/v1/book.pdf",
+		"books/mj-10/ed-1/v1/book.db.zst",
+	}
+	for _, k := range allow {
+		if got, ok := cache.IsPublicArtifactKey(context.Background(), root, k); !ok || got != k {
+			t.Fatalf("expected ALLOW for %q, got ok=%v key=%q", k, ok, got)
+		}
+	}
+
+	deny := []string{
+		"catalog/catalog.db",
+		"books/mj-10/ed-1/v1/book.db",            // raw uncompressed DB denied
+		"books/mj-10/ed-1/v2/cover.jpg",          // wrong version denied
+		"books/mj-10/ed-2/v1/cover.jpg",          // wrong edition denied
+		"books/hidden-1/ed-1/v1/book.pdf",        // restricted/unknown book denied
+		"books/mj-10/ed-1/v1/../../hidden.pdf",   // traversal denied
+		`books\mj-10\ed-1\v1\cover.jpg`,          // backslash denied
+		"books/mj-10/ed-1/v1/secret.txt",         // unknown filename denied
+		"books/mj-10/ed-1/v1/cover.jpg\x00.pdf",  // null byte denied
+	}
+	for _, k := range deny {
+		if _, ok := cache.IsPublicArtifactKey(context.Background(), root, k); ok {
+			t.Fatalf("expected DENY for %q, got ALLOW", k)
+		}
+	}
+}

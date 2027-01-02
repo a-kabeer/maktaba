@@ -287,13 +287,19 @@ func main() {
 			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
 			return
 		}
-		totalHits, hits, err := runTantivySearch(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit)
+		publicBookIDs, ok := globalCatalogCache.PublicBookIDs(r.Context(), localBooksDir)
+		if !ok || len(publicBookIDs) == 0 {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
+			return
+		}
+		totalHits, hits, err := runTantivySearchWithFilter(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit, publicBookIDs)
 		if err != nil {
 			log.Printf("Tantivy search failed: %v", err)
 			http.Error(w, "search index unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		// Fail closed: never expose search snippets for restricted_hidden or non-public books.
+		// Defense-in-depth edition-level rights check after query-level book_id filtering.
 		publicHits := make([]searchResponseHit, 0, len(hits))
 		for _, h := range hits {
 			if globalCatalogCache.IsPublicBook(r.Context(), localBooksDir, h.BookID, h.EditionID) {
@@ -312,15 +318,8 @@ func main() {
 	})
 
 	mux.HandleFunc("GET /books/{key...}", func(w http.ResponseWriter, r *http.Request) {
-		key := strings.TrimPrefix(filepath.ToSlash(r.PathValue("key")), "/")
-		// Fail closed: direct artifact downloads (PDF, cover, book.db.zst) are permitted
-		// only for verified public editions under books/{book_id}/{edition_id}/...
-		parts := strings.Split(key, "/")
-		if len(parts) < 4 || parts[0] != "books" {
-			http.Error(w, "book artifact not found", http.StatusNotFound)
-			return
-		}
-		if !globalCatalogCache.IsPublicBook(r.Context(), localBooksDir, parts[1], parts[2]) {
+		key, ok := globalCatalogCache.IsPublicArtifactKey(r.Context(), localBooksDir, r.PathValue("key"))
+		if !ok {
 			http.Error(w, "book artifact not found", http.StatusNotFound)
 			return
 		}
@@ -1219,10 +1218,17 @@ type searchResponseHit struct {
 }
 
 func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string, printVerifiedOnly bool, limit int) (int, []searchResponseHit, error) {
+	return runTantivySearchWithFilter(ctx, binary, indexDir, query, mode, printVerifiedOnly, limit, []string{})
+}
+
+func runTantivySearchWithFilter(ctx context.Context, binary, indexDir, query, mode string, printVerifiedOnly bool, limit int, bookIDsFilter []string) (int, []searchResponseHit, error) {
+	if bookIDsFilter == nil {
+		bookIDsFilter = []string{}
+	}
 	request := searchRequest{
 		Query:             query,
 		Mode:              mode,
-		BookIDsFilter:     []string{},
+		BookIDsFilter:     bookIDsFilter,
 		PrintVerifiedOnly: printVerifiedOnly,
 		Limit:             limit,
 	}
