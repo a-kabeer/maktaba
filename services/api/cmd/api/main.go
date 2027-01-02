@@ -81,6 +81,19 @@ func main() {
 			http.Error(w, "search index not ready", http.StatusServiceUnavailable)
 			return
 		}
+		// Probe the actual persistent search worker (not merely meta.json existence).
+		probeCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		probePayload, _ := json.Marshal(searchRequest{
+			Query:         "ready_probe",
+			Mode:          "exact",
+			BookIDsFilter: []string{},
+			Limit:         1,
+		})
+		if _, err := getSearchWorkerPool(cfg.SearchBinary, cfg.TantivyIndexDir).Search(probeCtx, probePayload); err != nil {
+			http.Error(w, "search worker not ready", http.StatusServiceUnavailable)
+			return
+		}
 		attOK, attReason := globalIndexAttestation.Status()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -88,6 +101,7 @@ func main() {
 			"manifest_version": resp.ManifestVersion,
 			"public_books":     len(resp.Books),
 			"search_index":     "available",
+			"search_worker":    "ok",
 			"index_fast_path":  attOK,
 			"index_status":     attReason,
 		})

@@ -494,6 +494,14 @@ impl PassageSearchIndex {
         Ok(SearchResults { total_hits, total_counted: req.include_total, offset: req.offset, has_more, hits })
     }
 
+    /// Runs Tantivy's official `garbage_collect_files()` to safely remove unreferenced
+    /// segment/temp files without touching any active segment in `meta.json`.
+    pub fn gc_stale_files(&self) -> Result<(usize, usize), SearchError> {
+        let writer = self.index.writer::<tantivy::TantivyDocument>(15_000_000)?;
+        let report = writer.garbage_collect_files().wait()?;
+        Ok((report.deleted_files.len(), report.failed_to_delete_files.len()))
+    }
+
     /// Scans every live document in the index using stored/fast fields and returns
     /// `(live_doc_count, opstamp, unique (book_id, edition_id) pairs)`.
     /// Used by `maktaba-ingest attest-index` to fail closed if any non-public edition exists.

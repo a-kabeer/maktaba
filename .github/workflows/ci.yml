@@ -149,6 +149,22 @@ jobs:
           END $$;
           SQL
 
+  docker-build-test:
+    name: Linux Docker Build & Smoke Test (No Push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build maktaba-api Linux image
+        run: docker build -t maktaba-api:ci-test -f services/api/Dockerfile .
+      - name: Verify container binaries and zstd/sqlite tools
+        run: |
+          docker run --rm --entrypoint sh maktaba-api:ci-test -c '
+            test -x /usr/local/bin/maktaba-api &&
+            test -x /usr/local/bin/maktaba-search &&
+            command -v zstd &&
+            command -v sqlite3
+          '
+
   compliance-gates:
     name: Compliance Guardrails
     runs-on: ubuntu-latest

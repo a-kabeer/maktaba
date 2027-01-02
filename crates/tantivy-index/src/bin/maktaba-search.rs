@@ -8,17 +8,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut index_dir: Option<PathBuf> = None;
     let mut dictionary_mode = false;
     let mut compact = false;
+    let mut gc = false;
     let mut serve = false;
     while let Some(arg) = args.next() {
         if arg == "--index-dir" {
             index_dir = Some(PathBuf::from(args.next().ok_or("--index-dir requires a directory")?));
         } else if arg == "--dictionary" { dictionary_mode = true; }
         else if arg == "--compact" { compact = true; }
+        else if arg == "--gc" { gc = true; }
         else if arg == "--serve" { serve = true; }
         else { return Err(format!("unknown argument: {}", arg.to_string_lossy()).into()); }
     }
     let index_dir = index_dir.or_else(|| std::env::var_os("TANTIVY_INDEX_DIR").map(PathBuf::from))
         .ok_or("set TANTIVY_INDEX_DIR or pass --index-dir")?;
+    if gc {
+        if dictionary_mode || serve || compact { return Err("--gc is for standalone passage indexes only".into()); }
+        let count_files = |d: &std::path::Path| -> usize {
+            std::fs::read_dir(d)
+                .map(|it| it.flatten().filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).count())
+                .unwrap_or(0)
+        };
+        let before = count_files(&index_dir);
+        let index = PassageSearchIndex::open_existing(&index_dir)?;
+        let (deleted, failed) = index.gc_stale_files()?;
+        let after = count_files(&index_dir);
+        serde_json::to_writer(
+            io::stdout().lock(),
+            &serde_json::json!({"files_before": before, "files_after": after, "deleted": deleted, "failed": failed}),
+        )?;
+        return Ok(());
+    }
     if compact {
         if dictionary_mode || serve { return Err("--compact is for standalone passage indexes only".into()); }
         let index = PassageSearchIndex::open_existing(&index_dir)?;
