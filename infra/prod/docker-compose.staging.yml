@@ -1,0 +1,41 @@
+# Private Staging Compose Override for Oracle Cloud micro-1 (2 vCPU, 952 MiB RAM, 2 GiB Swap)
+# Strictly loopback-only (127.0.0.1:8083) — access via SSH tunnel only.
+# Published Tantivy index is mounted READ-ONLY (:ro); decompressed book.db cache is separate (:rw).
+# Resource limits resolved: 320 MiB RAM, 800 MiB total RAM+swap (--memory-swap 800m), 1.0 vCPU, 1 worker.
+services:
+  api-staging:
+    image: ${API_STAGING_IMAGE:?API_STAGING_IMAGE is required}
+    container_name: maktabatul_kabeer_api_staging
+    restart: unless-stopped
+    env_file:
+      - .env.staging
+    environment:
+      APP_ENV: staging
+      API_LISTEN_ADDR: ":8082"
+      GOMEMLIMIT: "190MiB"
+      GOGC: "75"
+      GOMAXPROCS: "1"
+      TANTIVY_SEARCH_WORKERS: "1"
+      OBJECT_STORAGE_MODE: local_fs
+      LOCAL_BOOKS_DIR: /srv/maktaba/data
+      TANTIVY_INDEX_DIR: /srv/maktaba/index/passages
+      BOOK_DB_CACHE_DIR: /srv/maktaba/cache
+    ports:
+      - "127.0.0.1:8083:8082"
+    mem_limit: 320m
+    memswap_limit: 800m
+    cpus: 1.0
+    volumes:
+      - /srv/maktaba-staging-v2/data:/srv/maktaba/data:ro
+      - /srv/maktaba-staging-v2/tantivy_index:/srv/maktaba/index:ro
+      - /srv/maktaba-staging-v2/cache:/srv/maktaba/cache
+    healthcheck:
+      test: ["CMD-SHELL", 'wget -qO- http://127.0.0.1:8082/ready | grep -q "\"status\":\"ready\""']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -4,17 +4,20 @@
   encode zstd gzip
 
   @pdf path /books/*.pdf
+  @notpdf not path /books/*.pdf
 
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
     X-Content-Type-Options "nosniff"
-    X-Frame-Options "DENY"
     Referrer-Policy "no-referrer"
     -Server
   }
 
+  header @notpdf {
+    X-Frame-Options "DENY"
+  }
+
   header @pdf {
-    -X-Frame-Options
     Content-Security-Policy "frame-ancestors 'self' https://maktabatul-kabeer.vercel.app"
   }
 

@@ -1,6 +1,7 @@
-use crypto_jcs::sha256_hex;
+use sha2::{Digest, Sha256};
 use rusqlite::Connection;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use thiserror::Error;
 
@@ -37,25 +38,26 @@ pub fn pack_book_db(
     }
     drop(conn);
 
-    let raw_bytes = fs::read(db_path)?;
-    let db_sha256 = sha256_hex(&raw_bytes);
-    let uncompressed_bytes = raw_bytes.len() as u64;
-
-    let compressed = match dict_bytes {
-        Some(dict) => {
-            let mut encoder = zstd::stream::Encoder::with_dictionary(Vec::new(), zstd_level, dict)?;
-            std::io::copy(&mut raw_bytes.as_slice(), &mut encoder)?;
-            encoder.finish()?
-        }
-        None => zstd::bulk::compress(&raw_bytes, zstd_level)?,
-    };
-
-    let zst_sha256 = sha256_hex(&compressed);
-    let compressed_bytes = compressed.len() as u64;
+    let (db_sha256, uncompressed_bytes) = hash_reader(BufReader::new(File::open(db_path)?))?;
     if let Some(parent) = zst_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(zst_path, &compressed)?;
+    let temp = zst_path.with_extension("zst.tmp");
+    let result = (|| -> Result<(String, u64), PackError> {
+        let output = File::create(&temp)?;
+        let mut encoder = match dict_bytes {
+            Some(dict) => zstd::stream::Encoder::with_dictionary(output, zstd_level, dict)?,
+            None => zstd::stream::Encoder::new(output, zstd_level)?,
+        };
+        encoder.set_pledged_src_size(Some(uncompressed_bytes))?;
+        io::copy(&mut BufReader::new(File::open(db_path)?), &mut encoder)?;
+        encoder.finish()?.sync_all()?;
+        let info = hash_reader(BufReader::new(File::open(&temp)?))?;
+        fs::rename(&temp, zst_path)?;
+        Ok(info)
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    let (zst_sha256, compressed_bytes) = result?;
 
     Ok(PackedArtifact {
         db_sha256,
@@ -71,4 +73,44 @@ pub fn train_zstd_dictionary(
     max_dict_size: usize,
 ) -> Result<Vec<u8>, PackError> {
     Ok(zstd::dict::from_samples(samples, max_dict_size)?)
+}
+
+/// Hash a stream using fixed-size memory, returning its length as well.
+pub fn hash_reader(mut reader: impl Read) -> io::Result<(String, u64)> {
+    let mut hash = Sha256::new();
+    let mut bytes = 0u64;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 { break; }
+        hash.update(&buf[..n]);
+        bytes += n as u64;
+    }
+    Ok((hex::encode(hash.finalize()), bytes))
+}
+
+/// Verify both hashes and both lengths without allocating whole database buffers.
+pub fn verify_packed(path: &Path, packed: &PackedArtifact) -> Result<(), Box<dyn std::error::Error>> {
+    if hash_reader(BufReader::new(File::open(path)?))? != (packed.zst_sha256.clone(), packed.compressed_bytes) {
+        return Err("compressed artifact hash or size mismatch".into());
+    }
+    let decoder = zstd::stream::Decoder::new(File::open(path)?)?;
+    if hash_reader(decoder)? != (packed.db_sha256.clone(), packed.uncompressed_bytes) {
+        return Err("decompressed artifact hash or size mismatch".into());
+    }
+    Ok(())
+}
+
+/// Replace one file atomically on the same filesystem (single writer required).
+pub fn atomic_write(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let temp = path.with_extension(format!("{}.tmp", path.extension().and_then(|s| s.to_str()).unwrap_or("file")));
+    let result = (|| {
+        let mut file = File::create(&temp)?;
+        file.write_all(bytes.as_ref())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
 }

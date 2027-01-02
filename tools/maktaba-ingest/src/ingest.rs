@@ -1,11 +1,12 @@
 use crate::catalog::{
-    localize_single_field, resolve_amd02_parity_state, upsert_and_pack_catalog_db, CatalogBookInput,
+    localize_single_field, pack_catalog_db, resolve_amd02_parity_state,
+    upsert_and_pack_catalog_db, upsert_catalog_db_deferred, CatalogBookInput, CATALOG_DB_ZST_URL,
 };
 use crate::manifest::{
     build_and_sign_manifest, BookManifestEntry, CatalogManifestPayload, CoverArtifactEntry,
     DbArtifactEntry, PdfArtifactEntry,
 };
-use crate::packer::pack_book_db;
+use crate::packer::{atomic_write, pack_book_db, verify_packed};
 use crate::parser::parse_content_markup;
 use crypto_jcs::{sha256_hex, verify_manifest, SignatureEnvelope};
 use ed25519_dalek::{SigningKey, VerifyingKey};
@@ -129,6 +130,7 @@ pub struct IngestOptions {
     pub key_id: Option<String>,
     pub valid_days: u64,
     pub zstd_level: i32,
+    pub skip_catalog_pack: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -315,31 +317,7 @@ pub fn upsert_catalog_taxonomy(
             fs::create_dir_all(parent)?;
         }
     }
-    let conn = Connection::open(&opts.catalog_db_path)?;
-    conn.execute_batch(
-        r#"
-        PRAGMA foreign_keys = ON;
-        CREATE TABLE IF NOT EXISTS categories (
-          category_id TEXT PRIMARY KEY,
-          parent_id   TEXT NULL REFERENCES categories(category_id),
-          name_ar     TEXT NULL,
-          name_ur     TEXT NULL,
-          name_en     TEXT NULL,
-          sort_order  INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS authors (
-          author_id       TEXT PRIMARY KEY,
-          name_ar         TEXT NULL,
-          name_ur         TEXT NULL,
-          name_en         TEXT NULL,
-          death_hijri     INTEGER NULL,
-          death_ce        INTEGER NULL,
-          century_hijri   INTEGER NULL,
-          is_contemporary INTEGER NOT NULL DEFAULT 0,
-          biography_json  TEXT NULL
-        );
-        "#,
-    )?;
+    let conn = crate::catalog::open_or_init_catalog_db(&opts.catalog_db_path)?;
 
     let mut category_inserted = None;
     if let Some(cat_id) = opts.category_id.as_deref() {
@@ -454,82 +432,7 @@ fn current_unix_seconds() -> i64 {
 }
 
 fn create_canonical_book_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        r#"
-        PRAGMA foreign_keys = ON;
-        CREATE TABLE book_meta (
-          singleton_id      INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-          book_id           TEXT NOT NULL,
-          edition_id        TEXT NOT NULL,
-          version           INTEGER NOT NULL,
-          title             TEXT NOT NULL,
-          language          TEXT NOT NULL,
-          rtl_script        TEXT NOT NULL,
-          book_format       TEXT NOT NULL,
-          is_print_verified INTEGER NOT NULL DEFAULT 0,
-          is_dictionary     INTEGER NOT NULL DEFAULT 0,
-          edition_label     TEXT NULL,
-          publisher_id      TEXT NULL,
-          publisher_name    TEXT NULL,
-          schema_version    INTEGER NOT NULL,
-          source_library    TEXT NOT NULL,
-          source_record_id  TEXT NOT NULL,
-          rights_status     TEXT NOT NULL,
-          source_hash       TEXT NOT NULL
-        );
-        CREATE TABLE toc_nodes (
-          node_id          TEXT PRIMARY KEY,
-          parent_id        TEXT NULL,
-          title            TEXT NOT NULL,
-          start_passage_id TEXT NULL,
-          pdf_page_no      INTEGER NULL,
-          sort_order       INTEGER NOT NULL
-        );
-        CREATE TABLE passages (
-          passage_id      TEXT PRIMARY KEY,
-          seq_no          INTEGER NOT NULL UNIQUE,
-          toc_node_id     TEXT NULL,
-          volume_no       INTEGER NULL,
-          printed_page_no INTEGER NULL,
-          pdf_page_no     INTEGER NULL,
-          content_json    TEXT NOT NULL,
-          body_display    TEXT NOT NULL
-        );
-        CREATE TABLE footnotes (
-          footnote_id   TEXT PRIMARY KEY,
-          passage_id    TEXT NOT NULL REFERENCES passages(passage_id),
-          marker_index  INTEGER NOT NULL,
-          content_json  TEXT NOT NULL,
-          body_display  TEXT NOT NULL
-        );
-        CREATE TABLE page_mappings (
-          id              INTEGER PRIMARY KEY,
-          pdf_edition_id  TEXT NOT NULL,
-          passage_id      TEXT NULL,
-          volume_no       INTEGER NULL,
-          printed_page_no INTEGER NULL,
-          pdf_page_no     INTEGER NOT NULL CHECK (pdf_page_no >= 1),
-          char_start      INTEGER NULL,
-          char_end        INTEGER NULL,
-          bbox_norm_json  TEXT NULL
-        );
-        CREATE TABLE dictionary_entries (
-          entry_id         TEXT PRIMARY KEY,
-          headword_display TEXT NOT NULL,
-          headword_exact   TEXT NOT NULL,
-          headword_broad   TEXT NOT NULL,
-          root_ar          TEXT NULL,
-          passage_id       TEXT NOT NULL,
-          printed_page_no  INTEGER NULL
-        );
-        CREATE TABLE passage_anchors (
-          anchor_id   TEXT PRIMARY KEY,
-          ref_uri     TEXT NOT NULL,
-          passage_id  TEXT NOT NULL,
-          char_offset INTEGER NOT NULL DEFAULT 0
-        );
-        "#,
-    )
+    conn.execute_batch(include_str!("../../../schemas/sqlite/002_book.sql"))
 }
 
 fn load_signing_key_from_hex_file(path: &Path) -> Result<SigningKey, Box<dyn std::error::Error>> {
@@ -684,6 +587,7 @@ pub fn ingest_authorized_export(
     let stored_source_hash = source_hash
         .clone()
         .unwrap_or_else(|| sha256_hex(raw_input.as_bytes()));
+    drop(raw_input);
     let source_library = export
         .source_library
         .as_deref()
@@ -701,6 +605,9 @@ pub fn ingest_authorized_export(
         None => None,
     };
 
+    // Refuse an incompatible v1 index before changing book/catalog artifacts.
+    let idx_root = opts.output_dir.join("tantivy_index");
+    let passage_idx = PassageSearchIndex::open_or_create(&idx_root.join("passages"))?;
     let book_dir = opts
         .output_dir
         .join("books")
@@ -715,138 +622,153 @@ pub fn ingest_authorized_export(
         fs::remove_file(&db_path)?;
     }
 
-    let conn = Connection::open(&db_path)?;
+    let mut conn = Connection::open(&db_path)?;
     create_canonical_book_schema(&conn)?;
 
-    conn.execute(
-        "INSERT INTO book_meta (
-            singleton_id, book_id, edition_id, version, title, language, rtl_script,
-            book_format, is_print_verified, is_dictionary, edition_label, publisher_id,
-            publisher_name, schema_version, source_library, source_record_id, rights_status,
-            source_hash
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
-        params![
-            opts.book_id,
-            opts.edition_id,
-            opts.version as i64,
-            export.title,
-            export.language,
-            rtl_script,
-            book_format,
-            if is_print_verified { 1 } else { 0 },
-            if export.is_dictionary { 1 } else { 0 },
-            export.edition_label,
-            export.publisher_id,
-            export.publisher_name,
-            source_library,
-            export
-                .source_record_id
-                .as_deref()
-                .unwrap_or(&opts.book_id),
-            export.rights_status,
-            stored_source_hash,
-        ],
-    )?;
-
-    for node in &export.toc_nodes {
-        conn.execute(
-            "INSERT INTO toc_nodes (node_id, parent_id, title, start_passage_id, pdf_page_no, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?)",
-            params![
-                node.node_id,
-                node.parent_id,
-                node.title,
-                node.start_passage_id,
-                node.pdf_page_no,
-                node.sort_order,
-            ],
-        )?;
-    }
-
     let mut passage_docs = Vec::with_capacity(export.passages.len());
+    let author_name = [export.author_name_ar.as_deref(), export.author_name_ur.as_deref(), export.author_name_en.as_deref()]
+        .into_iter().flatten().collect::<Vec<_>>().join(" ");
     let mut footnotes_stored = 0usize;
     let mut max_volume_no: i64 = 1;
     let mut max_page_no: Option<i64> = None;
+    let mut dict_docs = Vec::with_capacity(export.dictionary_entries.len());
 
-    for p in &export.passages {
-        if let Some(v) = p.volume_no {
-            if v > max_volume_no {
-                max_volume_no = v;
-            }
-        }
-        if let Some(pg) = p.printed_page_no.or(p.pdf_page_no) {
-            if pg >= 1 {
-                max_page_no = Some(max_page_no.map_or(pg, |cur| cur.max(pg)));
-            }
-        }
-
-        let parsed = parse_content_markup(&p.raw_markup);
-        conn.execute(
-            "INSERT INTO passages (passage_id, seq_no, toc_node_id, volume_no, printed_page_no, pdf_page_no, content_json, body_display)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    {
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO book_meta (
+                singleton_id, book_id, edition_id, version, title, language, rtl_script,
+                book_format, is_print_verified, is_dictionary, edition_label, publisher_id,
+                publisher_name, schema_version, source_library, source_record_id, rights_status,
+                source_hash, text_provenance_level, print_parity_status, print_parity_evidence_ref,
+                print_parity_coverage, print_parity_verified_at_utc
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
-                p.passage_id,
-                p.seq_no,
-                p.toc_node_id,
-                p.volume_no,
-                p.printed_page_no,
-                p.pdf_page_no,
-                parsed.content_json,
-                parsed.body_display,
+                opts.book_id,
+                opts.edition_id,
+                opts.version as i64,
+                export.title,
+                export.language,
+                rtl_script,
+                book_format,
+                if is_print_verified { 1 } else { 0 },
+                if export.is_dictionary { 1 } else { 0 },
+                export.edition_label,
+                export.publisher_id,
+                export.publisher_name,
+                source_library,
+                export
+                    .source_record_id
+                    .as_deref()
+                    .unwrap_or(&opts.book_id),
+                export.rights_status,
+                stored_source_hash,
+                parity.text_provenance_level,
+                parity.print_parity_status,
+                parity.print_parity_evidence_ref,
+                parity.print_parity_coverage,
+                parity.print_parity_verified_at_utc,
             ],
         )?;
-        for fn_item in &parsed.footnotes {
-            conn.execute(
-                "INSERT INTO footnotes (footnote_id, passage_id, marker_index, content_json, body_display)
-                 VALUES (?, ?, ?, ?, ?)",
-                params![
-                    format!("{}-fn-{}", p.passage_id, fn_item.marker_index),
-                    p.passage_id,
-                    fn_item.marker_index,
-                    fn_item.content_json,
-                    fn_item.body_display,
+
+        for node in &export.toc_nodes {
+            tx.prepare_cached("INSERT INTO toc_nodes (node_id, parent_id, title, start_passage_id, pdf_page_no, sort_order)
+                 VALUES (?, ?, ?, ?, ?, ?)")?.execute(params![
+                    node.node_id,
+                    node.parent_id,
+                    node.title,
+                    node.start_passage_id,
+                    node.pdf_page_no,
+                    node.sort_order,
                 ],
             )?;
-            footnotes_stored += 1;
         }
-        passage_docs.push(PassageDoc {
-            book_id: opts.book_id.clone(),
-            edition_id: opts.edition_id.clone(),
-            passage_id: p.passage_id.clone(),
-            volume_no: p.volume_no,
-            printed_page_no: p.printed_page_no,
-            author_id: export.author_id.clone(),
-            category_id: export.category_id.clone(),
-            century_hijri: export.century_hijri,
-            book_format: book_format.clone(),
-            is_print_verified,
-            is_footnote: false,
-            body_display: parsed.body_display,
-        });
-    }
 
-    let mut dict_docs = Vec::with_capacity(export.dictionary_entries.len());
-    for entry in &export.dictionary_entries {
-        conn.execute(
-            "INSERT INTO dictionary_entries (entry_id, headword_display, headword_exact, headword_broad, root_ar, passage_id, printed_page_no)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![
-                entry.entry_id,
-                entry.headword_display,
-                entry.headword_display,
-                entry.headword_display,
-                entry.root_ar,
-                entry.passage_id,
-                entry.printed_page_no,
-            ],
-        )?;
-        dict_docs.push(DictionaryEntryDoc {
-            entry_id: entry.entry_id.clone(),
-            book_id: opts.book_id.clone(),
-            passage_id: entry.passage_id.clone(),
-            headword_display: entry.headword_display.clone(),
-            root_ar: entry.root_ar.clone(),
-        });
+        for p in &export.passages {
+            if let Some(v) = p.volume_no {
+                if v > max_volume_no {
+                    max_volume_no = v;
+                }
+            }
+            if let Some(pg) = p.printed_page_no.or(p.pdf_page_no) {
+                if pg >= 1 {
+                    max_page_no = Some(max_page_no.map_or(pg, |cur| cur.max(pg)));
+                }
+            }
+
+            let parsed = parse_content_markup(&p.raw_markup);
+            tx.prepare_cached("INSERT INTO passages (passage_id, seq_no, toc_node_id, volume_no, printed_page_no, pdf_page_no, content_json, body_display)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)")?.execute(params![
+                    p.passage_id,
+                    p.seq_no,
+                    p.toc_node_id,
+                    p.volume_no,
+                    p.printed_page_no,
+                    p.pdf_page_no,
+                    parsed.content_json,
+                    parsed.body_display,
+                ],
+            )?;
+            for fn_item in &parsed.footnotes {
+                tx.prepare_cached("INSERT INTO footnotes (footnote_id, passage_id, marker_index, content_json, body_display)
+                     VALUES (?, ?, ?, ?, ?)")?.execute(params![
+                        format!("{}-fn-{}", p.passage_id, fn_item.marker_index),
+                        p.passage_id,
+                        fn_item.marker_index,
+                        fn_item.content_json,
+                        fn_item.body_display,
+                    ],
+                )?;
+                footnotes_stored += 1;
+                passage_docs.push(PassageDoc {
+                    book_id: opts.book_id.clone(), edition_id: opts.edition_id.clone(),
+                    passage_id: p.passage_id.clone(), volume_no: p.volume_no,
+                    printed_page_no: p.printed_page_no, author_id: export.author_id.clone(),
+                    category_id: export.category_id.clone(), century_hijri: export.century_hijri,
+                    book_format: book_format.clone(), is_print_verified, is_footnote: true,
+                    body_display: fn_item.body_display.clone(), book_title: export.title.clone(),
+                    author_name: author_name.clone(),
+                    footnote_id: Some(format!("{}-fn-{}", p.passage_id, fn_item.marker_index)),
+                });
+            }
+            passage_docs.push(PassageDoc {
+                book_id: opts.book_id.clone(),
+                edition_id: opts.edition_id.clone(),
+                passage_id: p.passage_id.clone(),
+                volume_no: p.volume_no,
+                printed_page_no: p.printed_page_no,
+                author_id: export.author_id.clone(),
+                category_id: export.category_id.clone(),
+                century_hijri: export.century_hijri,
+                book_format: book_format.clone(),
+                is_print_verified,
+                is_footnote: false,
+                body_display: parsed.body_display,
+                book_title: export.title.clone(), author_name: author_name.clone(), footnote_id: None,
+            });
+        }
+
+        for entry in &export.dictionary_entries {
+            tx.prepare_cached("INSERT INTO dictionary_entries (entry_id, headword_display, headword_exact, headword_broad, root_ar, passage_id, printed_page_no)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)")?.execute(params![
+                    entry.entry_id,
+                    entry.headword_display,
+                    entry.headword_display,
+                    entry.headword_display,
+                    entry.root_ar,
+                    entry.passage_id,
+                    entry.printed_page_no,
+                ],
+            )?;
+            dict_docs.push(DictionaryEntryDoc {
+                entry_id: entry.entry_id.clone(),
+                book_id: opts.book_id.clone(),
+                passage_id: entry.passage_id.clone(),
+                headword_display: entry.headword_display.clone(),
+                root_ar: entry.root_ar.clone(),
+            });
+        }
+        tx.commit()?;
     }
     drop(conn);
 
@@ -855,7 +777,7 @@ pub fn ingest_authorized_export(
         match pdf_validated {
             Some((pdf_bytes, pdf_sha, pdf_size, detected_pages)) => {
                 let target_pdf = book_dir.join("book.pdf");
-                fs::write(&target_pdf, &pdf_bytes)?;
+                atomic_write(&target_pdf, &pdf_bytes)?;
                 let page_count = if detected_pages > 0 {
                     detected_pages
                 } else {
@@ -892,7 +814,7 @@ pub fn ingest_authorized_export(
         Some((cover_bytes, ext, cover_sha, cover_size)) => {
             let file_name = format!("cover.{ext}");
             let target_cover = book_dir.join(&file_name);
-            fs::write(&target_cover, &cover_bytes)?;
+            atomic_write(&target_cover, &cover_bytes)?;
             let entry = CoverArtifactEntry {
                 url: format!(
                     "books/{}/{}/v{}/{}",
@@ -913,14 +835,7 @@ pub fn ingest_authorized_export(
 
     // Pack to deterministic Zstd artifact and verify dual SHA-256 round-trip.
     let packed = pack_book_db(&db_path, &zst_path, None, opts.zstd_level)?;
-    let zst_bytes = fs::read(&zst_path)?;
-    if sha256_hex(&zst_bytes) != packed.zst_sha256 {
-        return Err("zst_sha256 verification failed after pack".into());
-    }
-    let unpacked_bytes = zstd::stream::decode_all(zst_bytes.as_slice())?;
-    if sha256_hex(&unpacked_bytes) != packed.db_sha256 {
-        return Err("db_sha256 verification failed after zstd round-trip".into());
-    }
+    verify_packed(&zst_path, &packed)?;
 
     // Incrementally upsert into authoritative catalog/catalog.db and pack catalog/catalog.db.zst.
     let (title_ar, title_ur, title_en) =
@@ -963,17 +878,41 @@ pub fn ingest_authorized_export(
         rights_status: export.rights_status.clone(),
         parity,
     };
-    let catalog_artifacts =
-        upsert_and_pack_catalog_db(&opts.output_dir, &[catalog_input], opts.zstd_level)?;
+    let (
+        catalog_db_path,
+        catalog_zst_path,
+        catalog_db_sha256,
+        catalog_zst_sha256,
+        catalog_manifest_entry,
+    ) = if opts.skip_catalog_pack {
+        let cat_db = upsert_catalog_db_deferred(&opts.output_dir, &[catalog_input])?;
+        let cat_zst = opts.output_dir.join("catalog").join("catalog.db.zst");
+        let placeholder = DbArtifactEntry {
+            url: CATALOG_DB_ZST_URL.to_string(),
+            sha256_zst: String::new(),
+            sha256_raw: String::new(),
+            compressed_bytes: 0,
+            uncompressed_bytes: 0,
+        };
+        (cat_db, cat_zst, String::new(), String::new(), Some(placeholder))
+    } else {
+        let artifacts =
+            upsert_and_pack_catalog_db(&opts.output_dir, &[catalog_input], opts.zstd_level)?;
+        (
+            artifacts.db_path,
+            artifacts.zst_path,
+            artifacts.packed.db_sha256,
+            artifacts.packed.zst_sha256,
+            Some(artifacts.manifest_entry),
+        )
+    };
 
     // Index passages & optional dictionary entries into Rust Tantivy (zero SQLite FTS5).
-    let idx_root = opts.output_dir.join("tantivy_index");
-    let passage_idx = PassageSearchIndex::open_or_create(&idx_root.join("passages"))?;
-    passage_idx.index_passages(&passage_docs)?;
+    passage_idx.replace_edition(&opts.book_id, &opts.edition_id, &passage_docs)?;
 
-    if !dict_docs.is_empty() {
+    if !dict_docs.is_empty() || idx_root.join("dict").exists() {
         let dict_idx = DictionaryIndex::open_or_create(&idx_root.join("dict"))?;
-        dict_idx.index_entries(&dict_docs)?;
+        dict_idx.replace_book(&opts.book_id, &dict_docs)?;
     }
 
     // Upsert catalog manifest entry and monotonically advance manifest_version.
@@ -1008,7 +947,11 @@ pub fn ingest_authorized_export(
         let existing_raw = fs::read_to_string(&manifest_json_path)?;
         let mut existing: CatalogManifestPayload = serde_json::from_str(&existing_raw)?;
         existing.manifest_version = existing.manifest_version.saturating_add(1);
-        existing.catalog_db = catalog_artifacts.manifest_entry.clone();
+        if !opts.skip_catalog_pack {
+            if let Some(entry) = catalog_manifest_entry.clone() {
+                existing.catalog_db = entry;
+            }
+        }
         existing
             .books
             .retain(|b| !(b.book_id == opts.book_id && b.edition_id == opts.edition_id));
@@ -1020,7 +963,7 @@ pub fn ingest_authorized_export(
     } else {
         CatalogManifestPayload {
             manifest_version: 1,
-            catalog_db: catalog_artifacts.manifest_entry.clone(),
+            catalog_db: catalog_manifest_entry.expect("catalog entry initialized"),
             books: vec![book_entry],
         }
     };
@@ -1033,8 +976,8 @@ pub fn ingest_authorized_export(
             let valid_secs = (opts.valid_days.max(1) as i64) * 86_400;
             let (canonical_json, env) =
                 build_and_sign_manifest(&sk, kid, now, now + valid_secs, &payload)?;
-            fs::write(&manifest_json_path, &canonical_json)?;
-            fs::write(&manifest_sig_path, serde_json::to_string_pretty(&env)?)?;
+            atomic_write(&manifest_json_path, &canonical_json)?;
+            atomic_write(&manifest_sig_path, serde_json::to_string_pretty(&env)?)?;
 
             // Self-verify immediately after writing.
             let mut trust = HashMap::new();
@@ -1055,7 +998,8 @@ pub fn ingest_authorized_export(
             payload.books.sort_by(|a, b| {
                 (&a.book_id, &a.edition_id).cmp(&(&b.book_id, &b.edition_id))
             });
-            fs::write(&manifest_json_path, serde_json::to_string_pretty(&payload)?)?;
+            atomic_write(&manifest_json_path, serde_json::to_string_pretty(&payload)?)?;
+            if manifest_sig_path.exists() { fs::remove_file(&manifest_sig_path)?; }
             false
         }
         _ => {
@@ -1074,10 +1018,10 @@ pub fn ingest_authorized_export(
         zst_path,
         db_sha256: packed.db_sha256,
         zst_sha256: packed.zst_sha256,
-        catalog_db_path: catalog_artifacts.db_path,
-        catalog_zst_path: catalog_artifacts.zst_path,
-        catalog_db_sha256: catalog_artifacts.packed.db_sha256,
-        catalog_zst_sha256: catalog_artifacts.packed.zst_sha256,
+        catalog_db_path,
+        catalog_zst_path,
+        catalog_db_sha256,
+        catalog_zst_sha256,
         pdf_path: out_pdf_path,
         pdf_sha256: out_pdf_sha256,
         pdf_size_bytes: out_pdf_size,
@@ -1085,10 +1029,103 @@ pub fn ingest_authorized_export(
         cover_path: out_cover_path,
         cover_sha256: out_cover_sha256,
         cover_size_bytes: out_cover_size,
-        passages_indexed: passage_docs.len(),
+        // Footnotes are indexed separately and reported via footnotes_stored.
+        passages_indexed: passage_docs.iter().filter(|doc| !doc.is_footnote).count(),
         footnotes_stored,
         dictionary_entries_indexed: dict_docs.len(),
         is_print_verified,
+        manifest_version: payload.manifest_version,
+        manifest_signed,
+    })
+}
+
+/// Pack `<output_dir>/catalog/catalog.db` once at the end of a batch, update
+/// `manifests/catalog-v1.json`'s `catalog_db` metadata, and optionally sign it.
+pub fn finalize_catalog_bundle(
+    output_dir: &Path,
+    zstd_level: i32,
+    signing_key_file: Option<&Path>,
+    key_id: Option<&str>,
+    valid_days: u64,
+) -> Result<IngestSummary, Box<dyn std::error::Error>> {
+    let index_dir = output_dir.join("tantivy_index/passages");
+    if index_dir.join("meta.json").is_file() {
+        let index = PassageSearchIndex::open_existing(&index_dir)?;
+        let (before, after) = index.compact_segments()?;
+        eprintln!("[TANTIVY] passage segments: {before} -> {after}");
+    }
+    let artifacts = pack_catalog_db(output_dir, zstd_level)?;
+    let manifests_dir = output_dir.join("manifests");
+    fs::create_dir_all(&manifests_dir)?;
+    let manifest_json_path = manifests_dir.join("catalog-v1.json");
+    let manifest_sig_path = manifests_dir.join("catalog-v1.sig");
+
+    let mut payload = if manifest_json_path.exists() {
+        let raw = fs::read_to_string(&manifest_json_path)?;
+        let mut existing: CatalogManifestPayload = serde_json::from_str(&raw)?;
+        existing.manifest_version = existing.manifest_version.saturating_add(1);
+        existing.catalog_db = artifacts.manifest_entry.clone();
+        existing
+    } else {
+        CatalogManifestPayload {
+            manifest_version: 1,
+            catalog_db: artifacts.manifest_entry.clone(),
+            books: Vec::new(),
+        }
+    };
+
+    payload
+        .books
+        .sort_by(|a, b| (&a.book_id, &a.edition_id).cmp(&(&b.book_id, &b.edition_id)));
+
+    let manifest_signed = match (signing_key_file, key_id) {
+        (Some(key_file), Some(kid)) => {
+            validate_identifier("key_id", kid)?;
+            let sk = load_signing_key_from_hex_file(key_file)?;
+            let now = current_unix_seconds();
+            let valid_secs = (valid_days.max(1) as i64) * 86_400;
+            let (canonical_json, env) =
+                build_and_sign_manifest(&sk, kid, now, now + valid_secs, &payload)?;
+            atomic_write(&manifest_json_path, &canonical_json)?;
+            atomic_write(&manifest_sig_path, serde_json::to_string_pretty(&env)?)?;
+            true
+        }
+        (None, None) => {
+            atomic_write(&manifest_json_path, serde_json::to_string_pretty(&payload)?)?;
+            if manifest_sig_path.exists() { fs::remove_file(&manifest_sig_path)?; }
+            false
+        }
+        _ => {
+            return Err(
+                "both --signing-key-file and --key-id must be provided together to sign the manifest"
+                    .into(),
+            );
+        }
+    };
+
+    Ok(IngestSummary {
+        book_id: String::new(),
+        edition_id: String::new(),
+        version: 0,
+        db_path: PathBuf::new(),
+        zst_path: PathBuf::new(),
+        db_sha256: String::new(),
+        zst_sha256: String::new(),
+        catalog_db_path: artifacts.db_path,
+        catalog_zst_path: artifacts.zst_path,
+        catalog_db_sha256: artifacts.packed.db_sha256,
+        catalog_zst_sha256: artifacts.packed.zst_sha256,
+        pdf_path: None,
+        pdf_sha256: None,
+        pdf_size_bytes: None,
+        pdf_page_count: None,
+        cover_path: None,
+        cover_sha256: None,
+        cover_size_bytes: None,
+        passages_indexed: 0,
+        footnotes_stored: 0,
+        dictionary_entries_indexed: 0,
+        is_print_verified: false,
         manifest_version: payload.manifest_version,
         manifest_signed,
     })
@@ -1302,6 +1339,7 @@ mod tests {
             key_id: Some("prod-2026-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
 
@@ -1368,10 +1406,36 @@ mod tests {
                 book_ids_filter: vec![],
                 print_verified_only: true,
                 limit: 10,
+                ..SearchQueryRequest::default()
             })
             .unwrap();
         assert_eq!(broad_gar.len(), 1);
         assert_eq!(broad_gar[0].passage_id, "p-2");
+        let notes = idx.search_with_total(&SearchQueryRequest {
+            query: "حوالہ".into(), mode: SearchMode::Broad,
+            text_scope: tantivy_index::TextScope::Footnotes,
+            ..SearchQueryRequest::default()
+        }).unwrap();
+        assert_eq!(notes.total_hits, 1);
+        assert_eq!(notes.hits[0].passage_id, "p-1");
+        assert_eq!(notes.hits[0].footnote_id.as_deref(), Some("p-1-fn-1"));
+        assert!(notes.hits[0].is_footnote);
+        // Footnote text is searchable in All, but never in Main.
+        let all_notes = idx.search_with_total(&SearchQueryRequest {
+            query: "حوالہ".into(), mode: SearchMode::Broad,
+            text_scope: tantivy_index::TextScope::All,
+            ..SearchQueryRequest::default()
+        }).unwrap();
+        assert_eq!(all_notes.total_hits, 1);
+        assert!(all_notes.hits[0].is_footnote);
+        let main_only = idx.search_with_total(&SearchQueryRequest {
+            query: "حوالہ".into(), mode: SearchMode::Broad,
+            text_scope: tantivy_index::TextScope::Main,
+            ..SearchQueryRequest::default()
+        }).unwrap();
+        assert_eq!(main_only.total_hits, 0);
+        assert!(main_only.hits.is_empty());
+
 
         // Verify signed manifest via verify_signed_manifest_files.
         let verified = verify_signed_manifest_files(
@@ -1458,6 +1522,7 @@ mod tests {
             key_id: Some("prod-inc-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
         assert!(s1.is_print_verified);
@@ -1518,6 +1583,7 @@ mod tests {
             key_id: Some("prod-inc-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
         assert!(!s2.is_print_verified);
@@ -1645,6 +1711,7 @@ mod tests {
             key_id: Some("prod-hard-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
         assert!(!s1.is_print_verified);
@@ -1669,6 +1736,7 @@ mod tests {
             key_id: Some("prod-hard-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
 
@@ -1691,6 +1759,7 @@ mod tests {
             key_id: Some("prod-hard-01".to_string()),
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
         assert!(!s3.is_print_verified);
@@ -1793,6 +1862,7 @@ mod tests {
             key_id: None,
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap_err();
         assert!(err.to_string().contains("rights_status"));
@@ -1809,6 +1879,7 @@ mod tests {
             key_id: None,
             valid_days: 30,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap_err();
         assert!(bad_id_err.to_string().contains("invalid characters"));
@@ -1881,6 +1952,7 @@ mod tests {
             key_id: Some("prod-rot-01".to_string()),
             valid_days: 7,
             zstd_level: 3,
+            skip_catalog_pack: false,
         })
         .unwrap();
 

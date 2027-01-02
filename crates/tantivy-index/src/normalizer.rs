@@ -3,7 +3,9 @@ use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SearchMode {
+    #[serde(alias = "exact", alias = "EXACT")]
     Exact,
+    #[serde(alias = "broad", alias = "BROAD")]
     Broad,
 }
 
@@ -54,9 +56,8 @@ pub fn tokenize_with_offsets(body_display: &str, mode: SearchMode) -> Vec<Normal
     let mut cur_end: usize = 0;
 
     for (scalar_idx, ch) in nfc.chars().enumerate() {
-        let is_sep = ch.is_whitespace()
-            || ch.is_ascii_punctuation()
-            || matches!(ch, '،' | '؛' | '؟' | '۔' | '«' | '»' | '﴿' | '﴾');
+        let is_sep = !(ch.is_alphanumeric() || unicode_normalization::char::is_combining_mark(ch)
+            || is_zwnj(ch) || is_tatweel(ch));
         if is_sep {
             if let Some(start) = cur_start.take() {
                 if !cur_term.is_empty() {
@@ -79,13 +80,13 @@ pub fn tokenize_with_offsets(body_display: &str, mode: SearchMode) -> Vec<Normal
             SearchMode::Exact => {
                 if !is_tatweel(ch) {
                     // ZWNJ (U+200C) is preserved in Exact mode for exact compound matching.
-                    cur_term.push(ch);
+                    cur_term.extend(ch.to_lowercase());
                 }
             }
             SearchMode::Broad => {
                 if !is_arabic_diacritic_or_tatweel(ch) && !is_zwnj(ch) {
                     // ZWNJ (U+200C) is dropped in Broad mode so خوب‌صورت matches خوبصورت.
-                    cur_term.push(fold_broad_char(ch));
+                    cur_term.extend(fold_broad_char(ch).to_lowercase());
                 }
             }
         }

@@ -69,6 +69,7 @@ pub fn search_passages(
             book_ids_filter,
             print_verified_only,
             limit: limit as usize,
+            ..SearchQueryRequest::default()
         })
         .map_err(|error| error.to_string())?;
 

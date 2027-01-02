@@ -5,7 +5,7 @@ use tantivy::collector::TopDocs;
 use tantivy::directory::MmapDirectory;
 use tantivy::query::QueryParser;
 use tantivy::schema::{Field, Schema, Value, STORED, STRING, TEXT};
-use tantivy::{doc, Index, IndexReader, ReloadPolicy};
+use tantivy::{doc, Index, IndexReader, ReloadPolicy, Term};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -84,7 +84,19 @@ impl DictionaryIndex {
     }
 
     pub fn index_entries(&self, entries: &[DictionaryEntryDoc]) -> Result<(), DictError> {
+        self.write_entries(None, entries)
+    }
+
+    /// Dictionary schema is book-scoped (not edition-scoped); newest ingested edition wins.
+    pub fn replace_book(&self, book_id: &str, entries: &[DictionaryEntryDoc]) -> Result<(), DictError> {
+        self.write_entries(Some(book_id), entries)
+    }
+
+    fn write_entries(&self, replace: Option<&str>, entries: &[DictionaryEntryDoc]) -> Result<(), DictError> {
         let mut writer = self.index.writer(15_000_000)?;
+        if let Some(book_id) = replace {
+            writer.delete_term(Term::from_field_text(self.f_book_id, book_id));
+        }
         for e in entries {
             let exact = normalize_query(&e.headword_display, SearchMode::Exact);
             let broad = normalize_query(&e.headword_display, SearchMode::Broad);

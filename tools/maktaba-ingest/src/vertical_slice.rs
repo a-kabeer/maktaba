@@ -314,11 +314,28 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
                 is_print_verified: false,
                 is_footnote: false,
                 body_display: body,
+                book_title: book.title.to_string(),
+                author_name: [book.author_name_ar, book.author_name_ur].into_iter().flatten().collect::<Vec<_>>().join(" "),
+                footnote_id: None,
             });
         }
 
         let fn_count: i64 = rconn.query_row("SELECT COUNT(*) FROM footnotes", [], |r| r.get(0))?;
         total_footnotes_verified += fn_count as usize;
+        let mut foot_stmt = rconn.prepare("SELECT f.footnote_id, f.passage_id, p.volume_no, p.printed_page_no, f.body_display FROM footnotes f JOIN passages p ON p.passage_id=f.passage_id")?;
+        let rows = foot_stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i64>>(3)?, row.get::<_, String>(4)?)))?;
+        for row in rows {
+            let (fid, pid, volume_no, printed_page_no, body_display) = row?;
+            passage_docs_for_tantivy.push(PassageDoc {
+                book_id: book.book_id.to_string(), edition_id: book.edition_id.to_string(),
+                passage_id: pid, volume_no, printed_page_no, author_id: book.author_id.to_string(),
+                category_id: book.category_id.to_string(), century_hijri: book.century_hijri,
+                book_format: "unicode".into(), is_print_verified: false, is_footnote: true,
+                body_display, book_title: book.title.to_string(),
+                author_name: [book.author_name_ar, book.author_name_ur].into_iter().flatten().collect::<Vec<_>>().join(" "),
+                footnote_id: Some(fid),
+            });
+        }
 
         let mut dstmt = rconn.prepare(
             "SELECT entry_id, passage_id, headword_display, root_ar FROM dictionary_entries",
@@ -342,6 +359,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
             });
         }
         drop(dstmt);
+        drop(foot_stmt);
         drop(stmt);
         drop(rconn);
         let _ = fs::remove_file(&unpacked_path);
@@ -477,6 +495,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         book_ids_filter: vec![],
         print_verified_only: false,
         limit: 10,
+                ..SearchQueryRequest::default()
     })?;
     let exact_us = t_exact.elapsed().as_micros();
     assert!(!exact_hits.is_empty(), "Expected exact hit for گھر");
@@ -488,6 +507,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         book_ids_filter: vec![],
         print_verified_only: false,
         limit: 10,
+                ..SearchQueryRequest::default()
     })?;
     let broad_us = t_distinct.elapsed().as_micros();
     assert_eq!(
@@ -503,6 +523,7 @@ pub fn run_vertical_slice(out_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         book_ids_filter: vec![],
         print_verified_only: false,
         limit: 10,
+                ..SearchQueryRequest::default()
     })?;
     let te_us = t_te.elapsed().as_micros();
     assert_eq!(te_hits.len(), 1, "سنة with ة must match exact passage");

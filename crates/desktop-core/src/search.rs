@@ -73,6 +73,7 @@ impl DesktopSearchEngines {
                 book_ids_filter: req.book_ids_filter.clone(),
                 print_verified_only: req.print_verified_only,
                 limit: req.limit.clamp(1, 100),
+                ..SearchQueryRequest::default()
             })
             .map_err(|e| DesktopCoreError::Search(e.to_string()))?;
         Ok(results)
@@ -125,6 +126,9 @@ mod tests {
                     book_id: "sample-ur-002".into(),
                     edition_id: "ed-1".into(),
                     passage_id: "p-1".into(),
+                    footnote_id: None,
+                    book_title: String::new(),
+                    author_name: String::new(),
                     volume_no: Some(1),
                     printed_page_no: Some(12),
                     author_id: "auth-1".into(),
@@ -139,6 +143,9 @@ mod tests {
                     book_id: "sample-ur-002".into(),
                     edition_id: "ed-1".into(),
                     passage_id: "p-2".into(),
+                    footnote_id: None,
+                    book_title: String::new(),
+                    author_name: String::new(),
                     volume_no: Some(1),
                     printed_page_no: Some(13),
                     author_id: "auth-1".into(),

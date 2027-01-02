@@ -1,4 +1,5 @@
 mod catalog;
+mod attest;
 mod ingest;
 mod manifest;
 mod packer;
@@ -56,8 +57,24 @@ enum Commands {
         key_id: Option<String>,
         #[arg(long, default_value_t = 90)]
         valid_days: u64,
-        #[arg(long, default_value_t = 19)]
+        #[arg(long, default_value_t = 6)]
         zstd_level: i32,
+        /// Skip VACUUM + Zstd packing of catalog/catalog.db (use with `finalize-catalog` at end of batch).
+        #[arg(long, default_value_t = false)]
+        skip_catalog_pack: bool,
+    },
+    /// Pack catalog/catalog.db -> catalog/catalog.db.zst once at the end of a batch and update catalog-v1.json.
+    FinalizeCatalog {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 6)]
+        zstd_level: i32,
+        #[arg(long)]
+        signing_key_file: Option<PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long, default_value_t = 90)]
+        valid_days: u64,
     },
     /// Generate an offline Ed25519 manifest signing keypair for production trust bundles (O-06).
     Keygen {
@@ -90,6 +107,25 @@ enum Commands {
         category_name_en: Option<String>,
         #[arg(long)]
         category_parent_id: Option<String>,
+    },
+    /// Audit every indexed document against catalog.db and atomically emit a signed
+    /// segment-hashed index-attestation.json + index-attestation.sig for the fast path.
+    AttestIndex {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        index_dir: Option<PathBuf>,
+        #[arg(long)]
+        signing_key_file: PathBuf,
+        #[arg(long)]
+        key_id: String,
+    },
+    /// Decompress a Zstd file to an output path (used by local tooling/API when system zstd CLI is absent).
+    Decompress {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Verify a signed catalog manifest against a trust-bundle public key before promotion (O-06).
     VerifyManifest {
@@ -135,6 +171,7 @@ fn main() {
             key_id,
             valid_days,
             zstd_level,
+            skip_catalog_pack,
         } => {
             let opts = ingest::IngestOptions {
                 input_path: input,
@@ -148,6 +185,7 @@ fn main() {
                 key_id,
                 valid_days,
                 zstd_level,
+                skip_catalog_pack,
             };
             match ingest::ingest_authorized_export(&opts) {
                 Ok(summary) => {
@@ -192,6 +230,48 @@ fn main() {
                 }
                 Err(e) => {
                     eprintln!("Ingest failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::FinalizeCatalog {
+            output,
+            zstd_level,
+            signing_key_file,
+            key_id,
+            valid_days,
+        } => {
+            match ingest::finalize_catalog_bundle(
+                &output,
+                zstd_level,
+                signing_key_file.as_deref(),
+                key_id.as_deref(),
+                valid_days,
+            ) {
+                Ok(summary) => {
+                    println!(
+                        "OK: finalized catalog (manifest_v{}, signed={})",
+                        summary.manifest_version, summary.manifest_signed
+                    );
+                    println!("  catalog_db:      {}", summary.catalog_db_path.display());
+                    println!("  catalog_zst:     {}", summary.catalog_zst_path.display());
+                    println!("  catalog_db_sha:  {}", summary.catalog_db_sha256);
+                    println!("  catalog_zst_sha: {}", summary.catalog_zst_sha256);
+                    if let (Some(sk), Some(kid)) = (signing_key_file.as_deref(), key_id.as_deref()) {
+                        match attest::attest_public_index(&output, None, sk, kid) {
+                            Ok(att) => println!(
+                                "  attestation:     OK (v{}, {} books, {} docs, {} segments)",
+                                att.manifest_version, att.book_count, att.doc_count, att.segment_count
+                            ),
+                            Err(e) => {
+                                eprintln!("Index attestation failed: {e}");
+                                std::process::exit(1);
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Finalize catalog failed: {e}");
                     std::process::exit(1);
                 }
             }
@@ -264,6 +344,41 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Commands::AttestIndex {
+            output,
+            index_dir,
+            signing_key_file,
+            key_id,
+        } => match attest::attest_public_index(&output, index_dir.as_deref(), &signing_key_file, &key_id) {
+            Ok(summary) => {
+                println!(
+                    "OK: attested public-only index (manifest_v{}, books={}, docs={}, segments={}, opstamp={})",
+                    summary.manifest_version,
+                    summary.book_count,
+                    summary.doc_count,
+                    summary.segment_count,
+                    summary.opstamp
+                );
+                println!("  attestation: {}", summary.attestation_path.display());
+                println!("  signature:   {}", summary.signature_path.display());
+            }
+            Err(e) => {
+                eprintln!("Attest index failed: {e}");
+                std::process::exit(1);
+            }
+        },
+        Commands::Decompress { input, output } => {
+            let res = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let mut src = std::fs::File::open(&input)?;
+                let mut dst = std::fs::File::create(&output)?;
+                zstd::stream::copy_decode(&mut src, &mut dst)?;
+                Ok(())
+            })();
+            if let Err(e) = res {
+                eprintln!("Decompress failed: {e}");
+                std::process::exit(1);
+            }
+        }
         Commands::VerifyManifest {
             manifest,
             signature,

@@ -1,6 +1,5 @@
 use crate::manifest::DbArtifactEntry;
-use crate::packer::{pack_book_db, PackedArtifact};
-use crypto_jcs::sha256_hex;
+use crate::packer::{pack_book_db, verify_packed, PackedArtifact};
 use rusqlite::{params, Connection};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -482,12 +481,40 @@ pub fn validate_catalog_db(conn: &Connection) -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
-/// Upsert one or more book editions into `<output_dir>/catalog/catalog.db`, validate
-/// schema/FK/compliance invariants, compress to `<output_dir>/catalog/catalog.db.zst`,
-/// and verify dual SHA-256 round-trip integrity.
-pub fn upsert_and_pack_catalog_db(
+/// Upsert one or more book editions into `<output_dir>/catalog/catalog.db` and validate
+/// invariants WITHOUT running `VACUUM` or Zstd compression (for fast batch loops).
+pub fn upsert_catalog_db_only(
     output_dir: &Path,
     books: &[CatalogBookInput],
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    upsert_catalog_db(output_dir, books, true)
+}
+
+/// Batch-only path: FK enforcement stays on; full checks run at finalization.
+pub fn upsert_catalog_db_deferred(output_dir: &Path, books: &[CatalogBookInput]) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    upsert_catalog_db(output_dir, books, false)
+}
+
+fn upsert_catalog_db(output_dir: &Path, books: &[CatalogBookInput], full_check: bool) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let catalog_dir = output_dir.join("catalog");
+    fs::create_dir_all(&catalog_dir)?;
+    let db_path = catalog_dir.join("catalog.db");
+
+    {
+        let mut conn = open_or_init_catalog_db(&db_path)?;
+        for book in books {
+            upsert_catalog_book(&mut conn, book)?;
+        }
+        if full_check { validate_catalog_db(&conn)?; }
+    }
+
+    Ok(db_path)
+}
+
+/// Pack an existing `<output_dir>/catalog/catalog.db` into `catalog.db.zst`, verify
+/// dual SHA-256 round-trip integrity, and re-validate the final vacuumed database.
+pub fn pack_catalog_db(
+    output_dir: &Path,
     zstd_level: i32,
 ) -> Result<BuiltCatalogArtifacts, Box<dyn std::error::Error>> {
     let catalog_dir = output_dir.join("catalog");
@@ -496,24 +523,14 @@ pub fn upsert_and_pack_catalog_db(
     let zst_path = catalog_dir.join("catalog.db.zst");
 
     {
-        let mut conn = open_or_init_catalog_db(&db_path)?;
-        for book in books {
-            upsert_catalog_book(&mut conn, book)?;
-        }
+        let conn = open_or_init_catalog_db(&db_path)?;
         validate_catalog_db(&conn)?;
     }
 
     let packed = pack_book_db(&db_path, &zst_path, None, zstd_level)?;
 
     // Verify dual SHA-256 round-trip on the emitted catalog.db.zst artifact.
-    let zst_bytes = fs::read(&zst_path)?;
-    if sha256_hex(&zst_bytes) != packed.zst_sha256 {
-        return Err("catalog.db.zst sha256 verification failed after pack".into());
-    }
-    let unpacked_bytes = zstd::stream::decode_all(zst_bytes.as_slice())?;
-    if sha256_hex(&unpacked_bytes) != packed.db_sha256 {
-        return Err("catalog.db raw sha256 verification failed after zstd round-trip".into());
-    }
+    verify_packed(&zst_path, &packed)?;
 
     // Re-validate final vacuumed catalog.db.
     {
@@ -535,6 +552,18 @@ pub fn upsert_and_pack_catalog_db(
         packed,
         manifest_entry,
     })
+}
+
+/// Upsert one or more book editions into `<output_dir>/catalog/catalog.db`, validate
+/// schema/FK/compliance invariants, compress to `<output_dir>/catalog/catalog.db.zst`,
+/// and verify dual SHA-256 round-trip integrity.
+pub fn upsert_and_pack_catalog_db(
+    output_dir: &Path,
+    books: &[CatalogBookInput],
+    zstd_level: i32,
+) -> Result<BuiltCatalogArtifacts, Box<dyn std::error::Error>> {
+    let _ = upsert_catalog_db_only(output_dir, books)?;
+    pack_catalog_db(output_dir, zstd_level)
 }
 
 /// Helper to assign a single localized text string into `(ar, ur, en)` columns by language

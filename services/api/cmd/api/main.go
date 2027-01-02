@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -61,6 +60,53 @@ func main() {
 
 	mux.Handle("GET /health", healthHandler(pool))
 
+	// Prewarm catalog cache and verify index attestation on startup (never on each search).
+	if prewarmed, pStatus, pErr := globalCatalogCache.GetOrLoad(ctx, localBooksDir); pErr == nil && pStatus == http.StatusOK {
+		pubIDs, _ := globalCatalogCache.PublicBookIDs(ctx, localBooksDir)
+		ok := globalIndexAttestation.IsVerifiedFastPath(localBooksDir, cfg.TantivyIndexDir, uint64(prewarmed.ManifestVersion), len(pubIDs))
+		_, reason := globalIndexAttestation.Status()
+		log.Printf("catalog prewarmed: manifest_v=%d public_books=%d index_fast_path=%v (%s)", prewarmed.ManifestVersion, len(pubIDs), ok, reason)
+	} else {
+		log.Printf("catalog prewarm skipped (status=%d err=%v)", pStatus, pErr)
+	}
+
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		resp, status, err := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir)
+		if err != nil || status != http.StatusOK {
+			http.Error(w, "catalog not ready", http.StatusServiceUnavailable)
+			return
+		}
+		metaPath := filepath.Join(cfg.TantivyIndexDir, "meta.json")
+		if _, err := os.Stat(metaPath); err != nil {
+			http.Error(w, "search index not ready", http.StatusServiceUnavailable)
+			return
+		}
+		// Probe the actual persistent search worker (not merely meta.json existence).
+		probeCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		probePayload, _ := json.Marshal(searchRequest{
+			Query:         "ready_probe",
+			Mode:          "exact",
+			BookIDsFilter: []string{},
+			Limit:         1,
+		})
+		if _, err := getSearchWorkerPool(cfg.SearchBinary, cfg.TantivyIndexDir).Search(probeCtx, probePayload); err != nil {
+			http.Error(w, "search worker not ready", http.StatusServiceUnavailable)
+			return
+		}
+		attOK, attReason := globalIndexAttestation.Status()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":           "ready",
+			"manifest_version": resp.ManifestVersion,
+			"public_books":     len(resp.Books),
+			"search_index":     "available",
+			"search_worker":    "ok",
+			"index_fast_path":  attOK,
+			"index_status":     attReason,
+		})
+	})
+
 	authSyncHandler := NewAuthSyncHandler(cfg)
 	authSyncHandler.RegisterRoutes(mux)
 
@@ -114,11 +160,12 @@ func main() {
 
 	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}", func(w http.ResponseWriter, r *http.Request) {
 		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
-		dbPath, status := resolveBookDatabase(localBooksDir, bookID, editionID)
+		dbPath, release, status := resolveBookDatabasePinned(localBooksDir, bookID, editionID)
 		if status != 0 {
 			http.Error(w, "book or edition not found", status)
 			return
 		}
+		defer release()
 		metaJSON, err := querySQLiteJSON(r.Context(), dbPath, `SELECT book_id, edition_id, version, title, language, rtl_script, book_format, edition_label, publisher_id, publisher_name, source_hash, rights_status, COALESCE((SELECT NULLIF(COUNT(DISTINCT volume_no), 0) FROM passages), 1) AS volume_count, COALESCE((SELECT NULLIF(COUNT(DISTINCT printed_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(DISTINCT pdf_page_no), 0) FROM passages), (SELECT NULLIF(COUNT(*), 0) FROM passages)) AS page_count FROM book_meta LIMIT 1;`)
 		if err != nil {
 			http.Error(w, "failed to read book metadata", http.StatusInternalServerError)
@@ -163,11 +210,12 @@ func main() {
 
 	mux.HandleFunc("GET /api/v1/books/{book_id}/{edition_id}/passages", func(w http.ResponseWriter, r *http.Request) {
 		bookID, editionID := r.PathValue("book_id"), r.PathValue("edition_id")
-		dbPath, status := resolveBookDatabase(localBooksDir, bookID, editionID)
+		dbPath, release, status := resolveBookDatabasePinned(localBooksDir, bookID, editionID)
 		if status != 0 {
 			http.Error(w, "book or edition not found", status)
 			return
 		}
+		defer release()
 		readable, err := bookDatabaseIsPublic(r.Context(), dbPath)
 		if err != nil {
 			http.Error(w, "failed to validate book rights", http.StatusInternalServerError)
@@ -286,14 +334,49 @@ func main() {
 			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
 			return
 		}
-		totalHits, hits, err := runTantivySearch(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit)
+		publicBookIDs, ok := globalCatalogCache.PublicBookIDs(r.Context(), localBooksDir)
+		if !ok || len(publicBookIDs) == 0 {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
+			return
+		}
+		// Verified public-only index fast path: skips sending thousands of book_ids_filter terms
+		// ONLY when the signed index attestation matches manifest_version, catalog.db, meta.json,
+		// and every immutable segment file SHA-256 (verified once per generation, never per query).
+		// Fails closed to pre-ranking book_ids_filter on any failure or rights change.
+		queryBookFilter := publicBookIDs
+		fastPathVerified := false
+		if catResp, cStatus, cErr := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir); cErr == nil && cStatus == http.StatusOK {
+			if globalIndexAttestation.IsVerifiedFastPath(localBooksDir, cfg.TantivyIndexDir, uint64(catResp.ManifestVersion), len(publicBookIDs)) {
+				queryBookFilter = []string{}
+				fastPathVerified = true
+			}
+		}
+		// Fail closed if fallback filter cannot safely fit inside the 1 MiB search request limit.
+		if !fastPathVerified {
+			if filterBytes, mErr := json.Marshal(queryBookFilter); mErr != nil || len(filterBytes) > 512*1024 {
+				http.Error(w, "search authorization filter unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		totalHits, hits, err := runTantivySearchWithFilter(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit, queryBookFilter)
 		if err != nil {
 			log.Printf("Tantivy search failed: %v", err)
 			http.Error(w, "search index unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		// Defense-in-depth edition-level rights check after query-level book_id filtering.
+		publicHits := make([]searchResponseHit, 0, len(hits))
+		for _, h := range hits {
+			if globalCatalogCache.IsPublicBook(r.Context(), localBooksDir, h.BookID, h.EditionID) {
+				publicHits = append(publicHits, h)
+			}
+		}
+		if len(publicHits) != len(hits) {
+			totalHits = len(publicHits)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: totalHits, Hits: hits})
+		_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: totalHits, Hits: publicHits})
 	})
 
 	mux.HandleFunc("GET /api/v1/dictionary", func(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +384,12 @@ func main() {
 	})
 
 	mux.HandleFunc("GET /books/{key...}", func(w http.ResponseWriter, r *http.Request) {
-		storage.ServeArtifactWithRange(w, r, store, r.PathValue("key"))
+		key, ok := globalCatalogCache.IsPublicArtifactKey(r.Context(), localBooksDir, r.PathValue("key"))
+		if !ok {
+			http.Error(w, "book artifact not found", http.StatusNotFound)
+			return
+		}
+		storage.ServeArtifactWithRange(w, r, store, key)
 	})
 
 	srv := &http.Server{
@@ -462,6 +550,7 @@ type catalogBookMetadata struct {
 
 type catalogBooksResponse struct {
 	ManifestVersion int                   `json:"manifest_version"`
+	Total           int                   `json:"total"`
 	Books           []catalogBookMetadata `json:"books"`
 }
 
@@ -546,14 +635,16 @@ LEFT JOIN evidence_artifacts ea
 
 func catalogBooksHandler(localBooksDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		resp, status, err := buildCatalogBooksResponse(r.Context(), localBooksDir)
+		resp, status, err := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir)
 		if err != nil {
 			log.Printf("catalog books metadata failed: %v", err)
 			http.Error(w, "catalog metadata unavailable", status)
 			return
 		}
+		opts := parseCatalogFilterOptions(r)
+		out, _ := filterAndPaginateCatalog(resp, opts)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(out)
 	}
 }
 
@@ -842,7 +933,20 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 			}
 		}
 
-		dbPath, status := resolveBookDatabase(booksRoot, entry.BookID, entry.EditionID)
+		// Look up uncompressed per-book DB directly without re-parsing catalog-v1.json 3,838 times.
+		dbPath := ""
+		status := http.StatusNotFound
+		if entry.Version >= 1 {
+			edPath := filepath.Join(booksRoot, "books", entry.BookID, entry.EditionID, "v"+strconv.Itoa(entry.Version), "book.db")
+			if _, err := os.Stat(edPath); err == nil {
+				dbPath, status = edPath, 0
+			} else {
+				legPath := filepath.Join(booksRoot, "books", entry.BookID, "v"+strconv.Itoa(entry.Version), "book.db")
+				if _, err := os.Stat(legPath); err == nil {
+					dbPath, status = legPath, 0
+				}
+			}
+		}
 		if status == 0 {
 			metaJSON, err := querySQLiteJSON(
 				ctx,
@@ -1012,20 +1116,31 @@ func resolvePdfObjectKey(booksRoot, bookID, editionID string) any {
 	return nil
 }
 
-// resolveBookDatabase resolves a path only from a manifest entry and validates
-// both route identifiers before joining them to the local artifact root.
+// resolveBookDatabase preserves the legacy helper signature for callers/tests.
 func resolveBookDatabase(booksRoot, bookID, editionID string) (string, int) {
+	path, release, status := resolveBookDatabasePinned(booksRoot, bookID, editionID)
+	if release != nil {
+		release()
+	}
+	return path, status
+}
+
+// resolveBookDatabasePinned resolves a path only from a manifest entry, validates
+// both route identifiers, and returns a release function pinning cached .db files
+// against LRU eviction while the caller is reading them.
+func resolveBookDatabasePinned(booksRoot, bookID, editionID string) (string, func(), int) {
+	noop := func() {}
 	if !validBookID.MatchString(bookID) || !validEditionID.MatchString(editionID) {
-		return "", http.StatusBadRequest
+		return "", noop, http.StatusBadRequest
 	}
 	manifestPath := filepath.Join(booksRoot, "manifests", "catalog-v1.json")
 	manifestBytes, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return "", http.StatusServiceUnavailable
+		return "", noop, http.StatusServiceUnavailable
 	}
 	var manifest localCatalogManifest
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
-		return "", http.StatusServiceUnavailable
+		return "", noop, http.StatusServiceUnavailable
 	}
 	for _, entry := range manifest.Books {
 		if entry.BookID != bookID || entry.EditionID != editionID || entry.Version < 1 {
@@ -1033,16 +1148,31 @@ func resolveBookDatabase(booksRoot, bookID, editionID string) (string, int) {
 		}
 		editionScopedPath := filepath.Join(booksRoot, "books", bookID, editionID, "v"+strconv.Itoa(entry.Version), "book.db")
 		if _, err := os.Stat(editionScopedPath); err == nil {
-			return editionScopedPath, 0
+			return editionScopedPath, noop, 0
+		}
+		// Fallback for compressed edition-scoped book.db.zst (decompress-on-read with integrity check, pinning & LRU cache).
+		editionScopedZst := filepath.Join(booksRoot, "books", bookID, editionID, "v"+strconv.Itoa(entry.Version), "book.db.zst")
+		if _, err := os.Stat(editionScopedZst); err == nil {
+			meta, mErr := parseDBArtifactMeta(entry.DbArtifact)
+			if mErr != nil {
+				log.Printf("book %s/%s db_artifact parse failed: %v", bookID, editionID, mErr)
+				return "", noop, http.StatusServiceUnavailable
+			}
+			cachedPath, release, cErr := getBookDBCache().Acquire(editionScopedZst, bookID, editionID, entry.Version, meta)
+			if cErr != nil {
+				log.Printf("book %s/%s db.zst decompress failed: %v", bookID, editionID, cErr)
+				return "", noop, http.StatusServiceUnavailable
+			}
+			return cachedPath, release, 0
 		}
 		// Fallback for legacy pre-edition-scoped synthetic fixtures.
 		legacyPath := filepath.Join(booksRoot, "books", bookID, "v"+strconv.Itoa(entry.Version), "book.db")
 		if _, err := os.Stat(legacyPath); err == nil {
-			return legacyPath, 0
+			return legacyPath, noop, 0
 		}
-		return "", http.StatusNotFound
+		return "", noop, http.StatusNotFound
 	}
-	return "", http.StatusNotFound
+	return "", noop, http.StatusNotFound
 }
 
 func decodeJSONArrayJSONField(raw json.RawMessage, field string) (json.RawMessage, error) {
@@ -1154,10 +1284,17 @@ type searchResponseHit struct {
 }
 
 func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string, printVerifiedOnly bool, limit int) (int, []searchResponseHit, error) {
+	return runTantivySearchWithFilter(ctx, binary, indexDir, query, mode, printVerifiedOnly, limit, []string{})
+}
+
+func runTantivySearchWithFilter(ctx context.Context, binary, indexDir, query, mode string, printVerifiedOnly bool, limit int, bookIDsFilter []string) (int, []searchResponseHit, error) {
+	if bookIDsFilter == nil {
+		bookIDsFilter = []string{}
+	}
 	request := searchRequest{
 		Query:             query,
 		Mode:              mode,
-		BookIDsFilter:     []string{},
+		BookIDsFilter:     bookIDsFilter,
 		PrintVerifiedOnly: printVerifiedOnly,
 		Limit:             limit,
 	}
@@ -1165,14 +1302,8 @@ func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string,
 	if err != nil {
 		return 0, nil, err
 	}
-	cmd := exec.CommandContext(ctx, binary, "--index-dir", indexDir)
-	cmd.Stdin = strings.NewReader(string(payload))
-	output, err := cmd.Output()
+	searchOutput, err := getSearchWorkerPool(binary, indexDir).Search(ctx, payload)
 	if err != nil {
-		return 0, nil, err
-	}
-	var searchOutput tantivySearchOutput
-	if err := json.Unmarshal(output, &searchOutput); err != nil {
 		return 0, nil, err
 	}
 	hits := make([]searchResponseHit, 0, len(searchOutput.Hits))
@@ -1255,14 +1386,12 @@ func runTantivyDictionaryLookup(ctx context.Context, searchBinary, dictIndexDir,
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, searchBinary, "--dictionary", "--index-dir", dictIndexDir)
-	cmd.Stdin = bytes.NewReader(reqBody)
-	output, err := cmd.Output()
+	raw, err := getDictionaryWorkerPool(searchBinary, dictIndexDir).QueryRaw(ctx, reqBody)
 	if err != nil {
 		return nil, err
 	}
 	var hits []dictionaryResponseHit
-	if err := json.Unmarshal(output, &hits); err != nil {
+	if err := json.Unmarshal(raw, &hits); err != nil {
 		return nil, err
 	}
 	if hits == nil {
