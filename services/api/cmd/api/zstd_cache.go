@@ -27,6 +27,7 @@ type dbArtifactMeta struct {
 type flightCall struct {
 	wg   sync.WaitGroup
 	path string
+	key  string
 	err  error
 }
 
@@ -34,6 +35,8 @@ type cachedDBEntry struct {
 	key      string
 	path     string
 	size     int64
+	refCount int
+	evicted  bool
 	lastUsed time.Time
 }
 
@@ -42,7 +45,7 @@ type cachedDBEntry struct {
 //   - singleflight deduplication per key
 //   - SHA-256 integrity verification on both compressed and raw bytes
 //   - atomic temp-file + rename writes
-//   - bounded LRU eviction by total bytes and entry count
+//   - bounded LRU eviction that NEVER removes files with active readers (refCount > 0)
 type BookDBCache struct {
 	dir        string
 	maxBytes   int64
@@ -101,28 +104,64 @@ func (c *BookDBCache) cacheKey(bookID, editionID string, version int, shaZst str
 	return fmt.Sprintf("%s__%s__v%d__%s", bookID, editionID, version, shaZst)
 }
 
-func (c *BookDBCache) GetOrDecompress(zstPath, bookID, editionID string, version int, meta dbArtifactMeta) (string, error) {
+func (c *BookDBCache) makeRelease(key string) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			if ent, ok := c.entries[key]; ok && ent.refCount > 0 {
+				ent.refCount--
+				if ent.refCount == 0 && ent.evicted {
+					_ = os.Remove(ent.path)
+					c.totalSize -= ent.size
+					delete(c.entries, key)
+				} else {
+					c.evictLocked()
+				}
+			}
+			c.mu.Unlock()
+		})
+	}
+}
+
+// Acquire returns the verified decompressed DB path and a release function that
+// pins the file against eviction while the caller is reading it.
+func (c *BookDBCache) Acquire(zstPath, bookID, editionID string, version int, meta dbArtifactMeta) (string, func(), error) {
 	key := c.cacheKey(bookID, editionID, version, meta.Sha256Zst)
 
 	// Fast path: cache hit
 	c.mu.Lock()
-	if ent, ok := c.entries[key]; ok {
+	if ent, ok := c.entries[key]; ok && !ent.evicted {
 		if st, err := os.Stat(ent.path); err == nil && st.Size() == ent.size {
 			ent.lastUsed = time.Now()
+			ent.refCount++
 			path := ent.path
 			c.mu.Unlock()
-			return path, nil
+			return path, c.makeRelease(key), nil
 		}
-		c.totalSize -= ent.size
-		delete(c.entries, key)
+		if ent.refCount == 0 {
+			c.totalSize -= ent.size
+			delete(c.entries, key)
+		}
 	}
 	// Singleflight deduplication
 	if call, ok := c.inflight[key]; ok {
 		c.mu.Unlock()
 		call.wg.Wait()
-		return call.path, call.err
+		if call.err != nil {
+			return "", func() {}, call.err
+		}
+		c.mu.Lock()
+		if ent, ok := c.entries[call.key]; ok {
+			ent.refCount++
+			ent.lastUsed = time.Now()
+			c.mu.Unlock()
+			return call.path, c.makeRelease(call.key), nil
+		}
+		c.mu.Unlock()
+		return call.path, func() {}, nil
 	}
-	call := &flightCall{}
+	call := &flightCall{key: key}
 	call.wg.Add(1)
 	c.inflight[key] = call
 	c.mu.Unlock()
@@ -131,21 +170,35 @@ func (c *BookDBCache) GetOrDecompress(zstPath, bookID, editionID string, version
 
 	c.mu.Lock()
 	delete(c.inflight, key)
+	var release func() = func() {}
 	if err == nil {
-		c.entries[key] = &cachedDBEntry{
+		ent := &cachedDBEntry{
 			key:      key,
 			path:     path,
 			size:     size,
+			refCount: 1,
 			lastUsed: time.Now(),
 		}
+		c.entries[key] = ent
 		c.totalSize += size
+		release = c.makeRelease(key)
 		c.evictLocked()
 	}
 	call.path = path
 	call.err = err
 	call.wg.Done()
 	c.mu.Unlock()
-	return path, err
+	return path, release, err
+}
+
+// GetOrDecompress preserves the non-pinned helper signature for tests/callers.
+func (c *BookDBCache) GetOrDecompress(zstPath, bookID, editionID string, version int, meta dbArtifactMeta) (string, error) {
+	path, release, err := c.Acquire(zstPath, bookID, editionID, version, meta)
+	if err != nil {
+		return "", err
+	}
+	release()
+	return path, nil
 }
 
 func runZstdDecompress(zstPath, tmpOutPath string) error {
@@ -249,6 +302,11 @@ func (c *BookDBCache) evictLocked() {
 	for _, e := range items {
 		if c.totalSize <= c.maxBytes && len(c.entries) <= c.maxEntries {
 			break
+		}
+		// Never remove a DB file currently pinned by an active reader.
+		if e.refCount > 0 {
+			e.evicted = true
+			continue
 		}
 		_ = os.Remove(e.path)
 		c.totalSize -= e.size

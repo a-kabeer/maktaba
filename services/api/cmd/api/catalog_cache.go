@@ -21,8 +21,9 @@ type catalogCacheKey struct {
 }
 
 type catalogCacheEntry struct {
-	key      catalogCacheKey
-	response catalogBooksResponse
+	key       catalogCacheKey
+	response  catalogBooksResponse
+	publicSet map[catalogBookKey]struct{}
 }
 
 type CatalogMemoryCache struct {
@@ -36,6 +37,26 @@ func (c *CatalogMemoryCache) Invalidate() {
 	c.mu.Lock()
 	c.entry = nil
 	c.mu.Unlock()
+}
+
+func (c *CatalogMemoryCache) IsPublicBook(ctx context.Context, booksRoot, bookID, editionID string) bool {
+	resp, status, err := c.GetOrLoad(ctx, booksRoot)
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	c.mu.RLock()
+	ent := c.entry
+	c.mu.RUnlock()
+	if ent != nil && ent.publicSet != nil {
+		_, ok := ent.publicSet[catalogBookKey{BookID: bookID, EditionID: editionID}]
+		return ok
+	}
+	for _, b := range resp.Books {
+		if b.BookID == bookID && b.EditionID == editionID && rightsStatusIsPublic(b.RightsStatus) {
+			return true
+		}
+	}
+	return false
 }
 
 func statSig(path string) (int64, time.Time) {
@@ -80,8 +101,15 @@ func (c *CatalogMemoryCache) GetOrLoad(ctx context.Context, booksRoot string) (c
 		return resp.Books[i].Version < resp.Books[j].Version
 	})
 
+	publicSet := make(map[catalogBookKey]struct{}, len(resp.Books))
+	for _, b := range resp.Books {
+		if rightsStatusIsPublic(b.RightsStatus) {
+			publicSet[catalogBookKey{BookID: b.BookID, EditionID: b.EditionID}] = struct{}{}
+		}
+	}
+
 	c.mu.Lock()
-	c.entry = &catalogCacheEntry{key: key, response: resp}
+	c.entry = &catalogCacheEntry{key: key, response: resp, publicSet: publicSet}
 	c.mu.Unlock()
 	return resp, http.StatusOK, nil
 }

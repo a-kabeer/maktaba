@@ -12,26 +12,30 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
-type persistentSearchResponse struct {
-	Ok     bool                 `json:"ok"`
-	Result tantivySearchOutput  `json:"result"`
-	Error  string               `json:"error"`
+var ErrSearchQueueFull = errors.New("search queue full")
+
+type persistentEnvelope struct {
+	Ok     bool            `json:"ok"`
+	Result json.RawMessage `json:"result"`
+	Error  string          `json:"error"`
 }
 
 type searchWorker struct {
-	binary   string
-	indexDir string
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stdout   *bufio.Reader
-	mu       sync.Mutex
-	closed   bool
+	binary         string
+	indexDir       string
+	dictionaryMode bool
+	cmd            *exec.Cmd
+	stdin          io.WriteCloser
+	stdout         *bufio.Reader
+	mu             sync.Mutex
+	closed         bool
 }
 
-func newSearchWorker(binary, indexDir string) *searchWorker {
-	return &searchWorker{binary: binary, indexDir: indexDir}
+func newSearchWorker(binary, indexDir string, dictionaryMode bool) *searchWorker {
+	return &searchWorker{binary: binary, indexDir: indexDir, dictionaryMode: dictionaryMode}
 }
 
 func (w *searchWorker) ensureStartedLocked() error {
@@ -41,7 +45,12 @@ func (w *searchWorker) ensureStartedLocked() error {
 	if w.cmd != nil && w.cmd.Process != nil && w.cmd.ProcessState == nil {
 		return nil
 	}
-	cmd := exec.Command(w.binary, "--index-dir", w.indexDir, "--serve")
+	args := []string{"--index-dir", w.indexDir}
+	if w.dictionaryMode {
+		args = append(args, "--dictionary")
+	}
+	args = append(args, "--serve")
+	cmd := exec.Command(w.binary, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -76,15 +85,15 @@ func (w *searchWorker) killLocked() {
 	w.stdout = nil
 }
 
-func (w *searchWorker) query(ctx context.Context, payload []byte) (tantivySearchOutput, error) {
+func (w *searchWorker) queryRaw(ctx context.Context, payload []byte) (json.RawMessage, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
-		return tantivySearchOutput{}, err
+		return nil, err
 	}
 	if err := w.ensureStartedLocked(); err != nil {
-		return tantivySearchOutput{}, err
+		return nil, err
 	}
 
 	line := make([]byte, len(payload)+1)
@@ -93,7 +102,7 @@ func (w *searchWorker) query(ctx context.Context, payload []byte) (tantivySearch
 
 	if _, err := w.stdin.Write(line); err != nil {
 		w.killLocked()
-		return tantivySearchOutput{}, fmt.Errorf("search worker write failed: %w", err)
+		return nil, fmt.Errorf("search worker write failed: %w", err)
 	}
 
 	type readResult struct {
@@ -109,18 +118,18 @@ func (w *searchWorker) query(ctx context.Context, payload []byte) (tantivySearch
 	select {
 	case <-ctx.Done():
 		w.killLocked()
-		return tantivySearchOutput{}, ctx.Err()
+		return nil, ctx.Err()
 	case res := <-ch:
 		if res.err != nil {
 			w.killLocked()
-			return tantivySearchOutput{}, fmt.Errorf("search worker read failed: %w", res.err)
+			return nil, fmt.Errorf("search worker read failed: %w", res.err)
 		}
-		var env persistentSearchResponse
+		var env persistentEnvelope
 		if err := json.Unmarshal(res.data, &env); err != nil {
-			return tantivySearchOutput{}, fmt.Errorf("search worker invalid JSON: %w", err)
+			return nil, fmt.Errorf("search worker invalid JSON: %w", err)
 		}
 		if !env.Ok {
-			return tantivySearchOutput{}, errors.New(env.Error)
+			return nil, errors.New(env.Error)
 		}
 		return env.Result, nil
 	}
@@ -134,37 +143,73 @@ func (w *searchWorker) close() {
 }
 
 // SearchWorkerPool manages a bounded pool of persistent `maktaba-search --serve`
-// processes so the Go API never spawns a Rust subprocess per request.
+// processes with bounded queue backpressure, crash auto-restart, and timeouts.
 type SearchWorkerPool struct {
-	workers chan *searchWorker
-	all     []*searchWorker
+	workers      chan *searchWorker
+	all          []*searchWorker
+	queueSlots   chan struct{}
+	queueTimeout time.Duration
 }
 
-func NewSearchWorkerPool(binary, indexDir string, size int) *SearchWorkerPool {
+func NewSearchWorkerPool(binary, indexDir string, size int, dictionaryMode bool) *SearchWorkerPool {
 	if size < 1 {
 		size = 1
 	}
 	if size > 16 {
 		size = 16
 	}
+	maxQueue := size * 32
+	if maxQueue < 16 {
+		maxQueue = 16
+	}
 	ch := make(chan *searchWorker, size)
 	all := make([]*searchWorker, 0, size)
 	for i := 0; i < size; i++ {
-		w := newSearchWorker(binary, indexDir)
+		w := newSearchWorker(binary, indexDir, dictionaryMode)
 		all = append(all, w)
 		ch <- w
 	}
-	return &SearchWorkerPool{workers: ch, all: all}
+	return &SearchWorkerPool{
+		workers:      ch,
+		all:          all,
+		queueSlots:   make(chan struct{}, maxQueue),
+		queueTimeout: 5 * time.Second,
+	}
+}
+
+func (p *SearchWorkerPool) QueryRaw(ctx context.Context, payload []byte) (json.RawMessage, error) {
+	// Bounded queue admission check (fail fast with backpressure instead of unbounded goroutines).
+	select {
+	case p.queueSlots <- struct{}{}:
+		defer func() { <-p.queueSlots }()
+	default:
+		return nil, ErrSearchQueueFull
+	}
+
+	waitTimer := time.NewTimer(p.queueTimeout)
+	defer waitTimer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-waitTimer.C:
+		return nil, ErrSearchQueueFull
+	case w := <-p.workers:
+		defer func() { p.workers <- w }()
+		return w.queryRaw(ctx, payload)
+	}
 }
 
 func (p *SearchWorkerPool) Search(ctx context.Context, payload []byte) (tantivySearchOutput, error) {
-	select {
-	case <-ctx.Done():
-		return tantivySearchOutput{}, ctx.Err()
-	case w := <-p.workers:
-		defer func() { p.workers <- w }()
-		return w.query(ctx, payload)
+	raw, err := p.QueryRaw(ctx, payload)
+	if err != nil {
+		return tantivySearchOutput{}, err
 	}
+	var out tantivySearchOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return tantivySearchOutput{}, err
+	}
+	return out, nil
 }
 
 func (p *SearchWorkerPool) Close() {
@@ -188,13 +233,25 @@ func configuredSearchPoolSize() int {
 }
 
 func getSearchWorkerPool(binary, indexDir string) *SearchWorkerPool {
-	key := binary + "\x00" + indexDir
+	return getWorkerPool(binary, indexDir, false)
+}
+
+func getDictionaryWorkerPool(binary, indexDir string) *SearchWorkerPool {
+	return getWorkerPool(binary, indexDir, true)
+}
+
+func getWorkerPool(binary, indexDir string, dictionaryMode bool) *SearchWorkerPool {
+	mode := "passages"
+	if dictionaryMode {
+		mode = "dict"
+	}
+	key := binary + "\x00" + mode + "\x00" + indexDir
 	globalSearchPoolMu.Lock()
 	defer globalSearchPoolMu.Unlock()
 	if pool, ok := globalSearchPools[key]; ok {
 		return pool
 	}
-	pool := NewSearchWorkerPool(binary, indexDir, configuredSearchPoolSize())
+	pool := NewSearchWorkerPool(binary, indexDir, configuredSearchPoolSize(), dictionaryMode)
 	globalSearchPools[key] = pool
 	return pool
 }
