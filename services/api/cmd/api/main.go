@@ -76,12 +76,18 @@ func main() {
 			http.Error(w, "catalog not ready", http.StatusServiceUnavailable)
 			return
 		}
+		metaPath := filepath.Join(cfg.TantivyIndexDir, "meta.json")
+		if _, err := os.Stat(metaPath); err != nil {
+			http.Error(w, "search index not ready", http.StatusServiceUnavailable)
+			return
+		}
 		attOK, attReason := globalIndexAttestation.Status()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":           "ready",
 			"manifest_version": resp.ManifestVersion,
 			"public_books":     len(resp.Books),
+			"search_index":     "available",
 			"index_fast_path":  attOK,
 			"index_status":     attReason,
 		})
@@ -325,9 +331,18 @@ func main() {
 		// and every immutable segment file SHA-256 (verified once per generation, never per query).
 		// Fails closed to pre-ranking book_ids_filter on any failure or rights change.
 		queryBookFilter := publicBookIDs
+		fastPathVerified := false
 		if catResp, cStatus, cErr := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir); cErr == nil && cStatus == http.StatusOK {
 			if globalIndexAttestation.IsVerifiedFastPath(localBooksDir, cfg.TantivyIndexDir, uint64(catResp.ManifestVersion), len(publicBookIDs)) {
 				queryBookFilter = []string{}
+				fastPathVerified = true
+			}
+		}
+		// Fail closed if fallback filter cannot safely fit inside the 1 MiB search request limit.
+		if !fastPathVerified {
+			if filterBytes, mErr := json.Marshal(queryBookFilter); mErr != nil || len(filterBytes) > 512*1024 {
+				http.Error(w, "search authorization filter unavailable", http.StatusServiceUnavailable)
+				return
 			}
 		}
 		totalHits, hits, err := runTantivySearchWithFilter(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit, queryBookFilter)

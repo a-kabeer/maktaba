@@ -1,4 +1,5 @@
 mod catalog;
+mod attest;
 mod ingest;
 mod manifest;
 mod packer;
@@ -106,6 +107,18 @@ enum Commands {
         category_name_en: Option<String>,
         #[arg(long)]
         category_parent_id: Option<String>,
+    },
+    /// Audit every indexed document against catalog.db and atomically emit a signed
+    /// segment-hashed index-attestation.json + index-attestation.sig for the fast path.
+    AttestIndex {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        index_dir: Option<PathBuf>,
+        #[arg(long)]
+        signing_key_file: PathBuf,
+        #[arg(long)]
+        key_id: String,
     },
     /// Decompress a Zstd file to an output path (used by local tooling/API when system zstd CLI is absent).
     Decompress {
@@ -244,6 +257,18 @@ fn main() {
                     println!("  catalog_zst:     {}", summary.catalog_zst_path.display());
                     println!("  catalog_db_sha:  {}", summary.catalog_db_sha256);
                     println!("  catalog_zst_sha: {}", summary.catalog_zst_sha256);
+                    if let (Some(sk), Some(kid)) = (signing_key_file.as_deref(), key_id.as_deref()) {
+                        match attest::attest_public_index(&output, None, sk, kid) {
+                            Ok(att) => println!(
+                                "  attestation:     OK (v{}, {} books, {} docs, {} segments)",
+                                att.manifest_version, att.book_count, att.doc_count, att.segment_count
+                            ),
+                            Err(e) => {
+                                eprintln!("Index attestation failed: {e}");
+                                std::process::exit(1);
+                            }
+                        }
+                    }
                 }
                 Err(e) => {
                     eprintln!("Finalize catalog failed: {e}");
@@ -316,6 +341,29 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("Keygen failed: {e}");
+                std::process::exit(1);
+            }
+        },
+        Commands::AttestIndex {
+            output,
+            index_dir,
+            signing_key_file,
+            key_id,
+        } => match attest::attest_public_index(&output, index_dir.as_deref(), &signing_key_file, &key_id) {
+            Ok(summary) => {
+                println!(
+                    "OK: attested public-only index (manifest_v{}, books={}, docs={}, segments={}, opstamp={})",
+                    summary.manifest_version,
+                    summary.book_count,
+                    summary.doc_count,
+                    summary.segment_count,
+                    summary.opstamp
+                );
+                println!("  attestation: {}", summary.attestation_path.display());
+                println!("  signature:   {}", summary.signature_path.display());
+            }
+            Err(e) => {
+                eprintln!("Attest index failed: {e}");
                 std::process::exit(1);
             }
         },

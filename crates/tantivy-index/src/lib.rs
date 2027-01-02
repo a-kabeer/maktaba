@@ -493,6 +493,50 @@ impl PassageSearchIndex {
         }
         Ok(SearchResults { total_hits, total_counted: req.include_total, offset: req.offset, has_more, hits })
     }
+
+    /// Scans every live document in the index using stored/fast fields and returns
+    /// `(live_doc_count, opstamp, unique (book_id, edition_id) pairs)`.
+    /// Used by `maktaba-ingest attest-index` to fail closed if any non-public edition exists.
+    pub fn audit_indexed_editions(&self) -> Result<(usize, u64, HashSet<(String, String)>), SearchError> {
+        let searcher = self.reader.searcher();
+        let meta = self.index.load_metas()?;
+        let opstamp = meta.opstamp;
+        let mut live_docs: usize = 0;
+        let mut editions: HashSet<(String, String)> = HashSet::new();
+
+        for segment_reader in searcher.segment_readers() {
+            let book_col = segment_reader.fast_fields().str("book_id")?;
+            let edition_col = segment_reader.fast_fields().str("edition_id")?;
+            let (Some(book_col), Some(edition_col)) = (book_col, edition_col) else {
+                return Err(SearchError::IndexSchema("missing fast field book_id/edition_id".into()));
+            };
+            let mut book_buf = String::new();
+            let mut ed_buf = String::new();
+            let max_doc = segment_reader.max_doc();
+            for doc_id in 0..max_doc {
+                if segment_reader.is_deleted(doc_id) {
+                    continue;
+                }
+                live_docs += 1;
+                if let Some(ord) = book_col.term_ords(doc_id).next() {
+                    if let Some(ed_ord) = edition_col.term_ords(doc_id).next() {
+                        book_buf.clear();
+                        ed_buf.clear();
+                        book_col
+                            .ord_to_str(ord, &mut book_buf)
+                            .map_err(|e| SearchError::IndexSchema(e.to_string()))?;
+                        edition_col
+                            .ord_to_str(ed_ord, &mut ed_buf)
+                            .map_err(|e| SearchError::IndexSchema(e.to_string()))?;
+                        if !editions.contains(&(book_buf.clone(), ed_buf.clone())) {
+                            editions.insert((book_buf.clone(), ed_buf.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok((live_docs, opstamp, editions))
+    }
 }
 
 #[cfg(test)]
