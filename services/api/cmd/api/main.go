@@ -462,6 +462,7 @@ type catalogBookMetadata struct {
 
 type catalogBooksResponse struct {
 	ManifestVersion int                   `json:"manifest_version"`
+	Total           int                   `json:"total"`
 	Books           []catalogBookMetadata `json:"books"`
 }
 
@@ -546,14 +547,16 @@ LEFT JOIN evidence_artifacts ea
 
 func catalogBooksHandler(localBooksDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		resp, status, err := buildCatalogBooksResponse(r.Context(), localBooksDir)
+		resp, status, err := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir)
 		if err != nil {
 			log.Printf("catalog books metadata failed: %v", err)
 			http.Error(w, "catalog metadata unavailable", status)
 			return
 		}
+		opts := parseCatalogFilterOptions(r)
+		out, _ := filterAndPaginateCatalog(resp, opts)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(out)
 	}
 }
 
@@ -842,7 +845,20 @@ func buildCatalogBooksResponse(ctx context.Context, booksRoot string) (catalogBo
 			}
 		}
 
-		dbPath, status := resolveBookDatabase(booksRoot, entry.BookID, entry.EditionID)
+		// Look up uncompressed per-book DB directly without re-parsing catalog-v1.json 3,838 times.
+		dbPath := ""
+		status := http.StatusNotFound
+		if entry.Version >= 1 {
+			edPath := filepath.Join(booksRoot, "books", entry.BookID, entry.EditionID, "v"+strconv.Itoa(entry.Version), "book.db")
+			if _, err := os.Stat(edPath); err == nil {
+				dbPath, status = edPath, 0
+			} else {
+				legPath := filepath.Join(booksRoot, "books", entry.BookID, "v"+strconv.Itoa(entry.Version), "book.db")
+				if _, err := os.Stat(legPath); err == nil {
+					dbPath, status = legPath, 0
+				}
+			}
+		}
 		if status == 0 {
 			metaJSON, err := querySQLiteJSON(
 				ctx,
@@ -1035,6 +1051,21 @@ func resolveBookDatabase(booksRoot, bookID, editionID string) (string, int) {
 		if _, err := os.Stat(editionScopedPath); err == nil {
 			return editionScopedPath, 0
 		}
+		// Fallback for compressed edition-scoped book.db.zst (decompress-on-read with integrity check & LRU cache).
+		editionScopedZst := filepath.Join(booksRoot, "books", bookID, editionID, "v"+strconv.Itoa(entry.Version), "book.db.zst")
+		if _, err := os.Stat(editionScopedZst); err == nil {
+			meta, mErr := parseDBArtifactMeta(entry.DbArtifact)
+			if mErr != nil {
+				log.Printf("book %s/%s db_artifact parse failed: %v", bookID, editionID, mErr)
+				return "", http.StatusServiceUnavailable
+			}
+			cachedPath, cErr := getBookDBCache().GetOrDecompress(editionScopedZst, bookID, editionID, entry.Version, meta)
+			if cErr != nil {
+				log.Printf("book %s/%s db.zst decompress failed: %v", bookID, editionID, cErr)
+				return "", http.StatusServiceUnavailable
+			}
+			return cachedPath, 0
+		}
 		// Fallback for legacy pre-edition-scoped synthetic fixtures.
 		legacyPath := filepath.Join(booksRoot, "books", bookID, "v"+strconv.Itoa(entry.Version), "book.db")
 		if _, err := os.Stat(legacyPath); err == nil {
@@ -1165,14 +1196,8 @@ func runTantivySearch(ctx context.Context, binary, indexDir, query, mode string,
 	if err != nil {
 		return 0, nil, err
 	}
-	cmd := exec.CommandContext(ctx, binary, "--index-dir", indexDir)
-	cmd.Stdin = strings.NewReader(string(payload))
-	output, err := cmd.Output()
+	searchOutput, err := getSearchWorkerPool(binary, indexDir).Search(ctx, payload)
 	if err != nil {
-		return 0, nil, err
-	}
-	var searchOutput tantivySearchOutput
-	if err := json.Unmarshal(output, &searchOutput); err != nil {
 		return 0, nil, err
 	}
 	hits := make([]searchResponseHit, 0, len(searchOutput.Hits))

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import hashlib
 import sqlite3
 import json
@@ -124,7 +125,7 @@ def is_already_ingested(
     if not catalog.is_file() or not (output_dir / "tantivy_index" / "passages" / "meta.json").is_file():
         return False
     try:
-        with sqlite3.connect(catalog.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        with contextlib.closing(sqlite3.connect(catalog.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             row = db.execute("SELECT version, db_zst_sha256 FROM books WHERE book_id=? AND edition_id=?", (book_id, edition_id)).fetchone()
         if row != (version, artifact.get("sha256_zst")):
             return False

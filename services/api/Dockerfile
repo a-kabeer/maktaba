@@ -19,7 +19,7 @@ RUN cargo build --release -p tantivy-index --bin maktaba-search \
 
 FROM alpine:3.25
 
-RUN apk add --no-cache ca-certificates sqlite \
+RUN apk add --no-cache ca-certificates sqlite zstd \
     && addgroup -S -g 65532 app \
     && adduser -S -D -H -u 65532 -G app app \
     && mkdir -p /srv/maktaba/data /srv/maktaba/index \

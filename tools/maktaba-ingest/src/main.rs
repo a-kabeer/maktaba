@@ -107,6 +107,13 @@ enum Commands {
         #[arg(long)]
         category_parent_id: Option<String>,
     },
+    /// Decompress a Zstd file to an output path (used by local tooling/API when system zstd CLI is absent).
+    Decompress {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Verify a signed catalog manifest against a trust-bundle public key before promotion (O-06).
     VerifyManifest {
         #[arg(long)]
@@ -312,6 +319,18 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Commands::Decompress { input, output } => {
+            let res = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let mut src = std::fs::File::open(&input)?;
+                let mut dst = std::fs::File::create(&output)?;
+                zstd::stream::copy_decode(&mut src, &mut dst)?;
+                Ok(())
+            })();
+            if let Err(e) = res {
+                eprintln!("Decompress failed: {e}");
+                std::process::exit(1);
+            }
+        }
         Commands::VerifyManifest {
             manifest,
             signature,
