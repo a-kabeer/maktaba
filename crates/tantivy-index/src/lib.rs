@@ -269,7 +269,12 @@ impl PassageSearchIndex {
             .map_err(|_| SearchError::IndexSchema("missing text_broad".into()))?;
         let reader = index
             .reader_builder()
-            .reload_policy(ReloadPolicy::OnCommitWithDelay)
+            .reload_policy(if create {
+                ReloadPolicy::OnCommitWithDelay
+            } else {
+                // Manual reload avoids acquiring a write lockfile on read-only (:ro) mounts.
+                ReloadPolicy::Manual
+            })
             .try_into()?;
 
         Ok(Self {

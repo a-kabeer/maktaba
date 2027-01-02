@@ -60,6 +60,33 @@ func main() {
 
 	mux.Handle("GET /health", healthHandler(pool))
 
+	// Prewarm catalog cache and verify index attestation on startup (never on each search).
+	if prewarmed, pStatus, pErr := globalCatalogCache.GetOrLoad(ctx, localBooksDir); pErr == nil && pStatus == http.StatusOK {
+		pubIDs, _ := globalCatalogCache.PublicBookIDs(ctx, localBooksDir)
+		ok := globalIndexAttestation.IsVerifiedFastPath(localBooksDir, cfg.TantivyIndexDir, uint64(prewarmed.ManifestVersion), len(pubIDs))
+		_, reason := globalIndexAttestation.Status()
+		log.Printf("catalog prewarmed: manifest_v=%d public_books=%d index_fast_path=%v (%s)", prewarmed.ManifestVersion, len(pubIDs), ok, reason)
+	} else {
+		log.Printf("catalog prewarm skipped (status=%d err=%v)", pStatus, pErr)
+	}
+
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		resp, status, err := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir)
+		if err != nil || status != http.StatusOK {
+			http.Error(w, "catalog not ready", http.StatusServiceUnavailable)
+			return
+		}
+		attOK, attReason := globalIndexAttestation.Status()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":           "ready",
+			"manifest_version": resp.ManifestVersion,
+			"public_books":     len(resp.Books),
+			"index_fast_path":  attOK,
+			"index_status":     attReason,
+		})
+	})
+
 	authSyncHandler := NewAuthSyncHandler(cfg)
 	authSyncHandler.RegisterRoutes(mux)
 
@@ -293,7 +320,17 @@ func main() {
 			_ = json.NewEncoder(w).Encode(searchResponse{Mode: mode, TotalHits: 0, Hits: []searchResponseHit{}})
 			return
 		}
-		totalHits, hits, err := runTantivySearchWithFilter(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit, publicBookIDs)
+		// Verified public-only index fast path: skips sending thousands of book_ids_filter terms
+		// ONLY when the signed index attestation matches manifest_version, catalog.db, meta.json,
+		// and every immutable segment file SHA-256 (verified once per generation, never per query).
+		// Fails closed to pre-ranking book_ids_filter on any failure or rights change.
+		queryBookFilter := publicBookIDs
+		if catResp, cStatus, cErr := globalCatalogCache.GetOrLoad(r.Context(), localBooksDir); cErr == nil && cStatus == http.StatusOK {
+			if globalIndexAttestation.IsVerifiedFastPath(localBooksDir, cfg.TantivyIndexDir, uint64(catResp.ManifestVersion), len(publicBookIDs)) {
+				queryBookFilter = []string{}
+			}
+		}
+		totalHits, hits, err := runTantivySearchWithFilter(r.Context(), cfg.SearchBinary, cfg.TantivyIndexDir, rawQuery, mode, false, limit, queryBookFilter)
 		if err != nil {
 			log.Printf("Tantivy search failed: %v", err)
 			http.Error(w, "search index unavailable", http.StatusServiceUnavailable)
