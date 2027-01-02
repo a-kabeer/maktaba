@@ -56,8 +56,24 @@ enum Commands {
         key_id: Option<String>,
         #[arg(long, default_value_t = 90)]
         valid_days: u64,
-        #[arg(long, default_value_t = 19)]
+        #[arg(long, default_value_t = 6)]
         zstd_level: i32,
+        /// Skip VACUUM + Zstd packing of catalog/catalog.db (use with `finalize-catalog` at end of batch).
+        #[arg(long, default_value_t = false)]
+        skip_catalog_pack: bool,
+    },
+    /// Pack catalog/catalog.db -> catalog/catalog.db.zst once at the end of a batch and update catalog-v1.json.
+    FinalizeCatalog {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 6)]
+        zstd_level: i32,
+        #[arg(long)]
+        signing_key_file: Option<PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long, default_value_t = 90)]
+        valid_days: u64,
     },
     /// Generate an offline Ed25519 manifest signing keypair for production trust bundles (O-06).
     Keygen {
@@ -135,6 +151,7 @@ fn main() {
             key_id,
             valid_days,
             zstd_level,
+            skip_catalog_pack,
         } => {
             let opts = ingest::IngestOptions {
                 input_path: input,
@@ -148,6 +165,7 @@ fn main() {
                 key_id,
                 valid_days,
                 zstd_level,
+                skip_catalog_pack,
             };
             match ingest::ingest_authorized_export(&opts) {
                 Ok(summary) => {
@@ -192,6 +210,36 @@ fn main() {
                 }
                 Err(e) => {
                     eprintln!("Ingest failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::FinalizeCatalog {
+            output,
+            zstd_level,
+            signing_key_file,
+            key_id,
+            valid_days,
+        } => {
+            match ingest::finalize_catalog_bundle(
+                &output,
+                zstd_level,
+                signing_key_file.as_deref(),
+                key_id.as_deref(),
+                valid_days,
+            ) {
+                Ok(summary) => {
+                    println!(
+                        "OK: finalized catalog (manifest_v{}, signed={})",
+                        summary.manifest_version, summary.manifest_signed
+                    );
+                    println!("  catalog_db:      {}", summary.catalog_db_path.display());
+                    println!("  catalog_zst:     {}", summary.catalog_zst_path.display());
+                    println!("  catalog_db_sha:  {}", summary.catalog_db_sha256);
+                    println!("  catalog_zst_sha: {}", summary.catalog_zst_sha256);
+                }
+                Err(e) => {
+                    eprintln!("Finalize catalog failed: {e}");
                     std::process::exit(1);
                 }
             }

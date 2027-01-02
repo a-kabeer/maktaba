@@ -32,6 +32,8 @@ fn bench_tantivy_lookup(c: &mut Criterion) {
             book_id: "b1".to_string(),
             edition_id: "ed1".to_string(),
             passage_id: format!("p-{i}"),
+            volume_no: None,
+            printed_page_no: None,
             author_id: "a1".to_string(),
             category_id: "c1".to_string(),
             century_hijri: 4,
@@ -39,6 +41,7 @@ fn bench_tantivy_lookup(c: &mut Criterion) {
             is_print_verified: true,
             is_footnote: false,
             body_display: format!("حدثنا عبد الله رقم {i} فی باب العلم"),
+            book_title: "Book".into(), author_name: "Author".into(), footnote_id: None,
         })
         .collect();
     passage_idx.index_passages(&passages).unwrap();
@@ -52,6 +55,7 @@ fn bench_tantivy_lookup(c: &mut Criterion) {
                     book_ids_filter: vec![],
                     print_verified_only: false,
                     limit: 20,
+                ..SearchQueryRequest::default()
                 })
                 .unwrap();
             assert!(!hits.is_empty());
